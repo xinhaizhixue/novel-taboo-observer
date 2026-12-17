@@ -164,7 +164,6 @@ export class DeliveryReviews {
                     coverage: record.coverage,
                     expectedHashes: hashes,
                     snapshot: { ...snapshot, selection: record.changedRange },
-                    question: '这是写作后的局部检查。只看刚改过的段落是否自然衔接。',
                   }
                 : {
                     ...options,

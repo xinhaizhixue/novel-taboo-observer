@@ -1492,3 +1492,45 @@ it('试读只发本章，读者、编辑与普通选段各自留有一次可复�
  expect((await project.state()).reviews).toHaveLength(0);
  expect((await project.readFile(file)).hash).toBe(hash);
 });
+
+import { DeliveryReviews } from '../electron/main/delivery-review';
+import { DEFAULT_SETTINGS as readingSettings } from '../src/shared/constants';
+import { deliveryReview as afterDelivery } from '../src/shared/review-policy';
+
+it('作者选择交稿后检查改处，队列能通过真实选段权限核对并留下这一版的回执', async () => {
+  const { project, hub, runs, file } = await fixture();
+  const queue = new DeliveryReviews(
+    project, hub, { get: async () => readingSettings } as never, () => false, () => {}
+  );
+  hub.onWriterCompleted = record => queue.enqueue(record);
+  const task = await hub.runTask({
+    role: 'writer', adapterId: 'codex', mode: 'continue', scope: [file], completionCriteria: [],
+    objective: '交付后局部核对夹具', reviewAfter: afterDelivery(readingSettings, 'changes'),
+  });
+  runs[0].finish(continueText('这次改动的位置。'));
+  await hub.waitForTask(task.id);
+  await vi.waitFor(() => expect(runs.length === 2 || !queue.pending).toBe(true));
+  expect(runs, (await project.state()).reviews.map(r => r.summary).join(' ')).toHaveLength(2);
+  expect(runs[1].options.prompt).toContain('这次改动的位置。');
+  expect(runs[1].options.prompt).not.toContain('作者只问这一点');
+  runs[1].finish(JSON.stringify({ excerpt: '这次改动的位置。', summary: '定位成功', comments: [] }));
+  await vi.waitFor(() => expect(queue.pending).toBe(false));
+  const state = await project.state();
+  expect(state.reviews).toEqual([]);
+  expect(state.agentTasks.find(x => x.checkedWriterId === task.id)).toMatchObject({
+    state: 'completed', observation: 'selection', snapshotHash: task.deliveryHashes![file],
+    readingExcerpt: { quote: '这次改动的位置。' },
+    promptVersion: '2026.12.17.46',
+  });
+});
+
+it('交稿后不能把自动检查伪装成作者手动选段问题', async () => {
+  const { project, hub, runs, file } = await fixture();
+  const { content, hash } = await project.readFile(file);
+  await expect(hub.runObserver({
+    adapterId: 'codex', mode: 'selection', sourceWriterTaskId: 'task', question: '请看改动。',
+    snapshot: { id: 'spot', filePath: file, content, hash, editorVersion: 1,
+      selection: { start: 0, end: content.length }, createdAt: new Date().toISOString() },
+  })).rejects.toThrow('手动选段');
+  expect(runs).toHaveLength(0);
+});
