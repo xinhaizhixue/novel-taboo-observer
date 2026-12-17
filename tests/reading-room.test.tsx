@@ -225,3 +225,45 @@ it('读票不能恢复无效身份、未列篇目、伪造时间或知情状态�
     ).toThrow();
   }
 });
+
+it('同部连载只抽一次左右，后续到稿接着同侧阅读。独立故事仍分别抽取', () => {
+  const serial = { ...anthology, ordered: true };
+  for (const flip of [true, false]) {
+    const rolls = flip ? [0.1, 0.8, 0.9] : [0.9, 0.2, 0.8];
+    const reader = newReader(serial, '甲', 'reader', () => rolls.shift()!);
+    expect(reader.order.map((x) => x.id)).toEqual(serial.spreads.map((x) => x.id));
+    expect(reader.order.map((x) => x.swap)).toEqual([flip, flip]);
+    const started = submitVote(
+      newReader({ ...book, ordered: true }, '乙', 'reader', () => (flip ? 0 : 1)),
+      book.spreads[0],
+      pick
+    );
+    const continued = continueReading(serial, started);
+    expect(continued.order.map((x) => x.swap)).toEqual([flip, flip]);
+    expect(continued.votes).toBe(started.votes);
+  }
+  const rolls = [0.1, 0.9, 0.1];
+  expect(
+    new Set(newReader(anthology, '丙', 'reader', () => rolls.shift()!).order.map((x) => x.swap)).size
+  ).toBe(2);
+});
+
+it('可先沿一侧顺读连载，不代替读者投票，不丢字号和未保存的取舍', () => {
+  const serial = { ...anthology, ordered: true };
+  enter(1, serial);
+  click('大字');
+  click('左稿');
+  click('记录偏好');
+  click('各有所长');
+  click('收起');
+  click('顺读下一章');
+  expect(host.textContent).toContain('新故事');
+  expect(host.querySelector('.br-large .br-single')).toBeTruthy();
+  expect(host.textContent).not.toContain('揭晓来源');
+  expect(readerStore(localStorage, serial, '读者').session?.votes).toEqual({});
+  switchTo(0);
+  click('记录偏好');
+  expect(
+    Array.from(host.querySelectorAll('button[aria-pressed=true]')).map((el) => el.textContent)
+  ).toContain('各有所长');
+});

@@ -140,7 +140,10 @@ export function newReader(
     new Set(book.spreads.map((s) => s.id)).size !== book.spreads.length
   )
     throw Error('请检查读者代号和待阅读稿件。');
-  const order = book.spreads.map((s) => ({ id: s.id, swap: roll() < 0.5 }));
+  // Randomise a serial once per reader. Changing sides between chapters
+  // would silently splice two different story histories together.
+  const side = book.ordered ? roll() < 0.5 : undefined;
+  const order = book.spreads.map((s) => ({ id: s.id, swap: side ?? roll() < 0.5 }));
   if (!book.ordered)
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(roll() * (i + 1));
@@ -154,8 +157,12 @@ export function continueReading(book: ReadingBook, session: ReaderSession) {
   if (session.revealed || session.order.length === book.spreads.length) return session;
   const known = new Set(session.order.map((o) => o.id));
   const spreads = book.spreads.filter((s) => !known.has(s.id));
-  const extra = newReader({ ...book, spreads }, session.reader, session.source);
-  return { ...session, order: [...session.order, ...extra.order] };
+  const side = book.ordered ? session.order.at(-1)?.swap : undefined;
+  const extra =
+    side === undefined
+      ? newReader({ ...book, spreads }, session.reader, session.source).order
+      : spreads.map(({ id }) => ({ id, swap: side }));
+  return { ...session, order: [...session.order, ...extra] };
 }
 
 export function facing(spread: Spread, swap: boolean): [Paper, Paper] {

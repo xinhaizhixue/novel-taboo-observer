@@ -101,6 +101,7 @@ function Column({
 }
 
 type Draft = Omit<Preference, 'choice'> & { choice?: ReadingChoice };
+type View = { large: boolean; single?: Mark['side'] };
 
 export function OpenSpread({
   spread,
@@ -111,14 +112,18 @@ export function OpenSpread({
   draft,
   remember,
   known = false,
+  sequential,
+  view,
 }: {
+  sequential?: boolean;
+  view?: View;
   draft?: Draft;
   remember?(draft: Draft): void;
   known?: boolean;
   spread: Spread;
   session: ReaderSession;
   position: number;
-  navigate(n: number): void;
+  navigate(n: number, view: View): void;
   save(next: ReaderSession): void;
 }) {
   const [left, right] = facing(spread, session.order[position].swap);
@@ -131,8 +136,12 @@ export function OpenSpread({
   const [selected, setSelected] = useState<Mark>();
   const [parts, setParts] = useState<Preference['dimensions']>(current?.dimensions ?? {});
   const [panel, setPanel] = useState(false);
-  const [large, setLarge] = useState(false);
-  const [single, setSingle] = useState<Mark['side']>();
+  const [large, setLarge] = useState(!!view?.large);
+  const [single, setSingle] = useState(view?.single);
+  function go(index: number) {
+    if (!vote) remember?.({ choice, reason, seen, marks, dimensions: parts });
+    navigate(index, { large, single });
+  }
   const [error, setError] = useState('');
   function persist(action: () => ReaderSession) {
     try {
@@ -151,14 +160,7 @@ export function OpenSpread({
     <div className={'br-layout' + (large ? ' br-large' : '')}>
       <div className="br-meta">
         <div>
-          <select
-            aria-label="阅读篇目"
-            value={position}
-            onChange={(e) => {
-              if (!vote) remember?.({ choice, reason, seen, marks, dimensions: parts });
-              navigate(Number(e.target.value));
-            }}
-          >
+          <select aria-label="阅读篇目" value={position} onChange={(e) => go(Number(e.target.value))}>
             {session.order.map((row, i) => (
               <option key={row.id} value={i}>
                 第 {i + 1} 篇　{session.votes[row.id] ? '已存' : '待选'}
@@ -341,8 +343,11 @@ export function OpenSpread({
                 {vote ? '查看记录' : '记录偏好'}
               </button>
             )}
+            {sequential && !vote && position + 1 < session.order.length && (
+              <button onClick={() => go(position + 1)}>顺读下一章</button>
+            )}
             {vote && next >= 0 && (
-              <button className="br-primary" onClick={() => navigate(next)}>
+              <button className="br-primary" onClick={() => go(next)}>
                 下一篇
               </button>
             )}
@@ -352,7 +357,7 @@ export function OpenSpread({
               </button>
             )}
             {session.revealed && position + 1 < session.order.length && (
-              <button className="br-primary" onClick={() => navigate(position + 1)}>
+              <button className="br-primary" onClick={() => go(position + 1)}>
                 下一篇
               </button>
             )}
@@ -368,6 +373,7 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
   const [role, setRole] = useState<ReaderSession['source']>('reader');
   const [session, setSession] = useState<ReaderSession>();
   const [position, setPosition] = useState(0);
+  const [view, setView] = useState<View>();
   // Drafts live only in this window. Only a deliberate save becomes a vote.
   const [drafts] = useState(() => new Map<string, Draft>());
   const [error, setError] = useState('');
@@ -414,7 +420,12 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
           session={session}
           position={position}
           spread={spread}
-          navigate={setPosition}
+          sequential={book.ordered && session.order.every((row) => row.swap === session.order[0].swap)}
+          view={view}
+          navigate={(i, layout) => {
+            setView(layout);
+            setPosition(i);
+          }}
           draft={drafts.get(spread.id)}
           remember={(draft) => drafts.set(spread.id, draft)}
           save={(next) => {
@@ -432,7 +443,10 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
             </p>
             <h1>你想接着读哪一篇？</h1>
             <p>
-              同一个故事，两份完整稿。先顺着自己的兴趣读，再看创作要求。左右次序随机，划选文字可以留住让你停下来的句子。
+              {book.ordered && book.expected > 1
+                ? '新开连载只在开书时随机分配左右。选左稿或右稿，可以沿同一条线顺读，随后回头对照。'
+                : '同一个故事，两份完整稿。先顺着自己的兴趣读，再看创作要求。左右次序随机。'}
+              划选文字可以留住让你停下来的句子。
             </p>
             <p>
               每篇只保存第一次选择。换篇时保留临时标记，离开前请保存判断。全部保存后才能揭晓来源。记录只在本机，换浏览器前请先导出。
