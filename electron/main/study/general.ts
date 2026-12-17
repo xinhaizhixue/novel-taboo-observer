@@ -1,5 +1,5 @@
 import { studyReading } from '../../../src/shared/writing-study.js';
-import { historySchema, logHistory, readingDesk } from '../agents/history-desk.js';
+import { historySchema, historyVersion, logHistory, readingDesk } from '../agents/history-desk.js';
 import { z } from 'zod';
 import { parseObject } from '../agents/structured-result.js';
 import { revisionChoice } from '../agents/revision-choice.js';
@@ -46,7 +46,7 @@ export async function generalWriting(ctx: StudyContext) {
       {
         role: 'writer',
         stage: '查找前文',
-        version: 'read-1',
+        version: historyVersion,
         schema: historySchema,
         prompt: desk.prompt,
       },

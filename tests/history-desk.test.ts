@@ -131,6 +131,7 @@ it('独立预读、正文两次调用按原任务记账。实际引文可回原�
     expect(call).toMatchObject({ readOnly: true, isolateTools: true, networkAccess: false });
   expect(record.promptDigest).toBe(hashText(calls[1].prompt));
   expect(record.historyReading?.requestHash).toBe(hashText(calls[0].prompt));
+  expect(record.promptVersion).toMatch(/\/read-2$/);
   expect(record.calls?.map((row) => row.phase)).toEqual(['查找前文', '写作交付']);
   expect(record.usage).toMatchObject({ inputTokens: 10, outputTokens: 6 });
   const first = record.historyReading!.pages[0];
@@ -205,4 +206,67 @@ it('长前章中段被点名时，查询看真正的篇末，作者点名的段�
   expect(calls[0].prompt).toContain('停笔标记。');
   expect(calls[0].prompt).not.toContain('开篇标记。');
   expect(calls[1].prompt).toContain('册页标记。');
+});
+
+it('指定某章又给出检索词时，优先读该章的命中位置，不能只截章尾', () => {
+  const pages = [0, 7, 49].map((order) => ({
+    source: file(order + 1),
+    order,
+    hash: 'fixture',
+    content: '前段'.repeat(820) + '连号凭单，第' + (order + 1) + '次核对。' + '后段'.repeat(860),
+  }));
+  const desk = readingDesk(pages, '任务', '');
+  const picked = desk.resolve(query(['连号凭单'], [8])).selected;
+  expect(picked.map((p) => p.order)).toEqual([0, 7, 49]);
+  expect(picked[1].content.includes('第8次核对。')).toBe(true);
+});
+
+it('同章相隔很远的第一次和最后一次，要能同时回到两处原文', () => {
+  const content = '检验批号甲。' + '𠀀'.repeat(2600) + '检验批号乙。<!--检验批号丙。-->';
+  const page = { source: file(11), order: 10, content, hash: hashText(content) };
+  const desk = readingDesk([page], '任务', '');
+  const result = desk.resolve(query(['检验批号'], []));
+  expect(result.selected).toHaveLength(2);
+  expect(result.context).toContain('检验批号甲');
+  expect(result.context).toContain('检验批号乙');
+  expect(result.context).not.toContain('检验批号丙');
+  expect(result.selected[1].span.start).toBeGreaterThan(result.selected[0].span.end);
+  expect(result.context).not.toMatch(/[\ud800-\udfff]/u);
+});
+
+it('高频人名不能用尽首尾两个位置，把两个只出现过一次的物证挤掉', () => {
+  const pages = Array.from({ length: 50 }, (_, order) => ({
+    source: file(order + 1),
+    order,
+    hash: 'fixture',
+    content: '公共姓名。' + (order === 5 ? '深色标签。' : order === 20 ? '损坏存根。' : ''),
+  }));
+  const { selected, context } = readingDesk(pages, '任务', '').resolve(
+    query(['公共姓名', '深色标签', '损坏存根'], [])
+  );
+  expect(selected.length).toBeLessThanOrEqual(3);
+  expect(context.includes('深色标签') && context.includes('损坏存根')).toBe(true);
+});
+
+it('两词命中同一段时只送一次，首次和末次不能读反，始终不越过六千字符', () => {
+  const phrase = '样本甲。样本乙。';
+  const content = '甲'.repeat(2210) + phrase + '乙'.repeat(2230);
+  const pages = Array.from({ length: 8 }, (_, order) => ({
+    source: file(order + 1),
+    order,
+    hash: 'fixture',
+    content,
+  }));
+  const desk = readingDesk(pages, '任务', '');
+  const terms = ['样本甲', '样本乙'];
+  const result = desk.resolve(query(terms, [2, 3, 5]));
+  expect(result.context.split(phrase)).toHaveLength(6);
+  expect(result.selected.reduce((n, row) => n + row.content.length, 0)).toBeLessThanOrEqual(6000);
+  for (const [order, index] of [
+    ['first', 0],
+    ['last', 7],
+  ] as const) {
+    const hits = desk.resolve(JSON.stringify({ terms, chapters: [], order })).selected;
+    expect(hits.map((o) => o.order)).toEqual([index]);
+  }
 });

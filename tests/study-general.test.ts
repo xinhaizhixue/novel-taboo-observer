@@ -181,6 +181,8 @@ it('同一长篇原件，双方都有一次点选前文的机会，并可另测�
     expect(calls[1].prompt).toContain('远处特写甲');
     expect(calls[1].prompt).toContain('停笔处乙');
   }
+  expect(runB.steps[0].task.promptVersion).toBe('read-2');
+  expect(runD.steps[0].task.promptVersion).toMatch(/\/read-2$/);
   expect(runB.steps[0].task.historyReading?.pages).toEqual(runD.steps[0].task.historyReading?.pages);
   const ablation = await d.launch('noLookup');
   expect(ablation.state, ablation.problem).toBe('completed');

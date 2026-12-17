@@ -1,4 +1,5 @@
 import { CAPABILITY_VERSION, readingVersion, selectSkills } from './capabilities.js';
+import { historyVersion } from './history-desk.js';
 import { reasoningEffortFor } from './invocation.js';
 import { focusRanges, isSpotCheck, spotName, spotSchema } from './spot-check.js';
 import { readingSchema } from './reading.js';
@@ -91,7 +92,9 @@ export function planAttempt({
     authorNotes: input.contextPack?.items
       .filter((item) => item.included && item.kind === 'author-note')
       .map((item) => item.content),
-    promptVersion: observer ? readingVersion(observer) : [CAPABILITY_VERSION, variantOf(input)].filter(Boolean).join('/'),
+    promptVersion: observer
+      ? readingVersion(observer)
+      : [CAPABILITY_VERSION, variantOf(input), input.historyGrant && historyVersion].filter(Boolean).join('/'),
     promptDigest: input.role==='writer'?hashText(prompt):undefined,
     inputHash: input.contextPack?.inputHash,
     appliedSkills: observer

@@ -128,6 +128,55 @@ export function surrounding(page: HistoryPage, at: number, length: number, max: 
   };
 }
 
+// A literal lookup has different constraints from the automatic chapter list.
+// Give distinct, infrequent clues a turn before taking both ends of a name.
+// The same chapter can contribute two distant passages, never the same text twice.
+function requestedPassages(
+  rows: { page: HistoryPage; mentions: Mention[] }[],
+  order: HistoryQuery['order'],
+  room: number,
+  limit: number
+) {
+  type Position = { page: HistoryPage; at: number; length: number };
+  const byTerm = new Map<Term, { first: Position; last: Position }>();
+  for (const { page, mentions } of rows) {
+    for (const { term, at, last } of mentions) {
+      const length = term.text.length;
+      const edge = byTerm.get(term);
+      if (!edge) byTerm.set(term, { first: { page, at, length }, last: { page, at: last, length } });
+      else {
+        if (page.order < edge.first.page.order) edge.first = { page, at, length };
+        if (page.order > edge.last.page.order) edge.last = { page, at: last, length };
+      }
+    }
+  }
+  const edges = [...byTerm].sort(([a], [b]) => a.frequency - b.frequency).map(([, edge]) => edge);
+  const wanted = edges.map((edge) => (order === 'first' || order === 'both' ? edge.first : edge.last));
+  if (order === 'both') wanted.push(...edges.map((edge) => edge.last));
+  const selected: PassageHit[] = [];
+  const size = Math.min(1200, Math.floor(room / Math.min(limit, wanted.length || 1)));
+  if (size < 100) return [];
+  for (const { page, at, length } of wanted) {
+    if (selected.length >= limit) break;
+    const inside = selected.some(
+      (hit) => hit.source === page.source && hit.span.start <= at && at + length <= hit.span.end
+    );
+    if (inside) continue;
+    selected.push(surrounding(page, at, length, size));
+  }
+  const passages: PassageHit[] = [];
+  for (const hit of selected.sort((a, b) => a.order - b.order || a.span.start - b.span.start)) {
+    const prior = passages.at(-1);
+    if (prior?.source === hit.source && hit.span.start <= prior.span.end) {
+      if (hit.span.end > prior.span.end) {
+        prior.content += hit.content.slice(prior.span.end - hit.span.start);
+        prior.span.end = hit.span.end;
+      }
+    } else passages.push(hit);
+  }
+  return passages;
+}
+
 /** Co-occurrence in a scene matters more than scattering the same words
  * through a chapter. Frequency is calculated within this request's scope. */
 export function recallHistory(pages: readonly HistoryPage[], query: HistoryQuery): PassageHit[] {
@@ -140,6 +189,8 @@ export function recallHistory(pages: readonly HistoryPage[], query: HistoryQuery
     page,
     mentions: occurrences(lower(readingText(page.content)), buckets),
   }));
+  if (query.terms?.length && !query.task && !query.scene)
+    return requestedPassages(rows, query.order, room, limit);
   const maxFrequency = Math.max(2, Math.ceil(Math.sqrt(pages.length)));
   const weight = (t: Term) => t.importance * (t.pinned ? 8 : 1 / Math.sqrt(t.frequency));
   const ranked = rows.flatMap(({ page, mentions }) => {
