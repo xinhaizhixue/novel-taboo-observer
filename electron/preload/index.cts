@@ -122,6 +122,7 @@ if (process.argv.includes('--xuzhou-quality')) {
     state: id => ipcRenderer.invoke('study:state', id),
     register: (title, source) => ipcRenderer.invoke('study:register', title, source),
     start: order => ipcRenderer.invoke('study:start', order),
+    judge: order => ipcRenderer.invoke('study:judge', order),
     attach: (id, receipts) => ipcRenderer.invoke('study:attach', id, receipts),
     stop: finishCurrent => ipcRenderer.invoke('study:stop', finishCurrent),
   };

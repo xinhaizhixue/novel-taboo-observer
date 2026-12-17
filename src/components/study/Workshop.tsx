@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
 import './workshop.css';
 
@@ -212,7 +213,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : work ? (
                     <div className="study-row" role="status">
                       <strong>
-                        {current?.brief.title} · {current?.attempts.at(-1)?.stage} · 另有 {work.remaining} 篇
+                        {work.judging || [current?.brief.title,current?.attempts.at(-1)?.stage].filter(Boolean).join(' · ')} · 另有 {work.remaining} 篇
                       </strong>
                       <button disabled={work.stopping} onClick={() => stop(true)}>
                         {work.stopping ? '正在收尾' : '本篇后暂停'}
@@ -254,6 +255,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   )}
                 </section>
                 <div className="study-scroll" key={book.id + item.brief.number}>
+                  {!work && <JudgeControls book={book} item={item} model={model} effort={effort} disabled={busy||!observer} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
+                  <ModelReadings item={item}/>
                   <BriefView item={item} />
                   {item.native && <details>
                     <summary>原生对话 · 已核对两轮答复</summary>

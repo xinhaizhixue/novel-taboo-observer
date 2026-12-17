@@ -17,6 +17,8 @@ import { type StudyContext, runStudioWriter } from './copies.js';
 import { editDraft, sourceDraft } from './edited.js';
 import { generalWriting } from './general.js';
 import { checkOrder, editSeries, withHistory } from './series.js';
+import type { ReadingOrder } from '../../../src/shared/study-reading.js';
+import { judgePair, prepareJudging, readingOrder } from './judgment.js';
 import { attachSources } from './native-source.js';
 import { Notebooks } from './notebooks.js';
 
@@ -25,6 +27,7 @@ interface Batch {
   abort: AbortController;
   queue: StudyItem[];
   stopping: boolean;
+  judging?: string;
 }
 const orderSchema = z
   .object({
@@ -84,7 +87,12 @@ export class WritingWorkshop implements StudyApi {
       books,
       book,
       available: availableMethods,
-      work: batch && { id: batch.book.id, remaining: batch.queue.length, stopping: batch.stopping },
+      work: batch && {
+        id: batch.book.id,
+        remaining: batch.queue.length,
+        stopping: batch.stopping,
+        judging: batch.judging,
+      },
       warning: this.warning || (invalid ? invalid + ' 份记录无法核实，已保留原件。' : undefined),
     });
   }
@@ -136,20 +144,56 @@ export class WritingWorkshop implements StudyApi {
         )
           throw new Error('已交稿不能重抽。重试须单独选择失败项，并沿用原模型与推理力度。');
       }
-      if (this.closing) throw new Error('窗口正在关闭。');
-      const batch: Batch = { book, abort: new AbortController(), queue: rows, stopping: false };
-      this.active = batch;
-      this.warning = undefined;
-      this.pending = this.run(batch, order)
-        .catch(() => {
-          this.warning = '记录保存失败。已停止后续调用，请核对本机副本。';
-        })
-        .finally(() => {
-          this.active = undefined;
-          this.pending = undefined;
-        });
-      return this.state(order.id);
+      return this.launch(book, rows, (batch) => this.run(batch, order));
     });
+  }
+
+  judge(input: ReadingOrder) {
+    return this.actions.run(async () => {
+      if (this.busy || this.closing) throw Error('已有一批正在进行。');
+      const parsed = readingOrder.safeParse(input);
+      if (!parsed.success) throw Error('请核对评阅要求。');
+      const order = parsed.data;
+      const book = await this.store.get(order.id);
+      const rows = prepareJudging(book, order);
+      return this.launch(book, rows, async (batch) => {
+        while (batch.queue.length && !batch.stopping) {
+          const item = batch.queue.shift()!;
+          const result = await judgePair({
+            book,
+            item,
+            order,
+            base: this.store.base,
+            signal: batch.abort.signal,
+            adapter: this.adapter,
+            save: async (message) => {
+              batch.judging = item.brief.number + ' · ' + message;
+              await this.store.save(book);
+            },
+          });
+          if (result.state !== 'completed') {
+            batch.stopping = true;
+            this.warning = item.brief.number + ' · ' + result.problem;
+          }
+        }
+      });
+    });
+  }
+
+  private launch(book: StudyNotebook, rows: StudyItem[], run: (batch: Batch) => Promise<void>) {
+    if (this.closing) throw new Error('窗口正在关闭。');
+    const batch: Batch = { book, abort: new AbortController(), queue: rows, stopping: false };
+    this.active = batch;
+    this.warning = undefined;
+    this.pending = run(batch)
+      .catch(() => {
+        this.warning = '记录保存失败。已停止后续调用，请核对本机副本。';
+      })
+      .finally(() => {
+        this.active = undefined;
+        this.pending = undefined;
+      });
+    return this.state(book.id);
   }
 
   private async run(batch: Batch, order: StudyOrder) {

@@ -1,0 +1,172 @@
+import { manuscriptBody } from './manuscript.js';
+import { type ReadingChoice, type Outcome, verdict } from './reading-votes.js';
+import {
+  methodLabels,
+  type Method,
+  type StudyAttempt,
+  type StudyItem,
+  type StudyStep,
+} from './writing-study.js';
+
+export const lenses = {
+  next: '想读下去',
+  appeal: '故事吸引力',
+  voice: '人物辨识度',
+  choice: '人物的选择',
+  dialogue: '对白与话外音',
+  flow: '句段衔接与语感',
+  texture: '语言质感',
+  fresh: '少一些机械腔',
+  detail: '生活细节与现场感',
+  emotion: '情绪积累',
+  scene: '场景的价值',
+  plot: '推进与因果',
+  payoff: '铺垫与回报',
+  continuity: '事实和状态连续',
+  intent: '意图与原作风格',
+  distinct: '独特与难忘',
+};
+export const choiceLabels = {
+  left: '左稿更好',
+  right: '右稿更好',
+  tie: '两者相当',
+  mixed: '各有所长',
+  neither: '均不可接受',
+};
+export const sampleLabels = {
+  ...methodLabels,
+  B0: '通用深写初稿',
+  E0: '审改前初稿',
+  N: '原生客户端定稿',
+  trial: '审改试改稿',
+  Btrial: '通用试改稿',
+};
+export type Sample = keyof typeof sampleLabels;
+export const pairings = {
+  main: ['B', 'E'],
+  initial: ['B0', 'D'],
+  edit: ['E0', 'E'],
+  direct: ['A', 'B0'],
+  version: ['C', 'D'],
+  whole: ['C', 'E'],
+  native: ['N', 'E'],
+  craft: ['noSkills', 'D'],
+  format: ['legacyOutput', 'D'],
+  routes: ['D', 'routes'],
+  lookup: ['noLookup', 'D'],
+  preference: ['noPreference', 'D'],
+  memory: ['noMemory', 'D'],
+  trial: ['E0', 'trial'],
+  controlTrial: ['B0', 'Btrial'],
+} as const satisfies Record<string, readonly [Sample, Sample]>;
+export type Pairing = keyof typeof pairings;
+export const pairingKeys = Object.keys(pairings) as Pairing[];
+export const pairingLabel = (key: Pairing) => pairings[key].map((k) => sampleLabels[k]).join(' / ');
+
+export type Answer = {
+  choice: ReadingChoice;
+  leftQuote: string;
+  rightQuote: string;
+  reason: string;
+  dimensions: Record<keyof typeof lenses, 'left' | 'right' | 'tie' | 'unknown'>;
+};
+export interface Judgment {
+  id: string;
+  pairing: Pairing;
+  started: string;
+  ended?: string;
+  problem?: string;
+  state: 'running' | 'failed' | 'completed' | 'interrupted' | 'cancelled';
+  model: string;
+  effort: StudyAttempt['effort'];
+  sourceHashes: [string, string];
+  firstSide: 'left' | 'right';
+  identical?: true;
+  readings: Array<{
+    side: 'left' | 'right';
+    task: StudyStep['task'];
+    response?: string;
+    responseHash?: string;
+    vote?: Answer;
+  }>;
+}
+export interface ReadingOrder {
+  id: string;
+  pairing: Pairing;
+  numbers: string[];
+  model: string;
+  effort: StudyAttempt['effort'];
+  retry?: true;
+}
+
+export function sampleOf(item: StudyItem, source: Sample) {
+  if (source === 'N') {
+    const native = item.native;
+    if (!native) return;
+    const { text, model, effort, hash } = native.turns[1];
+    const raw = [item.brief.manuscript, text.trim()].filter(Boolean).join('\n\n');
+    return { text: manuscriptBody(raw), hash, model, effort, attempt: undefined, step: undefined };
+  }
+  const method: Method =
+    source === 'B0' || source === 'Btrial' ? 'B' : source === 'E0' || source === 'trial' ? 'E' : source;
+  const attempt = item.attempts.find(
+    (x) => x.method === method && x.state === 'completed' && x.briefHash === item.hash
+  );
+  if (!attempt) return;
+  const initial = attempt.steps.find((x) => x.stage === '初稿');
+  const step =
+    source === 'B0' || source === 'E0' || source === 'C'
+      ? initial
+      : source === 'trial' || source === 'Btrial'
+        ? attempt.steps.find((s) => s.stage === '试改')
+        : [...attempt.steps].reverse().find((s) => s.hash === attempt.finalHash && s.text);
+  if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
+  if (
+    (source === 'B' || source === 'E') &&
+    !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
+  )
+    return;
+  return {
+    text: manuscriptBody(step.text),
+    hash: step.hash,
+    model: attempt.model,
+    effort: attempt.effort,
+    attempt,
+    step,
+  };
+}
+export type SampleText = NonNullable<ReturnType<typeof sampleOf>>;
+export function pairOf(item: StudyItem, key: Pairing) {
+  const [first, second] = pairings[key].map((x) => sampleOf(item, x));
+  if (!first?.text || !second?.text || first.model !== second.model || first.effort !== second.effort) return;
+  return [first, second] as const;
+}
+export function judgeOutcome(judgment: Judgment): Outcome {
+  if (judgment.state !== 'completed') return 'failed';
+  if (judgment.identical) return 'tie';
+  return verdict(
+    judgment.readings.flatMap((entry) =>
+      entry.vote && entry.task.state === 'completed'
+        ? [
+            {
+              source: 'model' as const,
+              reader: entry.task.id,
+              choice: entry.vote.choice,
+              contender: entry.side,
+            },
+          ]
+        : []
+    ),
+    'model',
+    judgment.pairing === 'main'
+  );
+}
+export const resultLabels: Record<Outcome, string> = {
+  win: '后者胜',
+  loss: '前者胜',
+  tie: '相当',
+  mixed: '各有所长',
+  neither: '均不可接受',
+  failed: '执行失败',
+  missing: '未评完',
+};

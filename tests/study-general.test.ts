@@ -353,3 +353,106 @@ it('共同前史只存一次，分线首章共用 D 初稿，原始文件变化�
   expect((await service.state(id)).book!.items[1].attempts[2].problem).toContain('副本不符');
   expect(calls.length).toBe(3);
 });
+
+const decision = (prompt: string, invalid = false) => {
+  const [leftQuote, rightQuote] =
+    prompt.indexOf('改句。') < prompt.indexOf('另文。') ? ['改句。', '另文。'] : ['另文。', '改句。'];
+  const dimensions = Object.fromEntries(
+    [
+      'next',
+      'appeal',
+      'voice',
+      'choice',
+      'dialogue',
+      'flow',
+      'texture',
+      'fresh',
+      'detail',
+      'emotion',
+      'scene',
+      'plot',
+      'payoff',
+      'continuity',
+      'intent',
+      'distinct',
+    ].map((k) => [k, 'unknown'])
+  );
+  return JSON.stringify({
+    choice: leftQuote === '改句。' ? 'left' : 'right',
+    leftQuote: invalid ? '虚构引文。' : leftQuote,
+    rightQuote,
+    reason: '这条理由不会给另一位读者。',
+    dimensions,
+  });
+};
+async function readyToRead(kind = 'normal') {
+  const env = await fixture((n, prompt) => {
+    if (n <= 4)
+      return [firstDraft, report(), '另文。', '{"revise":false,"reading":"不会给读者的意见"}'][n - 1];
+    if (n === 6 && kind === 'interrupt') return '';
+    return decision(prompt, kind === 'invalid');
+  });
+  for (const method of ['D', 'E', 'B'] as const) {
+    const r = await env.launch(method);
+    expect(r.state, r.problem).toBe('completed');
+  }
+  const { id, service } = env;
+  const order = { id, model: 'mock', effort: 'medium' as const, numbers: ['X'], pairing: 'main' as const };
+  const judge = async (retry?: true) => {
+    await service.judge({ ...order, retry });
+    await service.idle();
+    return (await service.state(id)).book!.items[0].judgments!.at(-1)!;
+  };
+  return { ...env, judge, order };
+}
+it('两次首次阅读交换次序、隐藏来源和其他判断。同文保留为相当，不重复收费', async () => {
+  const { calls, judge, service, order } = await readyToRead();
+  const { judgeOutcome } = await import('../src/shared/study-reading');
+  const pair = await judge();
+  expect(pair.state, pair.problem).toBe('completed');
+  expect(judgeOutcome(pair)).toBe('win');
+  expect(pair.readings).toHaveLength(2);
+  const [a, b] = calls.slice(4);
+  expect(a.root).not.toBe(b.root);
+  expect(a.prompt.indexOf('改句。') < a.prompt.indexOf('另文。')).not.toBe(
+    b.prompt.indexOf('改句。') < b.prompt.indexOf('另文。')
+  );
+  for (const call of [a, b]) {
+    expect(call.isolateTools).toBe(true);
+    expect(call.prompt).not.toMatch(/不会给读者|不会给另一位|叙舟|Codex|Writer|审改组|mock/);
+    expect(call.prompt).toContain('前缀改句。后缀');
+    expect(call.prompt).toContain('前缀另文。后缀');
+    expect(call.prompt).toContain('前文乙');
+  }
+  await expect(service.judge(order)).rejects.toThrow('不能重抽');
+  await expect(service.judge({ ...order, retry: true })).rejects.toThrow('不能重抽');
+  await service.judge({ ...order, pairing: 'edit' });
+  await service.idle();
+  const records = (await service.state(order.id)).book!.items[0].judgments!;
+  expect(records[1].identical).toBe(true);
+  expect(judgeOutcome(records[1])).toBe('tie');
+  expect(calls.length).toBe(6);
+});
+it('阅读中断只续缺失的一票，沿用已经生成的判断及次序', async () => {
+  const { judge, calls } = await readyToRead('interrupt');
+  const first = await judge();
+  expect(first.state).toBe('failed');
+  expect(first.readings[0].vote).toBeTruthy();
+  const second = await judge(true);
+  expect(second.state, second.problem).toBe('completed');
+  expect(second.readings[0].task.id).toBe(first.readings[0].task.id);
+  expect(second.readings[0].task.calls).toEqual([]);
+  expect(calls[5].prompt).toBe(calls[6].prompt);
+  expect(calls).toHaveLength(7);
+});
+it('原句不匹配不能判胜或重抽，修改过的投票记录不能读取', async () => {
+  const { judge, base, id, service } = await readyToRead('invalid');
+  const read = await judge();
+  expect(read.state).toBe('failed');
+  expect(read.problem).toContain('左右稿引文');
+  await expect(judge(true)).rejects.toThrow('不能重抽');
+  const book = (await service.state(id)).book!;
+  book.items[0].judgments![0].readings[0].response = '改写判断';
+  await writeFile(path.join(base, id + '.json'), JSON.stringify(book));
+  await expect(service.state(id)).rejects.toThrow('原始答复');
+});

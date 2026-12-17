@@ -212,6 +212,7 @@ export interface NativeSource {
   turns: [NativeTurn, NativeTurn];
 }
 export interface StudyItem {
+  judgments?: import('./study-reading.js').Judgment[];
   native?: NativeSource;
   brief: WritingBrief;
   hash: string;
@@ -227,7 +228,7 @@ export interface StudyStatus {
   books: { id: string; title: string; created: string }[];
   book?: StudyNotebook;
   available: Method[];
-  work?: { id: string; remaining: number; stopping: boolean };
+  work?: { id: string; remaining: number; stopping: boolean; judging?:string };
   warning?: string;
 }
 export interface StudyOrder {
@@ -243,6 +244,7 @@ export interface StudyApi {
   state(id?: string): Promise<StudyStatus>;
   register(title: string, source: string): Promise<StudyStatus>;
   start(order: StudyOrder): Promise<StudyStatus>;
+  judge(order:import('./study-reading.js').ReadingOrder):Promise<StudyStatus>;
   attach(id: string, receipts: string): Promise<StudyStatus>;
   stop(finishCurrent: boolean): Promise<void>;
 }
