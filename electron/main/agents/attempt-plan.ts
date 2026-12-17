@@ -48,6 +48,7 @@ export function planAttempt({
     reviewAfter: input.reviewAfter,
     checkedWriterId: observer?.sourceWriterTaskId,
     observation: observer?.mode,
+    readingLens: observer?.lens,
     selectedOnly: observer?.selectedOnly,
     readingQuestion: observer?.mode === 'selection' ? observer.question : undefined,
     readingRange:
@@ -102,7 +103,9 @@ export function planAttempt({
       : selectSkills(input).map((skill) => skill.label),
     materialSummary: [
       ...(observer?.bundle?.sources.map((item) => ({
-        title: observer.selectedOnly
+        title: observer.lens
+          ? '仅本章正文'
+          : observer.selectedOnly
           ? '只读选段'
           : spot
           ? '局部与前后文'
@@ -110,7 +113,7 @@ export function planAttempt({
           ? '邻章参考'
           : '审阅正文',
         source: item.filePath,
-        truncated: !!spot,
+        truncated: !!spot && !observer.lens,
         characters: spot
           ? spot.reduce((sum, item) => sum + item.before.length + item.text.length + item.after.length, 0)
           : item.content.length,

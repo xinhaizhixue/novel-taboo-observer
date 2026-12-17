@@ -52,6 +52,7 @@ function evidence(value: Fields, label: string) {
 
 function task(value: Fields, row: NovelEvent) {
   strings(value,['reusedReadingId','readingQuestion'],'任务');
+  if (value.readingLens !== undefined && (!(value.readingLens==='reader'||value.readingLens==='editor') || value.observation!=='selection' || !value.readingRange || value.readingQuestion)) invalid('任务');
   if (value.selectedOnly !== undefined && (value.selectedOnly !== true || !value.readingQuestion)) invalid('任务');
   const range=value.readingRange;
   if(range!=null && (!object(range) || value.role!=='observer' || value.observation!=='selection' ||

@@ -31,6 +31,16 @@ export function readingWindow(content: string, range: { start: number; end: numb
 }
 
 export function readingQuestion(input: ObserverRunRequest) {
+  if (input.lens !== undefined) {
+    const {selection, content} = input.snapshot;
+    if (
+      (input.lens !== 'reader' && input.lens !== 'editor') ||
+      input.mode !== 'selection' || input.coverage || input.question !== undefined ||
+      input.commentId || input.sourceWriterTaskId || input.selectedOnly !== undefined ||
+      !selection || selection.start !== 0 || selection.end !== content.length
+    ) throw new Error('请单独选择当前整章试读。');
+    if (content.length>SELECTION_LIMIT) throw new Error('本章超过 6,000 字符，请用精读，或选取一段查看。');
+  }
   if (
     input.selectedOnly !== undefined &&
     (input.selectedOnly !== true || input.mode !== 'selection' || input.question === undefined)

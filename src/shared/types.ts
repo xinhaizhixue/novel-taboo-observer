@@ -451,6 +451,7 @@ export interface AgentTaskRecord {
   reviewKey?: string;
   reusedReadingId?: string;
   observation?:ObserverRunRequest['mode'];
+  readingLens?:ObserverRunRequest['lens'];
   reused?:boolean;
   snapshotHash?:string;
   readingExcerpt?: { start:number; end:number; quote:string };
@@ -721,6 +722,8 @@ export interface ColdReading { readings: Array<{ filePath: string; quote: string
 export interface ReviewQuoteNormalization { filePath: string; originalQuote: string; quote: string; phase: 'reading' | 'context' }
 
 export interface ObserverRunRequest {
+  /** Whole visible chapter, no external materials. Separate from full contextual audit. */
+  lens?: 'reader' | 'editor';
   coverage?:PassageCoverage;
   requestId?:string;
   /** Immutable group versions selected by the author or captured at delivery. */

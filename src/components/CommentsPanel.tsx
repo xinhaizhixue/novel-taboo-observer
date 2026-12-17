@@ -856,6 +856,7 @@ export function CommentsPanel(
     onToggle(): void;
     onConnection?(): void;
     onAnalyze(): void;
+    onTryReading?(lens:'reader'|'editor'):void;
     onCancel(): void;
     onBoundary?(): void;
     onReview(): void;
@@ -900,7 +901,7 @@ export function CommentsPanel(
       <div className="reading-response" role="region" aria-label="最近的局部检查">
       {props.spot && !props.running && (
         <section className="inline-notes">
-          <b role="status">{props.error && '上次完成 · '}{props.spot.objective} · {props.spot.selectedOnly?'仅选段，未附前后文':'仅针对局部'}</b>
+          <b role="status">{props.error && '上次完成 · '}{props.spot.objective} · {props.spot.readingLens?'只读本章，未核对前文':props.spot.selectedOnly?'仅选段，未附前后文':'仅针对局部'}</b>
           {props.spot.readingQuestion&&<p className="inquiry-text">你问　{props.spot.readingQuestion}</p>}
           {props.spot.coverage?.partial && <p>只抽查了部分改动。需要全章判断时请精读。</p>}
           {props.spot.checkedExcerpts?.length ? (
@@ -952,6 +953,13 @@ export function CommentsPanel(
           batch={props.activeBatch}
           explaining={props.explaining}
         />
+      )}
+      {props.onTryReading && !props.running && props.canAnalyze && available && (
+        <div className="quick-reading" role="group" aria-label="试读本章">
+          <button type="button" onClick={()=>props.onTryReading?.('reader')}>读者试读</button>
+          <button type="button" onClick={()=>props.onTryReading?.('editor')}>编辑试读</button>
+          <small>只读本章 · 各一次请求 · 上限 6,000 字符</small>
+        </div>
       )}
       {props.running && props.activeBatch ? (
         <ReviewBatchControls

@@ -244,7 +244,8 @@ export function useDraftReview({
     async (
       mode: 'automatic' | 'manual' | 'selection' | 'review' = 'manual',
       recheckPins?: RecheckPin[],
-      ask?: { target: Inquiry; text: string; selectedOnly?: true }
+      ask?: { target: Inquiry; text: string; selectedOnly?: true },
+      lens?: 'reader' | 'editor'
     ) => {
       const buffer = documents.current;
       if (!buffer || currentBook.current !== bookKey || observerRequest.current) return;
@@ -291,7 +292,9 @@ export function useDraftReview({
       let submitted = false;
       if (mode !== 'automatic') showComments();
       try {
-        const selection = ask
+        const selection = lens
+          ? { start: 0, end: buffer.content.length, hash: await sha256(buffer.content) }
+          : ask
           ? ask.target.passage
           : mode === 'selection'
           ? await selectedPassage(documents, editorRef, 'read', (text) => setNotice({ kind: 'info', text }))
@@ -343,6 +346,7 @@ export function useDraftReview({
             recheckPins,
             question: ask?.text.trim(),
             selectedOnly: ask?.selectedOnly,
+            lens,
             mode,
           })
         );

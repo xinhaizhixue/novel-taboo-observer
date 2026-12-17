@@ -519,6 +519,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: #aaa39a; }
 .pulse.on { background: #6f8a6b; box-shadow: 0 0 0 4px rgba(95,124,93,.13); }
 .observer-control button { border: 0; background: transparent; color: var(--accent-2); display: flex; gap: 4px; font-size: 12px; cursor: pointer; }
+.quick-reading { display: flex; gap: 6px; flex-wrap: wrap; }
+.quick-reading button { flex: 1 1 auto; cursor: pointer; min-height: 32px; font-size: 12px; border: 1px solid var(--line); color: inherit; background: var(--paper); border-radius: 6px; }
+.quick-reading button:hover { border-color: var(--accent-2); }
+.quick-reading small { width: 100%; font-size: 11px; line-height: 1.5; }
 .manual-check { width: 100%; margin: 8px 0 12px; background: var(--panel); }
 .manual-check.is-cancel { border-color: var(--danger-line); background: var(--caution-bg); color: var(--accent-2); }
 .observer-run-error { display: grid; grid-template-columns: 16px 1fr; gap: 6px; margin-top: 8px; padding: 8px; border: 1px solid var(--danger-line); border-radius: 5px; background: var(--paper); color: var(--danger); font-size: 12px; line-height: 1.45; }

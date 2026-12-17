@@ -58,6 +58,7 @@ export class ReviewInput {
       writingComparison: undefined,
       coldReading: undefined,
     };
+    if (input.lens !== undefined && input.mode !== 'selection') throw new Error('当前试读方式只适用于单章。');
     if (input.recheckPins !== undefined && input.mode !== 'review') throw new Error('只可在复查中选取原意见。');
     if (
       input.reuseReadingId !== undefined &&

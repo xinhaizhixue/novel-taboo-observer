@@ -1462,3 +1462,33 @@ it('明确选择的参考、可改章和研究资料按文件归属核对，同�
   await project.writeFile(file, base.content, undefined, true);
   expect((await assembler.build(plain)).inputHash).not.toBe(p.inputHash);
 });
+
+it('试读只发本章，读者、编辑与普通选段各自留有一次可复用的阅读记录',async()=>{
+ const {hub,project,file,runs}=await fixture();
+ const {hash,content}=await project.readFile(file);
+ const selection={start:0,end:content.length};
+ const input={adapterId:'codex' as const,mode:'selection' as const,lens:'reader' as const,snapshot:{
+    id:'reader',filePath:file,content,hash,editorVersion:1,createdAt:new Date().toISOString(),selection}};
+ const answer=JSON.stringify({summary:'测试阅读感受',excerpt:'临时测试文本',comments:[]});
+ await expect(hub.runObserver({...input,snapshot:{...input.snapshot,selection:{...selection,start:1}}})).rejects.toThrow('整章');
+ await expect(hub.runObserver({...input,question:'可否'})).rejects.toThrow('整章');
+ await expect(hub.runObserver({...input,mode:'manual'})).rejects.toThrow('单章');
+ for (const [i,lens] of (['reader','editor',undefined] as const).entries()){
+   const started=await hub.runObserver({...input,lens});
+   if(lens){
+     expect(runs[i].options.prompt).toContain(lens==='reader'?'普通中文小说读者':'文学编辑');
+     expect(runs[i].options.prompt).not.toMatch(/取舍历史|任务记录|作者计划/);
+   }
+   runs[i].finish(answer);
+   await settled(hub);
+   const record=(await project.state()).agentTasks.find(t=>t.id===started.id)!;
+   expect(record.calls).toHaveLength(1);
+   expect(record.readingLens).toBe(lens);
+   expect(record.readingExcerpt?.quote).toBe('临时测试文本');
+   if(lens) expect(record.materialSummary?.[0]).toMatchObject({title:'仅本章正文',truncated:false,hash});
+   expect((await hub.runObserver({...input,lens})).id).toBe(started.id);
+ }
+ expect(runs).toHaveLength(3);
+ expect((await project.state()).reviews).toHaveLength(0);
+ expect((await project.readFile(file)).hash).toBe(hash);
+});

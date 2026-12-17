@@ -15,10 +15,11 @@ export const EXPLANATION_VERSION = '2026.12.16.6';
 export function readingVersion(
   input: Pick<
     ObserverRunRequest,
-    'mode' | 'recheckTargets' | 'writingRequirements' | 'contextPack' | 'question' | 'selectedOnly' | 'bundle'
+    'mode' | 'recheckTargets' | 'writingRequirements' | 'contextPack' | 'question' | 'selectedOnly' | 'bundle' | 'lens'
   >
 ) {
   if (input.mode === 'explain') return EXPLANATION_VERSION;
+  if (input.mode === 'selection' && input.lens) return input.lens==='reader' ? '2026.12.17.44' : '2026.12.17.45';
   if (input.mode === 'selection' && input.question && input.selectedOnly) return '2026.12.16.26';
   if (input.mode === 'selection') return input.question ? '2026.12.16.25' : '2026.12.16.24';
   if (input.mode === 'automatic') return '2026.12.16.5';

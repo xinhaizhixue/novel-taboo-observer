@@ -977,6 +977,7 @@ export default function App() {
             hasChapter={Boolean(buffer?.path.startsWith('manuscript/'))} canCancel={Boolean(observerTaskId||activeBatch)} canAnalyze={Boolean(buffer?.path.startsWith('manuscript/') && !buffer.composing && characters(buffer.content))}
             error={observerError} active={observer.active} count={observer.count} budget={observer.budget} agents={agents} adapter={observerAdapter}
             onConnection={()=>setModelDialog('connection')} onAdapter={changeObserverAdapter} onToggle={toggleObserver} onAnalyze={() => void analyze('manual')}
+            onTryReading={lens=>void analyze('selection',undefined,undefined,lens)}
             onCancel={()=>void cancelObserver()} onBoundary={()=>void toggleBoundary()} onReview={()=>selectNavigation('review')}/>),
           agents: (<AssistPanel changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
           onSettings={() => setModelDialog('models')} onSave={save} onContinue={(record, retry) => void continueRun(record,retry)}
