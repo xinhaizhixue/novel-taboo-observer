@@ -27,3 +27,15 @@ it.each([
   '别加强感情',
   '这里情绪太平淡，请接着写她进门。',
 ])('不误读上下文和否定 %s', (text) => expect(intentChoice(text)).toBeUndefined());
+
+import { threadLimit } from '../src/shared/intent-choice';
+it.each([
+  ['帮我检查前五十章有没有遗漏的伏笔。', 50],
+  ['核对前５０章的承诺', 50],
+  ['请梳理前一百二十三回的暗线', 123],
+  ['帮我查前0章伏笔', undefined],
+  ['“查前五十章伏笔。”他问。', undefined],
+  ['检查前十章伏笔，还是检查前二十章？', undefined],
+  ['不用检查前十章的伏笔', undefined],
+  ['查看前两章时间线', undefined],
+])('只将明确章节范围用作本地线索筛选 %s', (text, n) => expect(threadLimit(text)).toBe(n));

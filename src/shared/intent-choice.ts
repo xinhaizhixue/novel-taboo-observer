@@ -1,3 +1,4 @@
+import { chineseNumber } from './natural-sort.js';
 import type { WritingMode } from './types.js';
 
 type Advice = { role: 'architect' | 'editor' | 'canon-keeper' | 'style-coach' };
@@ -21,6 +22,18 @@ export function sampleOpenings(text: string) {
   return clauses(text).some((t) => !denied(t) && openings.test(t));
 }
 const denied = (part: string) => /^(?:不要|别|不必|不用|无需|禁止|取消)/u.test(part);
+
+/** Local story records only. A number in the request never grants any text to a model. */
+export function threadLimit(text: string) {
+  const parts = clauses(text).filter((t) => !denied(t));
+  if (!parts.some((t) => /伏笔|承诺|暗线|回收/u.test(t))) return;
+  const ranges = parts.flatMap((part) => [
+    ...part.matchAll(/(?:^|[查对看读点理顾从])前\s*([0-9０-９零〇一二两三四五六七八九十百千]+)\s*[章回篇]/gu),
+  ]);
+  if (ranges.length !== 1) return;
+  const value = chineseNumber(ranges[0][1].normalize('NFKC'));
+  return value && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
 
 function comparing(part: string) {
   return (
@@ -60,7 +73,7 @@ export function intentChoice(text: string): IntentChoice | undefined {
     )
       return { role: 'writer', mode: 'dialogue' };
     if (
-      /^(?:检查|找找|清点|核对|梳理|回顾|查查|盘点).{0,24}(?:设定|伏笔|线索|时间线|知情|矛盾|前后|人物关系)/u.test(
+      /^(?:检查|找找|清点|核对|梳理|回顾|查查|盘点).{0,24}(?:设定|伏笔|承诺|暗线|线索|时间线|知情|矛盾|前后|人物关系)/u.test(
         part
       )
     )

@@ -16,7 +16,8 @@ import {
 } from '../shared/reading-ref';
 import { linkedExclusions } from '../shared/linked-materials';
 import { PassageScope } from './PassageScope';
-import { intentChoice, wantsComparison } from '../shared/intent-choice';
+import { storyOrder } from '../shared/story-range';
+import { intentChoice, threadLimit, wantsComparison } from '../shared/intent-choice';
 import { requestsAdviceOnly, asksForThisChapter } from '../lib/intent-safety';
 import { primaryShortcut } from '../lib/shortcuts';
 import { RunCard, historyIndex, type RunCardOptions } from './RunCard';
@@ -70,6 +71,7 @@ interface Props extends RunCardOptions {
   onSave(): Promise<boolean>;
   onSubmission(): void;
   onCompareHistory?(): void;
+  onOpenThreads?(through: string): void;
   onKeepLine?(): Promise<Passage | undefined>;
 }
 
@@ -458,6 +460,13 @@ export function AssistPanel(props: Props) {
   const adviceRole = !explicitRead && suggestion && suggestion.role !== 'writer' ? suggestion.role : 'editor';
   const wantsAdvice = writes.length > 0 && (explicitRead || (!!suggestion && suggestion.role !== 'writer'));
   const conflict = wantsAdvice && !confirmWrite;
+  const requestedThreads = adviceRole === 'canon-keeper' || role === 'canon-keeper' ? threadLimit(objective) : undefined;
+  const threadTarget = useMemo(() => {
+    if (!requestedThreads) return;
+    const { chapters } = storyOrder(project.files);
+    const count = Math.min(requestedThreads, chapters.length);
+    return count ? { through: chapters[count - 1].path, count } : undefined;
+  }, [project.files, requestedThreads]);
   // Most drafts target the visible editor, already fenced by editorId and
   // version. Include the catalogue versions for a separate target, too.
   const otherTargets = wantsAdvice ? writes.filter((path) => path !== buffer?.path) : [];
@@ -1038,6 +1047,16 @@ export function AssistPanel(props: Props) {
               <button type="button" className="text-action" disabled={props.preparingMaterials}
                 onClick={() => changeWritingMode(suggestion.mode)}>
                 换成{WRITING_ACTIONS[suggestion.mode].label}
+              </button>
+            </p>
+          )}
+          {threadTarget && props.onOpenThreads && ((conflict && offerAdvice) || role === 'canon-keeper') && (
+            <p className="material-notice">
+              只看本部已有记录，不向模型发送正文。
+              {threadTarget.count !== requestedThreads && '目录只有 ' + threadTarget.count + ' 篇。'}
+              <button type="button" className="text-action" disabled={busy || props.preparingMaterials}
+                onClick={() => props.onOpenThreads?.(threadTarget.through)}>
+                按目录看前 {threadTarget.count} 篇待回收线索 · 到{chapterLabel(threadTarget.through)}
               </button>
             </p>
           )}

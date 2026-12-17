@@ -214,3 +214,29 @@ it('多处依据来自同一章时只读一次，跨章缺证不开放提交。�
   expect(document.querySelector<HTMLButtonElement>('.story-form .primary')!.disabled).toBe(true);
   expect(readFile).not.toHaveBeenCalledWith('manuscript/以后.md', expect.anything());
 });
+
+it('从自然要求打开截至章的待回收清单，不能用后来的兑现消掉当时的线索', async () => {
+  const state = project();
+  const last = 'manuscript/第六章.md';
+  const first = { filePath: file, quote, start: 0, end: quote.length };
+  state.files.push({ ...state.files[0], path: last });
+  state.facts = [
+    {
+      id: 'one', category: 'foreshadowing', subject: '前文承诺', statement: '需留意的事',
+      status: 'text-explicit', thread: 'resolved',
+      evidence: [first, { ...first, filePath: last, quote: '后面才兑现', purpose: 'payoff' }],
+    },
+    {
+      id: 'two', category: 'promise', subject: '未经确认的推断', statement: '想当然',
+      status: 'inferred', thread: 'open', evidence: [first],
+    },
+  ] as unknown as ProjectState['facts'];
+  await act(async () => root.render(
+    <StoryPanel project={state} threadsThrough={file} onRefresh={refresh} onLocate={locate} />
+  ));
+  expect(host.querySelector('.fact-filter [aria-pressed=true]')?.textContent).toContain('待回收');
+  expect(host.textContent).toContain('前文承诺');
+  expect(host.textContent).not.toMatch(/后面才兑现|未经确认的推断/);
+  expect(readFile).not.toHaveBeenCalled();
+  expect(decideStory).not.toHaveBeenCalled();
+});

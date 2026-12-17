@@ -830,3 +830,22 @@ it('想让这一段情绪别那么平，不用默认接写另一段',async()=>{
   expect(unsent.snapshot()).toEqual([expect.objectContaining({text,mode:'revise'})]);
   expect(api.runAgent).not.toHaveBeenCalled();
 });
+it('按目录前五十章核对伏笔也能直接查看本部已有记录，不触发文件读取或自动授权', async () => {
+  const onOpenThreads = vi.fn();
+  const { api, props, render } = await prepare({ onOpenThreads });
+  const files = Array.from({ length: 51 }, (_, i) => ({
+    path: i === 0 ? path : 'manuscript/第' + (i + 1) + '章.md',
+    category: 'manuscript',
+    hash: 'original',
+    bodyCharacters: 4,
+  })).reverse();
+  await render({ project: { ...props.project, files } });
+  await type('帮我检查前五十章有没有遗漏的伏笔。');
+  await act(async () => button('按目录看前 50 篇待回收线索')!.click());
+  expect(onOpenThreads).toHaveBeenCalledWith('manuscript/第50章.md');
+  expect(api.runAgent).not.toHaveBeenCalled();
+  expect(api.createContextPack).not.toHaveBeenCalled();
+  expect(props.onSave).not.toHaveBeenCalled();
+  await type('帮我检查前一百章有没有遗漏的伏笔。');
+  expect(host.textContent).toContain('目录只有 51 篇');
+});

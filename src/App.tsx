@@ -116,7 +116,7 @@ export default function App() {
   const [recoveryOpen, setRecoveryOpen] = useState<boolean | BackupRef>(false);
   const [agentPreset, setAgentPreset] = useState<AssistantPreset | null>(null);
   const [evidenceReturn,setEvidenceReturn]=useState<EvidenceReturn>();
-  const [storyEntry,setStoryEntry]=useState<{runId:string;nonce:number}>();
+  const [storyEntry,setStoryEntry]=useState<{runId?:string;threadsThrough?:string;nonce:number}>();
   const [storyReturn,setStoryReturn]=useState<StoryBookmark & {filePath:string}>();
   const [resumeEvidence,setResumeEvidence]=useState<ReviewVisit>();
   const [reviewFocus,setReviewFocus]=useState<{id:string;path:string}>();
@@ -603,7 +603,7 @@ export default function App() {
     if (chapter) void openFile(chapter);
     else createFile('manuscript');
   };
-  const selectNavigation = (next:View,rail=false,storyRun?:string) => {
+  const selectNavigation = (next:View,rail=false,storyRun?:string,threadsThrough?:string) => {
     if(documents.current?.composing){
       setNotice({kind:'info',text:'请先完成选字，再切换工作区。'});return;
     }
@@ -611,8 +611,8 @@ export default function App() {
     if(next==='review')setEvidenceReturn(undefined);
     if(next==='settings')setSettingsSection(undefined);
     if(next==='story'){
-      setStoryEntry(storyRun?{runId:storyRun,nonce:Date.now()}:undefined);
-      if(storyRun)setStoryReturn(undefined);
+      setStoryEntry(storyRun||threadsThrough?{runId:storyRun,threadsThrough,nonce:Date.now()}:undefined);
+      if(storyRun||threadsThrough)setStoryReturn(undefined);
     }
     setFocusMode(false);
     if(next==='continue')setRightOpen(false);
@@ -946,7 +946,7 @@ export default function App() {
         {view === 'tasks' && <TasksPanel key={JSON.stringify(viewScope(project))} project={project} currentFile={buffer?.path} onRefresh={refresh} onOpen={openFile} onPrepare={prepareTask}
           onRetry={record=>void continueRun(record,true)} onReview={run=>{selectNavigation('review');setReviewFocus({id:run.id,path:run.changedFiles[0]});}} onRoutes={()=>selectNavigation('journey')}
           onInspect={record=>{setInspectRun({id:record.id,nonce:Date.now()});selectNavigation('agents');}}/>}
-        {view === 'story' && <StoryPanel key={storyEntry?.nonce} initialRun={storyEntry?.runId} currentChapter={lastReadChapter.current} unsavedChapter={buffer&&(buffer.composing||buffer.state!=='saved')?buffer.path:undefined} resume={storyReturn} onResumed={()=>setStoryReturn(undefined)}
+        {view === 'story' && <StoryPanel key={storyEntry?.nonce} initialRun={storyEntry?.runId} threadsThrough={storyEntry?.threadsThrough} currentChapter={lastReadChapter.current} unsavedChapter={buffer&&(buffer.composing||buffer.state!=='saved')?buffer.path:undefined} resume={storyReturn} onResumed={()=>setStoryReturn(undefined)}
           onAnalyze={(item,target)=>void analyzeManuscript('canon-keeper',item,target)} project={project} onRefresh={refresh}
           onLocate={async(path,quote,hash,offset,mark)=>{
             if(!hash)throw new Error('原句缺少版本信息，请重新指定原文。');
@@ -979,7 +979,7 @@ export default function App() {
             onConnection={()=>setModelDialog('connection')} onAdapter={changeObserverAdapter} onToggle={toggleObserver} onAnalyze={() => void analyze('manual')}
             onTryReading={lens=>void analyze('selection',undefined,undefined,lens)}
             onCancel={()=>void cancelObserver()} onBoundary={()=>void toggleBoundary()} onReview={()=>selectNavigation('review')}/>),
-          agents: (<AssistPanel onCompareHistory={buffer && view==='editor' ? ()=>setRecoveryOpen(true) : undefined} changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
+          agents: (<AssistPanel onOpenThreads={through => selectNavigation('story',true,undefined,through)} onCompareHistory={buffer && view==='editor' ? ()=>setRecoveryOpen(true) : undefined} changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
           onSettings={() => setModelDialog('models')} onSave={save} onContinue={(record, retry) => void continueRun(record,retry)}
           onReview={() => selectNavigation('review')} onRoutes={() => selectNavigation('journey',true)} onStyle={()=>selectNavigation('style',true)} onStory={id=>selectNavigation('story',true,id)}
           onCompare={setComparison} onOpen={openFile} project={project} agents={agents} events={agentEvents} buffer={buffer} contextPack={contextPack} preset={agentPreset} onContext={setContextPack} preparingMaterials={!!contextPack&&contextPack.id===buildingPack}

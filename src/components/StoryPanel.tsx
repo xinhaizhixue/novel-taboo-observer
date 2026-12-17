@@ -33,6 +33,7 @@ export interface StoryBookmark {
 interface Props {
   resume?: StoryBookmark;
   initialRun?: string;
+  threadsThrough?: string;
   onResumed?(): void;
   project: ProjectState;
   currentChapter?: string;
@@ -55,12 +56,13 @@ export function StoryPanel({
   unsavedChapter,
   resume,
   initialRun,
+  threadsThrough,
   onResumed,
 }: Props) {
   const { chapterLabel,navigation } = useFileNames();
   const page = useRef<HTMLDivElement>(null);
   const [query, search] = useState(resume?.query ?? '');
-  const [section, choose] = useState<Section>(resume?.section ?? '全部');
+  const [section, choose] = useState<Section>(resume?.section ?? (threadsThrough ? '待回收' : '全部'));
   const [runId, focusRun] = useState(resume?.runId ?? initialRun);
   const chosenRun = useMemo(
     () => (runId ? project.agentTasks.find((run) => run.id === runId) : undefined),
@@ -73,9 +75,9 @@ export function StoryPanel({
   const [error, fail] = useState('');
   const [message, tell] = useState('');
   const [pending, wait] = useState(false);
-  const [chronological, byAppearance] = useState(resume?.chronological ?? false);
+  const [chronological, byAppearance] = useState(resume?.chronological ?? !!threadsThrough);
   const byText = chronological || section === 'timeline';
-  const [through, readThrough] = useState(resume?.through ?? '');
+  const [through, readThrough] = useState(resume?.through ?? threadsThrough ?? '');
   useLayoutEffect(() => {
     if (!resume || !page.current) return;
     const button = Array.from(page.current.querySelectorAll<HTMLButtonElement>('[data-story-link]')).find(
@@ -461,6 +463,11 @@ export function StoryPanel({
           </button>
         ))}
       </nav>
+      {section === '待回收' && limited && (
+        <p className="muted">
+          仅统计已有依据的伏笔与承诺。以后才兑现的线索在这里仍待回收。请另核对没有记录、已改稿或只标了全书兑现的线索。
+        </p>
+      )}
       {byText && rows.length > 0 && <p className="muted">按最早一处原文排列。回忆和倒叙另看记录的故事时间。</p>}
       <div className="story-ledger">
         {rows.slice(0, limit).map((item, index) => {
