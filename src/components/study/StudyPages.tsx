@@ -104,6 +104,7 @@ export function BriefView({ item }: { item: StudyItem }) {
 }
 export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
   const [which, setWhich] = useState(0);
+  const [show, setShow] = useState(false);
   const chosen = attempt.steps[which];
   return (
     <section className="study-attempt">
@@ -119,11 +120,27 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
           {attempt.problem}
         </p>
       )}
+      {attempt.finalHash && (
+        <p>
+          本轮存稿 {attempt.finalHash.slice(0, 12)} ·{' '}
+          {attempt.steps.some((s) => s.reviewedHash === attempt.finalHash)
+            ? '已核对现稿阅读'
+            : '未做模型审读'}
+        </p>
+      )}
       {attempt.steps.length > 1 && (
         <div className="study-row">
           {attempt.steps.map((step, i) => (
-            <button key={i} aria-pressed={i === which} onClick={() => setWhich(i)}>
+            <button
+              key={i}
+              aria-pressed={i === which}
+              onClick={() => {
+                setWhich(i);
+                setShow(true);
+              }}
+            >
               {step.stage}
+              {step.hash && step.hash === attempt.finalHash ? ' · 存稿' : ''}
             </button>
           ))}
         </div>
@@ -171,18 +188,27 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
             {chosen.copy && <p>独立作品 {chosen.copy}</p>}
             {chosen.hash && <p>保存摘要 {chosen.hash}</p>}
           </details>
-          {chosen.localHints && (
-            <p>
-              本机提醒 {chosen.localHints.length} 处。仅查文字标记。{chosen.localHints.join(' · ')}
-            </p>
+          {chosen.inherited && <p>沿用已保存结果 · {chosen.inherited}</p>}
+          {chosen.reviewedHash && <p>审阅版本 {chosen.reviewedHash.slice(0, 12)}</p>}
+          <button aria-expanded={show} onClick={() => setShow(!show)}>
+            {show ? '收起全文与意见' : '阅读全文与意见'}
+          </button>
+          {show && (
+            <>
+              {chosen.localHints && (
+                <p>
+                  本机提醒 {chosen.localHints.length} 处。仅查文字标记。{chosen.localHints.join(' · ')}
+                </p>
+              )}
+              {chosen.explanation && (
+                <details open={!chosen.text}>
+                  <summary>查看本轮说明</summary>
+                  <p>{chosen.explanation}</p>
+                </details>
+              )}
+              {chosen.text && <article aria-label={chosen.stage + '正文'}>{chosen.text}</article>}
+            </>
           )}
-          {chosen.explanation && (
-            <details open={!chosen.text}>
-              <summary>查看本轮说明</summary>
-              <p>{chosen.explanation}</p>
-            </details>
-          )}
-          {chosen.text && <article aria-label={chosen.stage + '正文'}>{chosen.text}</article>}
         </div>
       )}
     </section>

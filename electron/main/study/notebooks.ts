@@ -127,8 +127,13 @@ export class Notebooks {
       for (const attempt of item.attempts) {
         if (
           attempt.briefHash !== item.hash ||
-          attempt.steps.some((step) =>
-            step.text !== undefined ? hashText(step.text) !== step.hash : step.hash !== undefined
+          (attempt.finalHash && !attempt.steps.some((step) => step.hash === attempt.finalHash)) ||
+          attempt.steps.some(
+            (step) =>
+              (step.text !== undefined ? hashText(step.text) !== step.hash : step.hash !== undefined) ||
+              (step.answer !== undefined
+                ? typeof step.answer !== 'string' || hashText(step.answer) !== step.answerHash
+                : step.answerHash !== undefined)
           )
         )
           throw new Error(damaged);

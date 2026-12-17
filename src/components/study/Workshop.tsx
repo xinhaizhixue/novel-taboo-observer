@@ -67,7 +67,11 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
       <div className="study-top">
         <strong>叙舟　/　试写与盲读</strong>
         <span>隔离验收 · 本机副本</span>
-        <button disabled={disabled || editing} onClick={() => setRegular(true)} title="重启后可回到试写">
+        <button
+          disabled={disabled || (editing && !!book)}
+          onClick={() => setRegular(true)}
+          title="重启后可回到试写"
+        >
           进入常规工作台
         </button>
       </div>
@@ -195,7 +199,12 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        每篇一次写作，随写提醒在本机执行，初稿不送改。你选中的稿件与参考资料将发送给上述模型，可能消耗额度。
+                        {chosen === 'B'
+                          ? '通用模型读完整资料、写作、自查。必要时试改一次，匿名复核后取舍。每篇 2 至 4 次请求。'
+                          : chosen === 'A'
+                            ? '仅发送当前原稿、选段和要求，直接写作一次。'
+                            : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
+                        随写提醒在本机执行，模型调用可能消耗额度。
                       </p>
                       <div className="study-row">
                         <button
@@ -217,9 +226,12 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 </section>
                 <div className="study-scroll" key={book.id + item.brief.number}>
                   <BriefView item={item} />
-                  {[...item.attempts].reverse().map((a) => (
-                    <AttemptView key={a.id} attempt={a} />
-                  ))}
+                  {[...item.attempts]
+                    .reverse()
+                    .filter((a) => a.method === chosen)
+                    .map((a) => (
+                      <AttemptView key={a.id} attempt={a} />
+                    ))}
                 </div>
               </>
             )

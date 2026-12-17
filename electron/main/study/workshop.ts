@@ -13,6 +13,7 @@ import { CodexAdapter } from '../agents/codex.js';
 import { CAPABILITY_VERSION } from '../agents/capabilities.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import { type StudyContext, runStudioWriter } from './copies.js';
+import { generalWriting } from './general.js';
 import { Notebooks } from './notebooks.js';
 
 interface Batch {
@@ -33,11 +34,13 @@ const orderSchema = z
   })
   .strict();
 const baseline = CAPABILITY_VERSION as string;
-export const availableMethods: Method[] = baseline === '2026.12.17.10' ? ['C'] : ['D'];
+export const availableMethods: Method[] = baseline === '2026.12.17.10' ? ['C', 'A', 'B'] : ['D', 'A', 'B'];
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
-  await runStudioWriter(context);
+  if (['A', 'B'].includes(context.attempt.method)) return generalWriting(context);
+  const initial = await runStudioWriter(context);
+  context.attempt.finalHash = initial.hash;
 }
 
 export class WritingWorkshop implements StudyApi {

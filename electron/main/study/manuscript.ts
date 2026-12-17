@@ -1,0 +1,103 @@
+import type { AgentRunRequest, FileReadResult, Passage } from '../../../src/shared/types.js';
+import type { StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
+import { proofHints } from '../../../src/shared/proofreading.js';
+import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
+import { prepareDelivery } from '../agents/delivery.js';
+import { hashText } from '../utils.js';
+import type { ProjectService } from '../project.js';
+import { studyChapter } from './copies.js';
+
+export function proseOnly(message: string) {
+  const prose = message.trim();
+  if (
+    !hasDraftedChapter(prose) ||
+    /<!--|^\s*(?:```|#\s|以下是(?:本|续|修)|[\[{]"(?:files|summary)")/m.test(prose)
+  )
+    throw new Error('未收到可直接阅读的正文，已保留原稿。');
+  return prose;
+}
+
+export function assignment(brief: WritingBrief) {
+  if (brief.selection) return '只交付下面选段的完整替代文字，保留衔接，不要带出前后文。\n' + brief.selection;
+  return brief.mode === 'continue'
+    ? '只交付新写正文，从现稿末尾往下写。空稿直接开篇。'
+    : '交付整章修改后的完整正文。';
+}
+
+export function rawMaterials(brief: WritingBrief, full = true) {
+  return [
+    '作者要求\n' + brief.intent,
+    full && brief.references && '资料\n' + brief.references,
+    ...(full ? brief.history.map((text, i) => '前文 ' + (i + 1) + '\n' + text) : []),
+    '当前原稿\n' + studyChapter(brief).text,
+    brief.selection && '原稿中只许改的选段\n' + brief.selection,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** The replacement window always comes from the sealed input, never from model instructions. */
+export function permittedWindow(brief: WritingBrief, file: FileReadResult) {
+  const original = studyChapter(brief).text;
+  const position = brief.selection
+    ? original.indexOf(brief.selection)
+    : brief.mode === 'continue'
+      ? original.length
+      : original.length - brief.manuscript.length;
+  const prefix = original.slice(0, position);
+  const suffix = brief.selection ? original.slice(position + brief.selection.length) : '';
+  if (
+    position < 0 ||
+    !file.content.startsWith(prefix) ||
+    !file.content.endsWith(suffix) ||
+    file.content.length < prefix.length + suffix.length
+  )
+    throw new Error('选段外有变化，无法沿用原来的授权。');
+  const start = prefix.length,
+    end = file.content.length - suffix.length;
+  const quote = file.content.slice(start, end);
+  return { filePath: file.path, start, end, hash: file.hash, quote } satisfies Passage;
+}
+
+export async function publishProse(
+  project: ProjectService,
+  brief: WritingBrief,
+  target: FileReadResult,
+  prose: string,
+  step: StudyStep,
+  signal: AbortSignal
+) {
+  const selected = permittedWindow(brief, target);
+  const append = brief.mode === 'continue' && !selected.quote;
+  const input: AgentRunRequest = {
+    role: 'writer',
+    adapterId: 'codex',
+    objective: brief.intent,
+    scope: [target.path],
+    completionCriteria: [],
+    mode: append ? 'continue' : brief.mode === 'continue' ? 'revise' : brief.mode,
+    passage: append ? undefined : selected,
+  };
+  const replacement =
+    brief.mode === 'continue' && !append ? (selected.quote.match(/^\s*/)?.[0] ?? '') + prose : prose;
+  let expected = target.hash;
+  if (append || replacement !== selected.quote) {
+    const prepared = prepareDelivery(input, new Map([[target.path, target]]), {
+      summary: step.stage,
+      files: [
+        { path: target.path, changes: [{ kind: append ? 'append' : 'passage', original: '', replacement }] },
+      ],
+    });
+    expected = hashText(prepared.edits[0].after);
+    signal.throwIfAborted();
+    await project.publishDelivery(step.task.id, prepared.edits, () => signal.throwIfAborted());
+  }
+  const saved = await project.readFile(target.path);
+  if (saved.hash !== expected || !hasDraftedChapter(saved.content))
+    throw new Error('交稿内容和保存版本不一致。');
+  step.hash = saved.hash;
+  step.text = saved.content;
+  step.copy = project.activeManifest.projectId;
+  step.localHints = proofHints(saved.content, 'submission').map((row) => row.reason + ' · ' + row.quote);
+  return saved;
+}

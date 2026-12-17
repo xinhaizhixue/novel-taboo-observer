@@ -111,6 +111,23 @@ export interface StudyStep {
   explanation?: string;
   copy?: string;
   localHints?: string[];
+  reviewedHash?: string;
+  answer?: string;
+  answerHash?: string;
+  inherited?: string;
+  comparison?: {
+    contender: 'left' | 'right';
+    vote: {
+      choice: import('./reading-votes.js').ReadingChoice;
+      leftQuote: string;
+      rightQuote: string;
+      reason: string;
+      risk: string;
+    };
+    adopt: boolean;
+    original: string;
+    candidate: string;
+  };
 }
 export interface StudyAttempt {
   id: string;
@@ -123,6 +140,8 @@ export interface StudyAttempt {
   ended?: string;
   stage: string;
   problem?: string;
+  finalHash?: string;
+  comparisonSide?: 'left' | 'right';
   steps: StudyStep[];
 }
 export interface StudyItem {
