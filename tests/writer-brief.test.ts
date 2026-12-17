@@ -103,6 +103,24 @@ import { withVariant } from '../electron/main/agents/writer-variant';
 import { writingFormat } from '../electron/main/agents/writer-output';
 import { hashText } from '../electron/main/utils';
 
+it.each([
+  ['continue', '偏在这时', '未尽的事'],
+  ['dialogue', '听着上句', '各人惯用'],
+  ['polish', '原句和试改', '人的口气'],
+] as const)('按写作方式连读，只在启用技法的请求里出现 %s', (mode, condition, voice) => {
+  const input = { ...setup('照原来的写法来'), mode };
+  const plain = withVariant(input, 'noSkills');
+  const preview = invocationPreview(input);
+  const prompt = taskPrompt(input);
+  expect(preview.methods).toHaveLength(1);
+  expect(preview.methods[0].guidance).toContain(condition);
+  expect(prompt).toContain(voice);
+  expect(prompt).toContain(preview.methods[0].guidance);
+  expect(taskPrompt(plain)).not.toContain(condition);
+  expect(taskPrompt(plain)).toContain(input.objective);
+  expect(taskPrompt(plain)).toContain('当前章内容');
+  expect(writingFormat(input)).toEqual(writingFormat(plain));
+});
 it('对照只改变目标因素。同一份资料仍在，常规调用不能从界面数据继承试验标记', () => {
   const input = setup('写得安静');
   const bare = withVariant(input, 'noSkills');
