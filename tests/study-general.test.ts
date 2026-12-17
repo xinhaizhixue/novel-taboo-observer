@@ -683,6 +683,7 @@ it(
       expect(calls[i].prompt).toContain('锚点编号1甲');
       expect(calls[i].prompt).toContain('锚点编号' + last + '甲');
     }
+    expect(calls[last + 6].prompt.includes('锚点编号1甲')).toBe(true);
     expect(await batch('primary')).toBe(3);
     expect(calls.length, await warning()).toBe(last + 10);
     expect(
@@ -692,3 +693,53 @@ it(
   },
   180_000
 );
+
+it('前文超过通读容量，审改只继承这次初稿实际补读的字句，也能逐字核实旁证', async () => {
+  const signal = '校验词甲在这里。';
+  const history = Array.from(
+    { length: 12 },
+    (_, i) =>
+      '【前文】' + (i === 0 ? signal : '页码' + i) + '夹具'.repeat(3640) + (i === 0 ? '未选中区域乙。' : '。')
+  ).join('\n');
+  const notes = [signal, '未选中区域乙。'].map((evidence) => ({ ...opinion, kind: 'continuity', evidence }));
+  const { launch, calls, service, id } = await fixture(
+    (n, prompt) =>
+      [
+        '{"terms":["校验词甲"],"chapters":[1],"order":"first"}',
+        firstDraft,
+        report(notes),
+        '复句。',
+        prompt.indexOf('改句。') < prompt.indexOf('复句。')
+          ? vote('改句。', '复句。')
+          : vote('复句。', '改句。'),
+      ][n - 1],
+    '【试写】X 章\n【要求】继续\n' + history
+  );
+  const draft = await launch('D');
+  expect(draft.state, draft.problem).toBe('completed');
+  expect(calls[1].prompt.includes(signal)).toBe(true);
+  const { editorMaterials } = await import('../electron/main/study/edited');
+  const task = draft.steps[0].task;
+  const brief = (await service.state(id)).book!.items[0].brief;
+  const proof = task.historyReading!;
+  expect(() => editorMaterials(brief, { ...task, historyReading: undefined })).toThrow('补读');
+  for (const changed of [
+    { ...proof, requestHash: 'other' },
+    { ...proof, pages: [] },
+    { ...proof, pages: [{ ...proof.pages[0], source: 'manuscript/第4章.md' }] },
+    { ...proof, pages: [{ ...proof.pages[0], end: proof.pages[0].end + 1 }] },
+  ])
+    expect(() => editorMaterials(brief, { ...task, historyReading: changed })).toThrow('补读');
+  const altered = { ...brief, history: brief.history.map((t, i) => (i ? t : t + '!')) };
+  expect(() => editorMaterials(altered, task)).toThrow('补读');
+  const edited = await launch('E');
+  expect(edited.state, edited.problem).toBe('completed');
+  expect(calls[2].prompt.includes(signal)).toBe(true);
+  expect(edited.steps[1].task.promptVersion).toBe('quick-read-1/read-2');
+  expect(edited.steps[1].issues).toEqual({ total: 2, accepted: 1 });
+  expect(calls).toHaveLength(5);
+  for (const call of calls.slice(2)) {
+    expect(call.prompt.includes(signal)).toBe(true);
+    expect(call.prompt.includes('未选中区域乙。')).toBe(false);
+  }
+});

@@ -26,21 +26,24 @@ export function assignment(brief: WritingBrief) {
     : '交付整章修改后的完整正文。';
 }
 
-export function rawMaterials(brief: WritingBrief, full = true) {
-  // Preserve every supplied page in ordinary comparisons. If the material
-  // itself exceeds the maximum, say what was omitted and keep original numbers.
+const numbered = (text: string, index: number) => '前文 ' + (index + 1) + '\n' + text;
+
+// A source can only support an editorial finding if this particular page
+// was supplied. Searching the assembled prompt for a matching string can
+// accidentally credit a different page, or the author’s task itself.
+export function firstIncludedPage(brief: WritingBrief) {
   let room = 80_000 - brief.references.length - brief.manuscript.length;
-  const prior: string[] = [];
-  if (full)
-    for (let i = brief.history.length - 1; i >= 0; i--) {
-      const page = '前文 ' + (i + 1) + '\n' + brief.history[i];
-      if (page.length > room) {
-        prior.unshift('前 ' + (i + 1) + ' 篇未整篇附上。未读到的事情保持未知。');
-        break;
-      }
-      prior.unshift(page);
-      room -= page.length;
-    }
+  for (let i = brief.history.length - 1; i >= 0; i--) {
+    room -= numbered(brief.history[i], i).length;
+    if (room < 0) return i + 1;
+  }
+  return 0;
+}
+
+export function rawMaterials(brief: WritingBrief, full = true) {
+  const start = full ? firstIncludedPage(brief) : 0;
+  const prior = full ? brief.history.slice(start).map((page, i) => numbered(page, start + i)) : [];
+  if (start) prior.unshift('前 ' + start + ' 篇未整篇附上。未读到的事情保持未知。');
   return [
     '作者要求\n' + brief.intent,
     full && brief.references && '资料\n' + brief.references,

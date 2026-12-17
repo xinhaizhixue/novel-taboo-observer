@@ -1,13 +1,21 @@
 import { lstat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { StudyItem, StudyStep } from '../../../src/shared/writing-study.js';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  studyReading,
+  type StudyItem,
+  type StudyStep,
+  type WritingBrief,
+} from '../../../src/shared/writing-study.js';
+import { historyVersion, readingDesk } from '../agents/history-desk.js';
+import { taskText } from '../materials.js';
 import { quickRead } from '../agents/quick-read.js';
 import { craft } from '../agents/writer-craft.js';
 import { readLimitedText } from '../limited-text.js';
 import { checkedPath, hashText, uid } from '../utils.js';
 import { studyChapter, studyCopy, type StudyContext } from './copies.js';
 import { compareTrial } from './general.js';
-import { permittedWindow, proseOnly, rawMaterials } from './manuscript.js';
+import { firstIncludedPage, permittedWindow, proseOnly, rawMaterials } from './manuscript.js';
 import { studyTurn } from './turn.js';
 
 export function sourceDraft(row: StudyItem, model: string, effort: string) {
@@ -68,6 +76,52 @@ export async function verifyPage(base: string, step: StudyStep, chapterPath: str
   return step.text;
 }
 
+/** Only inside this sealed trial do both the writer and the editor have
+ * permission for the same originals. Recompute the excerpts from them;
+ * never treat a task summary, search phrase or file name as evidence. */
+export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
+  const start = firstIncludedPage(brief);
+  const common = rawMaterials(brief);
+  const sources = [...brief.history.slice(start), brief.references, brief.manuscript].filter(Boolean);
+  const reading = task.historyReading;
+  const plain = { materials: common, sources, version: '' };
+  const plan = studyReading(brief);
+  if (!start || !plan.ask) return plain;
+  const issue = '初稿补读的范围或版本无法复核，未继续审改。';
+  if (!reading || !task.promptVersion?.endsWith('/' + historyVersion)) throw Error(issue);
+  const pages = brief.history.map((content, order) => ({
+    content,
+    order,
+    hash: hashText(content),
+    source: 'manuscript/第' + (order + 1) + '章.md',
+  }));
+  const buffer = taskText(
+    { role: 'writer', mode: brief.mode, task: brief.intent, content: studyChapter(brief).text },
+    plan.budget
+  );
+  // The preceding chapter may not have fit in Writer's own preview.
+  const desk = [brief.history.at(-1), '']
+    .map((lead) => readingDesk(pages, brief.intent, lead + '\n' + buffer))
+    .find((d) => hashText(d.prompt) === reading.requestHash);
+  if (!desk) throw Error(issue);
+  const { terms, chapters, order } = reading;
+  const result = desk.resolve(JSON.stringify({ terms, chapters, order }));
+  const selected = result.selected.map(({ source, hash, span }) => ({
+    source,
+    hash,
+    start: span.start,
+    end: span.end,
+  }));
+  if (!isDeepStrictEqual(selected, reading.pages)) throw Error(issue);
+  const missing = result.selected.filter((row) => row.order < start);
+  if (!missing.length) return plain;
+  return {
+    materials: common + '\n\n' + result.context,
+    sources: [...sources, ...missing.map((row) => row.content)],
+    version: '/' + historyVersion,
+  };
+}
+
 /** Keep the Writer delivery immutable even if a revision wins. The decision is a current-version recheck, never a research vote. */
 export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
   const { item, attempt, base, signal } = ctx;
@@ -92,22 +146,20 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
   attempt.finalHash = draft.hash;
   await ctx.update('已核对初稿与独立副本');
   const editable = permittedWindow(brief, draft).quote;
-  const materials = rawMaterials(brief);
+  const { materials, sources, version } = editorMaterials(brief, step.task);
   const cold = !brief.history.length && !brief.references && !brief.manuscript && !brief.preference;
   const check = quickRead({
     content: text,
     editable,
     notes: cold ? undefined : materials,
-    sources: [...brief.history, brief.references, brief.manuscript].filter(
-      (x) => !!x && materials.includes(x)
-    ),
+    sources,
   });
   const reading = await studyTurn(
     ctx,
     {
       role: 'observer',
       stage: cold ? '本章试读' : '编辑与前文核对',
-      version: 'quick-read-1',
+      version: 'quick-read-1' + version,
       schema: check.schema,
       prompt: check.prompt,
     },
@@ -127,7 +179,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
     {
       role: 'writer',
       stage: '试改',
-      version: 'edit-once-1',
+      version: 'edit-once-1' + version,
       prompt: [
         '你正在修订自己的中文小说。下列材料只供阅读，按作者要求和原作的语气判断意见是否值得采纳。不适合就交还原文。',
         craft.revise,
