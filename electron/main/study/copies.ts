@@ -1,3 +1,6 @@
+import { memoryNotes } from '../../../src/shared/study-memory.js';
+import { decideStory } from '../story.js';
+import { AuthorProfileStore } from '../profile.js';
 import { earlierFiles } from '../../../src/shared/history-grant.js';
 import { studyReading } from '../../../src/shared/writing-study.js';
 import { ContextAssembler } from '../context.js';
@@ -109,6 +112,19 @@ export async function runStudioWriter(ctx: StudyContext) {
     signal,
   } = ctx;
   const { project, readPaths, target, passage } = await studyCopy(base, brief);
+  if (brief.preference && attempt.method !== 'noPreference')
+    await new AuthorProfileStore(base, project).upsert({ text: brief.preference, status: 'confirmed' });
+  if (attempt.method !== 'noMemory')
+    for (const { chapter, ...note } of memoryNotes(brief.memories, brief.history)) {
+      const filePath = readPaths[chapter - 1];
+      const source = await project.readFile(filePath);
+      await decideStory(project, {
+        action: 'add',
+        projectRoot: project.activeRoot,
+        workId: project.activeManifest.activeWorkId,
+        draft: { ...note, filePath, sourceHash: source.hash },
+      });
+    }
   const plan = studyReading(brief);
   const pages =
     plan.ask && attempt.method !== 'noLookup' ? earlierFiles((await project.state()).files, target.path) : [];

@@ -29,3 +29,14 @@ it.each([
 ])('拒绝范围不足或重复的输入 %#', (bad) => {
   expect(() => parseBriefs(bad)).toThrow();
 });
+
+it('拒绝不存在、指向别章或同时知情和不知情的记录', () => {
+  const brief = header + '\n【前文】原句甲。\n【前文】原句乙。\n【原句记录】';
+  for (const record of [
+    '1｜人物｜符号\n原句乙。\n说明',
+    '1｜知情范围｜符号｜此前｜甲乙｜甲乙\n原句甲。\n说明',
+    '2｜不存在｜符号\n原句乙。\n说明',
+  ]) {
+    expect(() => parseBriefs(brief + record)).toThrow();
+  }
+});

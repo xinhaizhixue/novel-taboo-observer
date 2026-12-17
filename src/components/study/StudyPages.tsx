@@ -1,3 +1,4 @@
+import { readingNotes } from '../../shared/study-memory';
 import { writerOutputLabels } from '../../shared/creative-actions';
 import { useState } from 'react';
 import { methodLabels, parseBriefs, type StudyAttempt, type StudyItem } from '../../shared/writing-study';
@@ -33,6 +34,12 @@ export function BriefEditor({
     <section className="study-entry">
       <h1>留一份共同的起稿</h1>
       <p>每次试写都会用独立副本。封存后仍可查看原稿和资料，修改要求请另存一批。</p>
+      <details>
+        <summary>可选的本书偏好和原句依据</summary>
+        <p>【本书偏好】填已确认的写法。原句记录可重复，分三行写，时点与人名可以不填。</p>
+        <pre>{'【原句记录】前文序号｜分类｜对象｜时点｜知情人｜不知情人\n对应前文中的原句\n确认的说明'}</pre>
+        <p>可用分类包括人物、关系、知情范围、情绪与余波、伏笔、声音与文风。通用深写也会读到这些资料。</p>
+      </details>
       <label>
         试写名称
         <input placeholder="给这一批起个名字" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -84,6 +91,10 @@ export function BriefView({ item }: { item: StudyItem }) {
             {brief.references}
           </p>
         )}
+        {brief.preference && <p>本书偏好 · {brief.preference}</p>}
+        {readingNotes(brief.memories, brief.history).map((text, i) => (
+          <article key={i}>{text}</article>
+        ))}
         {brief.history.map((text, i) => (
           <details key={i}>
             <summary>第 {i + 1} 章</summary>

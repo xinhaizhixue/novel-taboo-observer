@@ -42,7 +42,10 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
   };
   const service = new WritingWorkshop(new Notebooks(base), adapter);
   const { book } = await service.register('测试', source);
-  const launch = async (method: 'A' | 'B' | 'D' | 'noLookup', retry = false) => {
+  const launch = async (
+    method: 'A' | 'B' | 'D' | 'noLookup' | 'noMemory' | 'noPreference',
+    retry = false
+  ) => {
     await service.start({
       id: book!.id,
       method,
@@ -182,3 +185,25 @@ it('同一长篇原件，双方都有一次点选前文的机会，并可另测�
   expect(d.calls).toHaveLength(3);
   expect(d.calls[2].prompt).not.toContain('远处特写甲');
 }, 20000);
+
+it('两组共享确认过的写法和原句。删除一项记忆的对照仍保留其余材料，隔离副本互不继承', async () => {
+  const brief =
+    '【试写】X 书名\n【要求】写程雪取物\n【本书偏好】让动作带出人物的迟疑。\n【前文】钥匙落在小仓库了。\n【原句记录】1｜知情范围｜程雪｜当晚｜程雪｜小田\n钥匙落在小仓库了。\n仓管只告诉了一个人。';
+  const d = await fixture(() => JSON.stringify({ action: 'write', text: '测试交稿。' }), brief);
+  for (const method of ['D', 'noPreference', 'noMemory'] as const) {
+    const result = await d.launch(method);
+    expect(result.state, result.problem).toBe('completed');
+  }
+  const b = await fixture((n) => (n === 1 ? '通用交稿。' : '{"revise":false,"reading":"保留"}'), brief);
+  expect((await b.launch('B')).state).toBe('completed');
+  for (const call of [...b.calls, d.calls[0]]) {
+    expect(call.prompt).toContain('动作带出人物的迟疑');
+    expect(call.prompt).toContain('只告诉了一个人');
+    expect(call.prompt).toContain('此时不知情 · 小田');
+  }
+  expect(d.calls[1].prompt).not.toContain('动作带出人物的迟疑');
+  expect(d.calls[1].prompt).toContain('此时不知情 · 小田');
+  expect(d.calls[2].prompt).toContain('动作带出人物的迟疑');
+  expect(d.calls[2].prompt).not.toContain('只告诉了一个人');
+  for (const c of d.calls) expect(c.prompt).toContain('钥匙落在小仓库了。');
+});

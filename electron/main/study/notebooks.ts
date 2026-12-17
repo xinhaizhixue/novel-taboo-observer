@@ -17,6 +17,8 @@ const briefSchema = z
     selection: z.string().optional(),
     mode: z.enum(['continue', 'polish', 'rewrite', 'dialogue', 'expand', 'compress']),
     history: z.string().array(),
+    preference: z.string().min(1).max(800).optional(),
+    memories: z.array(z.string()).max(12).optional(),
   })
   .strict();
 const stored = z.object({

@@ -1,3 +1,4 @@
+import { memoryNotes } from './study-memory.js';
 import { editorText, requireEditableText } from './text-position.js';
 import type { AgentTaskRecord, WritingMode } from './types.js';
 import { hasDraftedChapter } from './manuscript.js';
@@ -17,6 +18,8 @@ export interface WritingBrief {
   intent: string;
   references: string;
   history: string[];
+  preference?: string;
+  memories?: string[];
   manuscript: string;
   selection?: string;
   mode: (typeof studyModes)[keyof typeof studyModes];
@@ -41,15 +44,17 @@ export function parseBriefs(value: string): WritingBrief[] {
     const fields = rest
       .join('\n')
       .trim()
-      .split(/^【(要求|资料|前文|原稿|选段|写法)】/m);
+      .split(/^【(要求|资料|前文|原稿|选段|写法|本书偏好|原句记录)】/m);
     if (fields.shift()) throw new Error(number + ' 请在书名下另起一行写【要求】。');
     const map = new Map<string, string>();
     const history: string[] = [];
+    const memories: string[] = [];
     for (let i = 0; i < fields.length; i += 2) {
       const name = fields[i],
         content = fields[i + 1]?.trim();
       if (!content || map.has(name)) throw new Error(number + ' 有重复或空白的“' + name + '”。');
       if (name === '前文') history.push(content);
+      else if (name === '原句记录') memories.push(content);
       else map.set(name, content);
     }
     const intent = map.get('要求') ?? '';
@@ -76,7 +81,21 @@ export function parseBriefs(value: string): WritingBrief[] {
       manuscript.length > 20_000
     )
       throw new Error(number + ' 前文须有正文，单篇资料与原稿各不超过两万字符。');
-    return { number, title, intent, references, manuscript, selection, mode, history };
+    const preference = map.get('本书偏好');
+    if (preference && preference.length > 800) throw Error('请把本书偏好控制在八百字以内。');
+    memoryNotes(memories, history);
+    return {
+      number,
+      title,
+      intent,
+      references,
+      manuscript,
+      selection,
+      mode,
+      history,
+      ...(preference ? { preference } : {}),
+      ...(memories.length ? { memories } : {}),
+    };
   });
 }
 
@@ -90,6 +109,8 @@ export const studyMethods = [
   'legacyOutput',
   'routes',
   'noLookup',
+  'noPreference',
+  'noMemory',
 ] as const;
 export type Method = (typeof studyMethods)[number];
 export const methodLabels: Record<Method, string> = {
@@ -102,6 +123,8 @@ export const methodLabels: Record<Method, string> = {
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
   noLookup: '试验 · 不另查前文',
+  noPreference: '试验 · 不用本书偏好',
+  noMemory: '试验 · 不用原句记录',
 };
 export interface StudyStep {
   stage: string;

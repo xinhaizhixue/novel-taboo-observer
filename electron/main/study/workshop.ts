@@ -33,7 +33,17 @@ const orderSchema = z
     retry: z.boolean().optional(),
   })
   .strict();
-export const availableMethods: Method[] = ['D', 'A', 'B', 'noSkills', 'legacyOutput', 'routes', 'noLookup'];
+export const availableMethods: Method[] = [
+  'D',
+  'A',
+  'B',
+  'noSkills',
+  'legacyOutput',
+  'routes',
+  'noLookup',
+  'noPreference',
+  'noMemory',
+];
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
@@ -92,6 +102,11 @@ export class WritingWorkshop implements StudyApi {
       const rows = book.items.filter((row) => order.numbers.includes(row.brief.number));
       if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
       for (const row of rows) {
+        if (
+          (order.method === 'noPreference' && !row.brief.preference) ||
+          (order.method === 'noMemory' && !row.brief.memories?.length)
+        )
+          throw Error('本题没有这类记忆，不能当作关闭后的试验。');
         const prior = row.attempts.filter((attempt) => attempt.method === order.method);
         if (
           (!prior.length && order.retry) ||

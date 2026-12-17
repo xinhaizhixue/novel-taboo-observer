@@ -1,3 +1,4 @@
+import { readingNotes } from '../../../src/shared/study-memory.js';
 import type { AgentRunRequest, FileReadResult, Passage } from '../../../src/shared/types.js';
 import type { StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
 import { proofHints } from '../../../src/shared/proofreading.js';
@@ -42,6 +43,8 @@ export function rawMaterials(brief: WritingBrief, full = true) {
   return [
     '作者要求\n' + brief.intent,
     full && brief.references && '资料\n' + brief.references,
+    full && brief.preference && '作者确认的本书写法\n' + brief.preference,
+    ...(full ? readingNotes(brief.memories, brief.history) : []),
     ...prior,
     '当前原稿\n' + studyChapter(brief).text,
     brief.selection && '原稿中只许改的选段\n' + brief.selection,
