@@ -1,0 +1,214 @@
+.study {
+  display: grid;
+  grid-template-rows: 58px minmax(0, 1fr);
+  height: 100%;
+  background: var(--paper);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.study-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 22px 0 92px;
+  -webkit-app-region: drag;
+  background: #203e36;
+  color: #fffefa;
+}
+.study-top strong {
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+.study-top span {
+  font-size: 13px;
+  color: #dcebe2;
+}
+.study-top button {
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+.study-body {
+  display: grid;
+  grid-template-columns: clamp(210px, 21vw, 295px) minmax(0, 1fr);
+  min-height: 0;
+}
+.study aside {
+  overflow: auto;
+  padding: 20px 14px;
+  background: var(--paper-2);
+  border-right: 1px solid var(--line);
+}
+.study h2 {
+  font-size: 17px;
+  line-height: 1.4;
+  margin: 8px 0;
+}
+.study h1 {
+  font-size: 28px;
+  font-family: 'Songti SC', serif;
+  margin: 6px 0 12px;
+}
+.study p {
+  margin: 9px 0;
+  color: var(--detail);
+  white-space: pre-wrap;
+}
+.study summary {
+  color: var(--accent-2);
+  padding: 5px 0;
+}
+.study :is(button, select, input:not([type='checkbox']), textarea) {
+  background: var(--control);
+  color: var(--ink);
+  border: 1px solid var(--strong-line);
+  border-radius: 7px;
+  padding: 7px 12px;
+  max-width: 100%;
+}
+.study button:hover:not(:disabled) {
+  background: #ece9e0;
+}
+.study button:disabled {
+  color: #716c62;
+  border-color: var(--line);
+  opacity: 1;
+  background: var(--paper);
+}
+.study button:is(.study-main, [aria-pressed='true']):not(:disabled) {
+  background: var(--good);
+  border-color: var(--good);
+  color: white;
+}
+.study button.study-main:hover:not(:disabled) {
+  background: #263f30;
+}
+.study input[type='checkbox'] {
+  margin: 0 7px 0 0;
+  accent-color: var(--good);
+}
+.study aside :is(select, nav button) {
+  width: 100%;
+  text-align: left;
+}
+.study aside .study-row {
+  margin-bottom: 12px;
+  justify-content: space-between;
+}
+.study aside nav button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: transparent;
+  border-color: transparent;
+  padding: 11px 9px;
+  margin: 2px 0;
+}
+.study aside nav button[aria-current='true'] {
+  border-color: var(--good-line);
+  background: var(--surface);
+  color: var(--good);
+}
+.study small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.study nav small {
+  flex-shrink: 0;
+}
+.study-paper {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.study-entry,
+.study-scroll {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  padding: clamp(20px, 3vw, 42px) max(26px, calc((100% - 750px) / 2)) 72px;
+}
+.study-entry label {
+  display: block;
+  font-weight: 600;
+  margin: 18px 0 4px;
+}
+.study-entry :is(input, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: normal;
+}
+.study-entry textarea {
+  min-height: 205px;
+  height: 34vh;
+  resize: vertical;
+  line-height: 1.75;
+}
+.study-settings {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 14px 24px;
+  max-height: 43vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.study-settings input:not([type='checkbox']) {
+  width: 150px;
+}
+.study-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.study-row strong {
+  color: var(--good);
+}
+.study-row label {
+  display: flex;
+  align-items: center;
+}
+.study-scroll header {
+  padding-bottom: 15px;
+}
+.study-intent {
+  font-size: 16px;
+  line-height: 1.8;
+}
+.study-attempt {
+  padding: 17px 0;
+  border-top: 1px solid var(--line);
+}
+.study article {
+  margin: 20px 0;
+  white-space: pre-wrap;
+  font:
+    19px/1.95 'Songti SC',
+    'STSong',
+    serif;
+  user-select: text;
+}
+.study .study-receipt {
+  color: var(--good);
+  font-weight: 600;
+}
+.study .study-bad {
+  background: var(--danger-bg);
+  color: #802e21;
+  padding: 12px 16px;
+}
+@media (max-width: 1000px) {
+  .study-settings {
+    padding: 10px 15px;
+  }
+  .study-top span {
+    display: none;
+  }
+  .study aside {
+    padding: 12px 9px;
+  }
+}

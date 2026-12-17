@@ -114,3 +114,13 @@ if(process.argv.includes('--xuzhou-reading-check')){
     ipcRenderer.on('validation:reading-check',()=>callback());
   });
 }
+
+if (process.argv.includes('--xuzhou-quality')) {
+  const study: import('../../src/shared/writing-study.js').StudyApi = {
+    state: id => ipcRenderer.invoke('study:state', id),
+    register: (title, source) => ipcRenderer.invoke('study:register', title, source),
+    start: order => ipcRenderer.invoke('study:start', order),
+    stop: finishCurrent => ipcRenderer.invoke('study:stop', finishCurrent),
+  };
+  contextBridge.exposeInMainWorld('study', study);
+}

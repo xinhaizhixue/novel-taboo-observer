@@ -18,9 +18,10 @@ async function boot() {
     () => void import('./lib/readability').then((module) => module.displayReadingCheck())
   );
 
+  const Study = window.study ? (await import('./components/study/Workshop')).Workshop : undefined;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <AppErrorBoundary>{window.workbench ? <App /> : <BridgeMissing />}</AppErrorBoundary>
+      <AppErrorBoundary>{Study && window.study ? <Study api={window.study} workspace={<App />} /> : window.workbench ? <App /> : <BridgeMissing />}</AppErrorBoundary>
     </StrictMode>
   );
   document.documentElement.dataset.rendererReady = 'true';

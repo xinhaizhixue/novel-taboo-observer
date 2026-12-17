@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { methodLabels, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
+import './workshop.css';
+
+export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
+  const [regular, setRegular] = useState(false);
+  const [data, setData] = useState<StudyStatus>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [observer, setObserver] = useState(false);
+  const [model, setModel] = useState('gpt-6-astra');
+  const [effort, setEffort] = useState<'medium' | 'high'>('medium');
+  const [number, setNumber] = useState('');
+  const [method, setMethod] = useState<Method>();
+  const stamp = useRef(0);
+  const receive = useCallback(async (read: () => Promise<StudyStatus>, monitor = false) => {
+    const ticket = ++stamp.current;
+    if (!monitor) setBusy(true);
+    try {
+      const next = await read();
+      if (ticket !== stamp.current) return;
+      setData(next);
+      setProblem('');
+      if (!monitor) setEditing(!next.book);
+    } catch (error) {
+      if (ticket === stamp.current) setProblem((error as Error).message);
+    } finally {
+      if (ticket === stamp.current) setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    void receive(() => api.state());
+  }, [api, receive]);
+  const { book, work, available = [] } = data ?? {};
+  useEffect(() => {
+    if (!work || busy || regular) return;
+    const timer = window.setTimeout(() => void receive(() => api.state(book?.id), true), 2200);
+    return () => clearTimeout(timer);
+  }, [api, book?.id, busy, work, receive, regular]);
+  if (regular) return <>{workspace}</>;
+  const chosen = method && available.includes(method) ? method : available[0];
+  const item = book?.items.find((row) => row.brief.number === number) ?? book?.items[0];
+  const has = (no: string) =>
+    book?.items
+      .find((row) => row.brief.number === no)
+      ?.attempts.filter((attempt) => attempt.method === chosen) ?? [];
+  const tried = item && has(item.brief.number);
+  const retry = !!tried?.length && !tried.some((x) => x.state === 'completed');
+  const remaining = book?.items.filter((x) => !has(x.brief.number).length).map((x) => x.brief.number) ?? [];
+  const start = (numbers: string[], again = false) => {
+    if (!book || !chosen) return;
+    void receive(() =>
+      api.start({ id: book.id, method: chosen, numbers, model, effort, observer, retry: again })
+    );
+  };
+  const stop = (after: boolean) =>
+    void receive(async () => {
+      await api.stop(after);
+      return api.state(book?.id);
+    });
+  const current = book?.items.find((x) => x.attempts.some((a) => a.state === 'running'));
+  const disabled = !!work || busy;
+  return (
+    <main className="study">
+      <div className="study-top">
+        <strong>叙舟　/　试写与盲读</strong>
+        <span>隔离验收 · 本机副本</span>
+        <button disabled={disabled || editing} onClick={() => setRegular(true)} title="重启后可回到试写">
+          进入常规工作台
+        </button>
+      </div>
+      <section className="study-body">
+        <aside>
+          <div className="study-row">
+            <h2>试写集</h2>
+            <button disabled={disabled || editing} onClick={() => setEditing(true)}>
+              新建
+            </button>
+          </div>
+          {!editing && book && (
+            <>
+              <select
+                disabled={disabled}
+                aria-label="当前试写集"
+                value={book.id}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setNumber('');
+                  void receive(() => api.state(id));
+                }}
+              >
+                {data?.books.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title}
+                  </option>
+                ))}
+              </select>
+              <p>
+                {book.items.length} 篇 · 本组已完成{' '}
+                {book.items.filter((x) => has(x.brief.number).some((a) => a.state === 'completed')).length} 篇
+              </p>
+              <nav aria-label="试写篇目">
+                {book.items.map((row) => {
+                  const n = row.brief.number;
+                  const a = has(n).at(-1);
+                  return (
+                    <button key={n} aria-current={item === row} onClick={() => setNumber(n)}>
+                      <b>
+                        {n}　{row.brief.title}
+                      </b>
+                      <small>{a ? stateLabel[a.state] : '待试写'}</small>
+                    </button>
+                  );
+                })}
+              </nav>
+            </>
+          )}
+          {editing && book && (
+            <button disabled={disabled} onClick={() => setEditing(false)}>
+              取消新建
+            </button>
+          )}
+        </aside>
+        <div className="study-paper">
+          {(problem || data?.warning) && (
+            <div role="alert" className="study-bad">
+              {problem || data?.warning}
+              <button onClick={() => void receive(() => api.state(book?.id), true)}>重读记录</button>
+            </div>
+          )}
+          {editing ? (
+            <BriefEditor
+              creating={busy}
+              onRegister={(title, raw) => {
+                setNumber('');
+                void receive(() => api.register(title, raw));
+              }}
+            />
+          ) : (
+            item &&
+            book && (
+              <>
+                <section className="study-settings">
+                  <div className="study-row">
+                    <strong>Codex CLI</strong>
+                    <input
+                      aria-label="试写模型"
+                      disabled={disabled}
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                    />
+                    <select
+                      aria-label="推理力度"
+                      disabled={disabled}
+                      value={effort}
+                      onChange={(e) => setEffort(e.target.value === 'medium' ? 'medium' : 'high')}
+                    >
+                      <option value="medium">适中</option>
+                      <option value="high">深入</option>
+                    </select>
+                    <select
+                      aria-label="试写方法"
+                      value={chosen}
+                      disabled={disabled}
+                      onChange={(e) => setMethod(e.target.value as Method)}
+                    >
+                      {available.map((key) => (
+                        <option key={key} value={key}>
+                          {methodLabels[key]}
+                        </option>
+                      ))}
+                    </select>
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={observer}
+                        onChange={(e) => setObserver(e.target.checked)}
+                      />
+                      开启随写审阅
+                    </label>
+                  </div>
+                  {work ? (
+                    <div className="study-row" role="status">
+                      <strong>
+                        {current?.brief.title} · {current?.attempts.at(-1)?.stage} · 另有 {work.remaining} 篇
+                      </strong>
+                      <button disabled={work.stopping} onClick={() => stop(true)}>
+                        {work.stopping ? '正在收尾' : '本篇后暂停'}
+                      </button>
+                      <button onClick={() => stop(false)}>立即停止</button>
+                    </div>
+                  ) : (
+                    <>
+                      <p>
+                        每篇一次写作，随写提醒在本机执行，初稿不送改。你选中的稿件与参考资料将发送给上述模型，可能消耗额度。
+                      </p>
+                      <div className="study-row">
+                        <button
+                          className="study-main"
+                          disabled={busy || !observer || (!!tried?.length && !retry)}
+                          onClick={() => start([item.brief.number], retry)}
+                        >
+                          {retry ? '按原条件重试本篇' : '试写本篇'}
+                        </button>
+                        <button
+                          disabled={busy || !observer || !remaining.length}
+                          onClick={() => start(remaining)}
+                        >
+                          依次试写未写的 {remaining.length} 篇
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+                <div className="study-scroll" key={book.id + item.brief.number}>
+                  <BriefView item={item} />
+                  {[...item.attempts].reverse().map((a) => (
+                    <AttemptView key={a.id} attempt={a} />
+                  ))}
+                </div>
+              </>
+            )
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}

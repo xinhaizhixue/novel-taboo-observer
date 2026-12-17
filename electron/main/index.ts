@@ -1,8 +1,10 @@
-import { app, BrowserWindow, shell, dialog, Menu, nativeImage, screen } from 'electron';
+import { app, BrowserWindow, shell, dialog, Menu, nativeImage, screen, ipcMain } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
 import { existsSync,readFileSync } from 'node:fs';
+import { WritingWorkshop } from './study/workshop.js';
+import { Notebooks } from './study/notebooks.js';
 import { PRODUCT_NAME } from '../../src/shared/constants.js';
 import { WorkbenchController } from './controller.js';
 import { confirmEditorForClose, ShutdownCoordinator } from './shutdown.js';
@@ -13,15 +15,23 @@ const developmentData = path.join(app.getPath('appData'), 'novel-observer');
 const packagedData = path.join(app.getPath('appData'), '禁忌观察者');
 const legacyData = app.isPackaged && existsSync(packagedData) ? packagedData : developmentData;
 // A separate validation bundle must never reopen the author's daily library on double-click.
-const isolatedBuild=app.isPackaged && JSON.parse(readFileSync(path.join(app.getAppPath(),'package.json'),'utf8')).xuzhouVariant==='validation';
-if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', isolatedBuild ? path.join(app.getPath('appData'),'叙舟-本机验收') : legacyData);
-app.setName(PRODUCT_NAME);
+const variant = app.isPackaged && JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).xuzhouVariant;
+const qualityBuild = variant === 'quality';
+const isolatedBuild = variant === 'validation' || qualityBuild;
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', isolatedBuild
+  ? path.join(app.getPath('appData'), qualityBuild ? '叙舟-写作质量验收' : '叙舟-本机验收') : legacyData);
+app.setName(qualityBuild ? '叙舟深度验收' : PRODUCT_NAME);
+let workshop: WritingWorkshop | undefined;
 const iconPath = path.join(currentDir, '../../../assets/icon.png');
 let controller: WorkbenchController;
 let mainWindow: BrowserWindow | null = null;
 
 const shutdown = new ShutdownCoordinator(
   async () => {
+    if (workshop?.busy) {
+      dialog.showMessageBoxSync({type:'info',message:'试写仍在进行，请先停止本批或等任务完成。',buttons:['返回']});
+      return false;
+    }
     const window = mainWindow;
     if (window && !window.isDestroyed()) {
       window.setEnabled(false);
@@ -31,6 +41,7 @@ const shutdown = new ShutdownCoordinator(
       }
     }
     await controller?.prepareToClose();
+    await workshop?.prepareClose();
   },
   // Defer past the original native close event; a nested quit can be cancelled
   // by that event's preventDefault on macOS.
@@ -59,7 +70,7 @@ function createWindow() {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 17 },
     webPreferences: {
-      additionalArguments: isolatedBuild ? ['--xuzhou-reading-check'] : [],
+      additionalArguments: isolatedBuild ? ['--xuzhou-reading-check', ...(qualityBuild ? ['--xuzhou-quality'] : [])] : [],
       preload: path.join(currentDir, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -182,6 +193,17 @@ if (!hasSingleInstanceLock) {
     ]));
     controller = new WorkbenchController(app.getPath('userData'),isolatedBuild);
     controller.register();
+    if (qualityBuild) {
+      const service = workshop = new WritingWorkshop(new Notebooks(path.join(app.getPath('userData'), '试写')));
+      for (const method of ['state','register','start','stop'] as const) {
+        ipcMain.handle('study:'+method, (event, ...args: unknown[])=>{
+          const sender = mainWindow?.webContents;
+          if (!sender || event.sender !== sender || event.senderFrame !== sender.mainFrame || !sender.getURL().startsWith('file:'))
+            throw new Error('请从试写窗口发起。');
+          return Reflect.apply(service[method], service, args);
+        });
+      }
+    }
     createWindow();
     app.on('activate', () => {
       if (!mainWindow && !shutdown.finished) createWindow();

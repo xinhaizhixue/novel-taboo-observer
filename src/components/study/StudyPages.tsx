@@ -1,0 +1,190 @@
+import { useState } from 'react';
+import { methodLabels, parseBriefs, type StudyAttempt, type StudyItem } from '../../shared/writing-study';
+import { manuscriptCharacters } from '../../shared/manuscript';
+
+export const stateLabel: Record<StudyAttempt['state'], string> = {
+  completed: '已完成',
+  running: '进行中',
+  interrupted: '中断待核对',
+  failed: '失败',
+  cancelled: '已停止',
+};
+export function BriefEditor({
+  creating,
+  onRegister,
+}: {
+  creating: boolean;
+  onRegister: (title: string, raw: string) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [raw, setRaw] = useState('');
+  let confirmation = '',
+    invalid = '';
+  if (raw) {
+    try {
+      const entries = parseBriefs(raw);
+      confirmation = entries.length + ' 篇 · ' + entries.map((x) => x.number + ' ' + x.title).join('、');
+    } catch (e) {
+      invalid = String((e as Error).message);
+    }
+  }
+  return (
+    <section className="study-entry">
+      <h1>留一份共同的起稿</h1>
+      <p>每次试写都会用独立副本。封存后仍可查看原稿和资料，修改要求请另存一批。</p>
+      <label>
+        试写名称
+        <input placeholder="给这一批起个名字" value={title} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label>
+        题目和作品资料
+        <textarea
+          spellCheck={false}
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+          placeholder={
+            '【试写】01 书名\n【要求】你想让读者经历什么？\n【资料】人物、世界和作者约定（可选）\n【前文】每章一段，可重复\n【原稿】要接着写或修改的正文（可选）'
+          }
+        />
+      </label>
+      <p>
+        默认接写。另起一行加【写法】可选重写、对白、润色、扩写或压缩。加【选段】可将修改限制在原稿中一处。下一篇同样从【试写】开始。
+      </p>
+      <p aria-live="polite" className={invalid ? 'study-bad' : ''}>
+        {invalid || confirmation}
+      </p>
+      <button
+        className="study-main"
+        disabled={creating || !confirmation || !title.trim()}
+        onClick={() => onRegister(title, raw)}
+      >
+        核对并封存在本机
+      </button>{' '}
+      此步不调用模型
+    </section>
+  );
+}
+
+export function BriefView({ item }: { item: StudyItem }) {
+  const { brief, hash } = item;
+  return (
+    <header>
+      <h1>{brief.title}</h1>
+      <p className="study-intent">{brief.intent}</p>
+      <details>
+        <summary>
+          查看共同资料 · 前文 {brief.history.length} 章 · 起稿 {manuscriptCharacters(brief.manuscript)} 字 ·{' '}
+          {hash.slice(0, 12)}
+        </summary>
+        {brief.references && (
+          <p>
+            作品资料
+            <br />
+            {brief.references}
+          </p>
+        )}
+        {brief.history.map((text, i) => (
+          <details key={i}>
+            <summary>第 {i + 1} 章</summary>
+            <article>{text}</article>
+          </details>
+        ))}
+        {brief.manuscript && <article>{brief.manuscript}</article>}
+        {brief.selection && (
+          <p>
+            只改所选文字
+            <br />
+            {brief.selection}
+          </p>
+        )}
+        <small>封存摘要 {hash}</small>
+      </details>
+    </header>
+  );
+}
+export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
+  const [which, setWhich] = useState(0);
+  const chosen = attempt.steps[which];
+  return (
+    <section className="study-attempt">
+      <h2>
+        {methodLabels[attempt.method]} · {stateLabel[attempt.state]}
+      </h2>
+      <p>
+        {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.stage} ·{' '}
+        {new Date(attempt.started).toLocaleTimeString()}
+      </p>
+      {attempt.problem && (
+        <p role="alert" className="study-bad">
+          {attempt.problem}
+        </p>
+      )}
+      {attempt.steps.length > 1 && (
+        <div className="study-row">
+          {attempt.steps.map((step, i) => (
+            <button key={i} aria-pressed={i === which} onClick={() => setWhich(i)}>
+              {step.stage}
+            </button>
+          ))}
+        </div>
+      )}
+      {chosen && (
+        <div>
+          <p className="study-receipt">
+            {chosen.stage} · {chosen.task.state === 'completed' ? '已交付' : chosen.task.state}{' '}
+            {chosen.text &&
+              ' · 已保存 ' + manuscriptCharacters(chosen.text) + ' 字 · ' + chosen.hash?.slice(0, 12)}
+          </p>
+          <details>
+            <summary>本轮材料与用量 · {chosen.task.calls?.length ?? 0} 次请求</summary>
+            <p>
+              {chosen.task.id} · {chosen.task.promptVersion} · {chosen.task.appliedSkills?.join('、')}
+            </p>
+            {chosen.task.calls?.map((call) => (
+              <p key={call.startedAt}>
+                {call.phase} · {call.promptCharacters} 字符 ·{' '}
+                {call.endedAt
+                  ? ((Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000).toFixed(1) + ' 秒'
+                  : '等待中'}
+              </p>
+            ))}
+            <p>
+              {chosen.task.usage
+                ? '输入 ' +
+                  chosen.task.usage.inputTokens +
+                  ' · 其中缓存 ' +
+                  chosen.task.usage.cachedTokens +
+                  ' · 输出 ' +
+                  chosen.task.usage.outputTokens +
+                  ' 词元'
+                : '用量未返回'}
+            </p>
+            {chosen.task.materialSummary?.map((m, i) => (
+              <p key={i}>
+                {m.title} · {m.source} · {m.characters} 字符 {m.truncated ? '节选' : ''}{' '}
+                {m.hash?.slice(0, 12)}
+              </p>
+            ))}
+            {chosen.task.contextGaps?.map((gap, i) => (
+              <p key={i}>{gap}</p>
+            ))}
+            {chosen.copy && <p>独立作品 {chosen.copy}</p>}
+            {chosen.hash && <p>保存摘要 {chosen.hash}</p>}
+          </details>
+          {chosen.localHints && (
+            <p>
+              本机提醒 {chosen.localHints.length} 处。仅查文字标记。{chosen.localHints.join(' · ')}
+            </p>
+          )}
+          {chosen.explanation && (
+            <details open={!chosen.text}>
+              <summary>查看本轮说明</summary>
+              <p>{chosen.explanation}</p>
+            </details>
+          )}
+          {chosen.text && <article aria-label={chosen.stage + '正文'}>{chosen.text}</article>}
+        </div>
+      )}
+    </section>
+  );
+}

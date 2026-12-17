@@ -1,0 +1,180 @@
+import { z } from 'zod';
+import {
+  type Method,
+  type StudyApi,
+  type StudyAttempt,
+  type StudyItem,
+  type StudyNotebook,
+  type StudyOrder,
+  type StudyStatus,
+} from '../../../src/shared/writing-study.js';
+import { now, SerialQueue, uid } from '../utils.js';
+import { CodexAdapter } from '../agents/codex.js';
+import { CAPABILITY_VERSION } from '../agents/capabilities.js';
+import type { AgentAdapter } from '../agents/adapter.js';
+import { type StudyContext, runStudioWriter } from './copies.js';
+import { Notebooks } from './notebooks.js';
+
+interface Batch {
+  book: StudyNotebook;
+  abort: AbortController;
+  queue: StudyItem[];
+  stopping: boolean;
+}
+const orderSchema = z
+  .object({
+    id: z.string(),
+    method: z.enum(['A', 'B', 'C', 'D', 'E']),
+    observer: z.literal(true),
+    numbers: z.array(z.string()).min(1).max(24),
+    model: z.string().regex(/^[\w.][\w.-]{0,79}$/),
+    effort: z.enum(['medium', 'high']),
+    retry: z.boolean().optional(),
+  })
+  .strict();
+const baseline = CAPABILITY_VERSION as string;
+export const availableMethods: Method[] = baseline === '2026.12.17.10' ? ['C'] : ['D'];
+
+async function perform(context: StudyContext) {
+  if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
+  await runStudioWriter(context);
+}
+
+export class WritingWorkshop implements StudyApi {
+  private readonly actions = new SerialQueue();
+  private active?: Batch;
+  private warning?: string;
+  private pending?: Promise<void>;
+  private catalog?: Pick<StudyStatus, 'books'> & { invalid: number };
+  private closing = false;
+  constructor(
+    private readonly store: Notebooks,
+    private readonly adapter: AgentAdapter = new CodexAdapter(),
+    private readonly execute = perform
+  ) {}
+
+  get busy() {
+    return !!this.active;
+  }
+  async state(id?: string): Promise<StudyStatus> {
+    const { books, invalid } = (this.catalog ??= await this.store.list());
+    const batch = this.active;
+    const chosen = id ?? batch?.book.id ?? books[0]?.id;
+    const book = chosen ? (batch?.book.id === chosen ? batch.book : await this.store.get(chosen)) : undefined;
+    return structuredClone({
+      books,
+      book,
+      available: availableMethods,
+      work: batch && { id: batch.book.id, remaining: batch.queue.length, stopping: batch.stopping },
+      warning: this.warning || (invalid ? invalid + ' 份记录无法核实，已保留原件。' : undefined),
+    });
+  }
+
+  register(title: string, source: string) {
+    return this.actions.run(async () => {
+      if (this.closing || this.busy) throw new Error('请先结束本轮试写。');
+      const book = await this.store.create(title, source);
+      this.catalog = undefined;
+      return this.state(book.id);
+    });
+  }
+
+  start(input: StudyOrder) {
+    return this.actions.run(async () => {
+      if (this.busy || this.closing) throw new Error('已有一批在运行，未重复发起。');
+      const parsed = orderSchema.safeParse(input);
+      if (!parsed.success || !availableMethods.includes(parsed.data.method))
+        throw new Error('请重新核对助手、审阅开关与试写范围。');
+      const order = parsed.data;
+      const book = await this.store.get(order.id);
+      const rows = book.items.filter((row) => order.numbers.includes(row.brief.number));
+      if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
+      for (const row of rows) {
+        const prior = row.attempts.filter((attempt) => attempt.method === order.method);
+        if (
+          (!prior.length && order.retry) ||
+          (prior.length &&
+            (!order.retry ||
+              prior.some((x) => x.state === 'completed') ||
+              prior.some((x) => x.model !== order.model || x.effort !== order.effort)))
+        )
+          throw new Error('已交稿不能重抽。重试须单独选择失败项，并沿用原模型与推理力度。');
+      }
+      if (this.closing) throw new Error('窗口正在关闭。');
+      const batch: Batch = { book, abort: new AbortController(), queue: rows, stopping: false };
+      this.active = batch;
+      this.warning = undefined;
+      this.pending = this.run(batch, order)
+        .catch(() => {
+          this.warning = '记录保存失败。已停止后续调用，请核对本机副本。';
+        })
+        .finally(() => {
+          this.active = undefined;
+          this.pending = undefined;
+        });
+      return this.state(order.id);
+    });
+  }
+
+  private async run(batch: Batch, order: StudyOrder) {
+    while (batch.queue.length && !batch.stopping) {
+      const item = batch.queue.shift()!;
+      const { model, effort, method } = order;
+      const attempt: StudyAttempt = {
+        id: uid('try'),
+        method,
+        model,
+        effort,
+        briefHash: item.hash,
+        state: 'running',
+        started: now(),
+        stage: '准备隔离副本',
+        steps: [],
+      };
+      item.attempts.push(attempt);
+      const update = async (stage: string) => {
+        attempt.stage = stage;
+        await this.store.save(batch.book);
+      };
+      const signal = batch.abort.signal;
+      await update(attempt.stage);
+      try {
+        signal.throwIfAborted();
+        await this.execute({ base: this.store.base, adapter: this.adapter, item, attempt, signal, update });
+        if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
+        attempt.state = 'completed';
+      } catch (error) {
+        attempt.state = signal.aborted ? 'cancelled' : 'failed';
+        attempt.problem = signal.aborted
+          ? '已停止，请检查已存稿件。'
+          : error instanceof Error
+            ? error.message.slice(0, 400)
+            : '试写中断。';
+        // A failing adapter, limited quota or broken receipt must not waste the rest of the batch.
+        batch.stopping = true;
+      }
+      attempt.ended = now();
+      await update(attempt.stage);
+    }
+  }
+
+  async stop(finishCurrent: boolean) {
+    if (!this.active) return;
+    this.active.stopping = true;
+    if (!finishCurrent) this.active.abort.abort();
+  }
+  async idle() {
+    await this.pending;
+  }
+  async prepareClose() {
+    this.closing = true;
+    try {
+      await this.actions.run(async () => {
+        if (this.active) throw new Error('试写尚未结束，请先停止本批或等当前任务完成。');
+      });
+    } catch (error) {
+      this.closing = false;
+      throw error;
+    }
+  }
+}
