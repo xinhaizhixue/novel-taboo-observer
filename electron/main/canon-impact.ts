@@ -1,3 +1,4 @@
+import { awareness, type Awareness } from '../../src/shared/story-awareness.js';
 import type { CanonImpactAnalysis, StoryFact } from '../../src/shared/types.js';
 import { ProjectService } from './project.js';
 import { hashText, now, uid } from './utils.js';
@@ -28,13 +29,20 @@ function matchingExcerpt(content: string, matches: string[]) {
 
 export async function analyzeCanonImpact(
   project: ProjectService,
-  input: { factId: string; category: StoryFact['category']; subject: string; statement: string }
+  input: Awareness & { factId: string; category: StoryFact['category']; subject: string; statement: string }
 ): Promise<CanonImpactAnalysis> {
   const state = await project.state();
   const fact = state.facts.find((item) => item.id === input.factId);
   if (!fact) throw new Error('要修改的故事事实不存在');
+  const scope = awareness(input);
   const queryTerms = [
-    ...new Set([fact.subject.toLocaleLowerCase('zh-CN'), ...terms(`${fact.subject}\n${fact.statement}`)]),
+    ...new Set([
+      ...[fact.knownBy, fact.unknownTo, scope.knownBy, scope.unknownTo].flatMap(
+        (t) => t?.toLowerCase().split('、') ?? []
+      ),
+      fact.subject.toLocaleLowerCase('zh-CN'),
+      ...terms(`${fact.subject}\n${fact.statement}`),
+    ]),
   ].filter((item) => item.length >= 2);
   const relatedFacts = state.facts
     .filter(
@@ -42,7 +50,10 @@ export async function analyzeCanonImpact(
         item.id !== fact.id &&
         (item.subject === fact.subject ||
           queryTerms.some((term) =>
-            `${item.subject}\n${item.statement}`.toLocaleLowerCase('zh-CN').includes(term)
+            [item.subject, item.statement, item.knownBy, item.unknownTo]
+              .join('\n')
+              .toLocaleLowerCase('zh-CN')
+              .includes(term)
           ))
     )
     .slice(0, 20);
@@ -97,6 +108,7 @@ export async function analyzeCanonImpact(
         input.category,
         input.subject.trim(),
         input.statement.trim(),
+        scope,
         versions,
         relatedFacts.map((item) => [item.id, item.updatedAt]),
         relatedTaskIds,

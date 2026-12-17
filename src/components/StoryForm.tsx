@@ -1,3 +1,4 @@
+import { contextualMemory } from '../shared/story-awareness';
 import { useFileNames } from '../lib/file-names';
 import { useMemo, useState } from 'react';
 import { useNotePreview } from '../lib/use-note-preview';
@@ -66,6 +67,8 @@ export function StoryForm({
     sourceStart: passage?.start,
     uncertain: item ? !usableFact(item) : !!preview,
     when: item?.when || note?.when,
+    knownBy: item?.knownBy,
+    unknownTo: item?.unknownTo,
     thread: item?.thread,
   });
   const [reason, setReason] = useState('');
@@ -120,7 +123,14 @@ export function StoryForm({
       try {
         setImpact(
           await window.workbench.analyzeCanonImpact(
-            { factId: item.id, subject: draft.subject, statement: draft.statement, category: draft.category },
+            {
+              factId: item.id,
+              subject: draft.subject,
+              statement: draft.statement,
+              category: draft.category,
+              knownBy: draft.knownBy,
+              unknownTo: draft.unknownTo,
+            },
             viewScope(project)
           )
         );
@@ -252,10 +262,43 @@ export function StoryForm({
                   maxLength={3000}
                   value={draft.statement}
                   rows={3}
-                  placeholder="发生了什么？对后面有什么影响？"
+                  placeholder={
+                    draft.category === 'emotion'
+                      ? '哪件事还没过去？后来他对什么变得敏感？'
+                      : draft.category === 'style-sample'
+                        ? '这段话的口气、节奏或留白好在哪里？适用于谁？'
+                        : '发生了什么？对后面有什么影响？'
+                  }
                   onChange={(e) => update({ statement: e.target.value })}
                 />
               </label>
+              <details open={draft.category === 'knowledge' || !!item?.knownBy || !!item?.unknownTo}>
+                <summary>当时谁知道（选填）</summary>
+                <div className="fact-inputs">
+                  <label>
+                    知情
+                    <input
+                      value={draft.knownBy || ''}
+                      maxLength={240}
+                      onChange={(e) => update({ knownBy: e.target.value })}
+                      placeholder="用顿号分隔人名"
+                    />
+                  </label>
+                  <label>
+                    尚不知情
+                    <input
+                      value={draft.unknownTo || ''}
+                      maxLength={240}
+                      onChange={(e) => update({ unknownTo: e.target.value })}
+                      placeholder="只填有依据的人"
+                    />
+                  </label>
+                </div>
+                <small>没写的人保持未知。若后来得知，另记当时的原句和故事时间。</small>
+              </details>
+              {contextualMemory(draft) && (
+                <p className="muted">按当时的原文记录。整章版本改变后，重新确认才会再用于写作。</p>
+              )}
               <div className="fact-inputs">
                 <label>
                   故事时间（选填）
@@ -337,7 +380,7 @@ export function StoryForm({
           {((adding && !note && !passage) || (action === 'edit' && draft.replaceEvidence)) && (
             <>
               <label>
-                {adding ? '原文出处（选填）' : '新出处'}
+                {adding ? (contextualMemory(draft) ? '原文出处' : '原文出处（选填）') : '新出处'}
                 <Select
                   aria-label="来源章节"
                   value={draft.filePath || ''}
@@ -347,7 +390,11 @@ export function StoryForm({
                   }}
                 >
                   <option value="">
-                    {adding ? (draft.uncertain ? '暂不填写' : '由我直接确认') : '请选择章节'}
+                    {adding && !contextualMemory(draft)
+                      ? draft.uncertain
+                        ? '暂不填写'
+                        : '由我直接确认'
+                      : '请选择章节'}
                   </option>
                   {chapters.map((file) => (
                     <option key={file.path} value={file.path}>

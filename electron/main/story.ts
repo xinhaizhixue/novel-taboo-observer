@@ -1,3 +1,5 @@
+import { awareness, contextualMemory } from '../../src/shared/story-awareness.js';
+import { visibleQuote } from '../../src/shared/manuscript.js';
 import type { CreativeTask, StoryDecision, StoryDraft, StoryFact } from '../../src/shared/types.js';
 import {
   FACT_STATUS,
@@ -23,8 +25,8 @@ function cleanDraft(draft: StoryDraft) {
     throw new Error('条目太长，请分条记录。');
   const tracking = ['foreshadowing', 'promise'].includes(draft.category);
   if (draft.thread && !Object.hasOwn(THREADS, draft.thread)) throw new Error('请选择跟进状态。');
-  const thread = tracking ? draft.thread ?? 'open' : undefined;
-  return { subject, statement, category: draft.category, when, thread };
+  const thread = tracking ? (draft.thread ?? 'open') : undefined;
+  return { subject, statement, category: draft.category, when, thread, ...awareness(draft) };
 }
 
 // A manually pasted quote needs a unique match. A real selection can
@@ -55,7 +57,7 @@ async function verifyStoryEvidence(
     if (
       !Number.isSafeInteger(start) ||
       start < 0 ||
-      file.content.slice(start, start + quote.length) !== quote ||
+      !visibleQuote(file.content, quote, start) ||
       (supplied === undefined && start !== file.content.lastIndexOf(quote))
     )
       throw new Error('找不到唯一的原句，请选择能定位的连续文字。');
@@ -115,12 +117,13 @@ function proposedSources(source: StoryCandidate | undefined, draft: StoryDraft):
 }
 
 function recordedStatus(
-  statement: string,
+  draft: StoryDraft,
   evidence: StoryFact['evidence'],
   uncertain?: boolean
 ): StoryFact['status'] {
   if (uncertain) return 'unverified';
-  return evidence.some((row) => row.quote.trim() === statement) ? 'text-explicit' : 'author-confirmed';
+  if (draft.knownBy || draft.unknownTo) return 'author-confirmed';
+  return evidence.some((row) => row.quote.trim() === draft.statement) ? 'text-explicit' : 'author-confirmed';
 }
 
 function previousStatus(item: StoryFact) {
@@ -192,13 +195,15 @@ export async function decideStory(
       input.draft
     );
     const evidence = await verifyStoryEvidence(project, chapters, references, ensureSaved);
+    if (contextualMemory(draft) && !evidence.length)
+      throw new Error('记录情绪、文风或知情范围时，请附上发生当时的原句。');
     if (duplicate()) throw new Error('已经有相同的记录。');
     const fact: StoryFact = {
       ...draft,
       id: uid('fact'),
       sourceNote: note,
       evidence,
-      status: recordedStatus(draft.statement, evidence, uncertain),
+      status: recordedStatus(draft, evidence, uncertain),
       updatedAt: time,
     };
     await project.eventStore.append('fact.upsert', fact, 'author');
@@ -208,7 +213,8 @@ export async function decideStory(
   if (!item || input.updatedAt !== item.updatedAt || !['edit', 'deprecate', 'restore'].includes(input.action))
     throw new Error('资料已经更新，请重新选择。');
   const { action } = input;
-  if ((action === 'restore') !== (item.status === 'deprecated')) throw new Error('记录状态已变，请重新选择。');
+  if ((action === 'restore') !== (item.status === 'deprecated'))
+    throw new Error('记录状态已变，请重新选择。');
   if (action !== 'edit') {
     if (
       item.subject !== draft.subject ||
@@ -219,6 +225,8 @@ export async function decideStory(
     // Status transitions are never an alternative path to edit time or thread.
     draft.when = item.when;
     draft.thread = item.thread;
+    draft.knownBy = item.knownBy;
+    draft.unknownTo = item.unknownTo;
   }
   if (action !== 'deprecate' && duplicate(item.id)) throw new Error('已经有相同的记录。');
 
@@ -246,7 +254,11 @@ export async function decideStory(
       evidence = await verifyStoryEvidence(project, chapters, setupOnly(item).evidence, ensureSaved);
     } else if (changed || item.needsCheck) evidence = [];
     const unsure = typeof uncertain === 'boolean' ? uncertain : !usableFact(item);
-    status = recordedStatus(draft.statement, evidence, unsure);
+    if (contextualMemory(draft)) {
+      if (!evidence.length) throw new Error('说明或出处已变。请重新指定支持这条记录的原句。');
+      if (!replaceEvidence) await verifyStoryEvidence(project, chapters, evidence, ensureSaved);
+    }
+    status = recordedStatus(draft, evidence, unsure);
   } else status = action === 'deprecate' ? 'deprecated' : previousStatus(item);
   for (const file of new Set([...links, ...evidence.map((row) => row.filePath)])) ensureSaved(file);
   const fact: StoryFact = {

@@ -1,9 +1,13 @@
+import { contextualMemory } from './story-awareness.js';
+import { visibleQuote } from './manuscript.js';
 import { compareNaturalPath } from './natural-sort.js';
 import type { ProjectState, StoryFact, ReadingSource } from './types.js';
 
 export const STORY_GROUPS = {
   character: '人物',
   relationship: '关系',
+  emotion: '情绪与余波',
+  'style-sample': '声音与文风',
   knowledge: '知情范围',
   foreshadowing: '伏笔',
   timeline: '时间线',
@@ -120,7 +124,8 @@ export function factWithCurrentEvidence(
   hashes: Record<string, string>
 ): StoryFact {
   let evidence = fact.evidence ?? [];
-  let unsure = fact.status === 'text-explicit' && !evidence.length;
+  const strict = contextualMemory(fact);
+  let unsure = (strict || fact.status === 'text-explicit') && !evidence.length;
   let malformed = false;
   let paid = -1;
   for (let i = 0; i < evidence.length; i++) {
@@ -141,16 +146,22 @@ export function factWithCurrentEvidence(
       unsure = true;
       continue;
     }
+    // A surviving phrase cannot establish the same emotional cause or audience
+    // after surrounding prose changed. Preserve its original version for review.
+    if (strict && entry.hash !== current) {
+      unsure = true;
+      continue;
+    }
     let start = entry.start;
     if (entry.hash === current && start !== undefined) {
-      if (!Number.isSafeInteger(start) || start < 0 || !text.startsWith(quote, start)) {
+      if (!Number.isSafeInteger(start) || start < 0 || !visibleQuote(text, quote, start)) {
         unsure = true;
         continue;
       }
       if (entry.end === start + quote.length) continue;
     } else {
       start = text.indexOf(quote);
-      if (start < 0 || start !== text.lastIndexOf(quote)) {
+      if (start < 0 || start !== text.lastIndexOf(quote) || !visibleQuote(text, quote, start)) {
         unsure = true;
         continue;
       }

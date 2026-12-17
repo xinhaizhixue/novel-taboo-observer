@@ -1,3 +1,4 @@
+import { perspective } from '../shared/story-awareness';
 import { useFileNames } from '../lib/file-names';
 import { viewScope } from '../shared/work-scope';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -138,6 +139,7 @@ export function StoryPanel({
             item.subject,
             item.statement,
             item.when,
+            perspective(item),
             ...item.evidence.map((ev) => ev.filePath + ' ' + ev.quote),
           ].join(' '),
           query
@@ -481,6 +483,7 @@ export function StoryPanel({
                 {item.when && <time>{item.when}</time>}
               </header>
               <p>{item.statement}</p>
+              {(item.knownBy || item.unknownTo) && <p>{perspective(item)}</p>}
               {item.evidence.map((entry, i) => (
                 <button
                   key={i}
@@ -500,6 +503,7 @@ export function StoryPanel({
                 >
                   {entry.sourceRemoved && '原稿已移走 · '}
                   {entry.purpose === 'payoff' ? '兑现处 · ' : ''}
+                  {entry.hash && '原稿 ' + entry.hash.slice(0, 8) + ' · '}
                   {chapterLabel(entry.filePath)} · <q>{entry.quote}</q>
                   {!entry.sourceRemoved && <ArrowUpRight size={14} />}
                 </button>

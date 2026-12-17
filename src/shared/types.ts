@@ -179,8 +179,10 @@ export interface ObserverComment {
 }
 
 export interface StoryFact {
+  knownBy?:string;
+  unknownTo?:string;
   id: string;
-  category: 'character' | 'relationship' | 'timeline' | 'knowledge' | 'foreshadowing' | 'world-rule' | 'promise' | 'decision';
+  category: 'character' | 'relationship' | 'emotion' | 'style-sample' | 'timeline' | 'knowledge' | 'foreshadowing' | 'world-rule' | 'promise' | 'decision';
   subject: string;
   statement: string;
   status: FactStatus;
@@ -194,6 +196,7 @@ export interface StoryFact {
 }
 
 export interface StoryDraft {
+  knownBy?:string;unknownTo?:string;
   category:StoryFact['category'];subject:string;statement:string;
   when?:string;thread?:StoryFact['thread'];
   filePath?:string;quote?:string;sourceHash?:string;note?:string;
@@ -831,7 +834,7 @@ export interface WorkbenchApi {
   createContextPack(input: ContextRequest & ViewScope): Promise<ContextPack>;
   observerSession(action: 'start' | 'stop' | 'status', view:ViewScope): Promise<{ active: boolean; count: number; budget: number; startedAt?: string }>;
   commentFeedback(input: { commentId: string; expectedHash?: string; expectedVersion?: string; action: 'accept' | 'reject' | 'defer' | 'review' | 'explain' | 'intentional' | 'forward' | 'undo'; reason?: string }, view:ViewScope): Promise<ObserverComment>;
-  analyzeCanonImpact(input: { factId: string; category: StoryFact['category']; subject: string; statement: string }, view:ViewScope): Promise<CanonImpactAnalysis>;
+  analyzeCanonImpact(input: { knownBy?:string; unknownTo?:string; factId: string; category: StoryFact['category']; subject: string; statement: string }, view:ViewScope): Promise<CanonImpactAnalysis>;
   acknowledgeChange(input: {runId:string;hashes:Record<string,string>} & ViewScope): Promise<void>;
   acceptDelivery(input: import("./delivery-state.js").DeliveryDecision & ViewScope): Promise<CreativeTask>;
   updateTask(task: AuthorTaskEdit, view:ViewScope): Promise<CreativeTask>;

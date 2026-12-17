@@ -142,8 +142,17 @@ export function materialSignals(input: ContextRequest, notes: ContextItem[], buf
   const match = materialMatcher(queryTerms, direction, names);
   function factRank(fact: StoryFact) {
     const subject = (fact.subject ?? '').trim().toLowerCase();
-    const named = subject && direction.includes(subject) ? 2 : subject && scene.includes(subject) ? 1 : 0;
-    const description = subject + '\n' + fact.statement + '\n' + (fact.when ?? '');
+    const people = [subject, fact.knownBy, fact.unknownTo]
+      .flatMap((s) => s?.toLowerCase().split('、') ?? [])
+      .filter(Boolean);
+    const named = people.some((s) => direction.includes(s))
+      ? 2
+      : people.some((s) => scene.includes(s))
+        ? 1
+        : 0;
+    const description = [subject, fact.statement, fact.when, fact.knownBy, fact.unknownTo]
+      .filter(Boolean)
+      .join('\n');
     const { score, mentions } = match(description);
     // Exact quoted terms survive the mention cap. Only inspect citations
     // when a requested phrase is still absent from the description.

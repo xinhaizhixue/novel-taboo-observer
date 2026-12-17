@@ -156,6 +156,8 @@ async function transition(
     subject: item.subject,
     thread: item.thread,
     when: item.when,
+    knownBy: item.knownBy,
+    unknownTo: item.unknownTo,
     ...patch,
   };
   const { impactKey } = await analyzeCanonImpact(project, { factId: item.id, ...draft });
@@ -548,3 +550,72 @@ it('不得把消失、重复、作者搁置或核对后再改的引文重新记�
   await expect(sendDraft(latest)).rejects.toThrow('过期');
   expect((await project.state()).facts).toEqual([]);
 });
+
+it('知情范围不是从引文猜出来的。按时点记录并抵御重复人名和预览后的换人', async () => {
+  const draft: StoryDraft = {
+    ...fromNote(),
+    subject: '旧物',
+    category: 'knowledge',
+    statement: fromNote().quote!,
+    knownBy: ' 青禾，青禾、阿凌 ',
+    unknownTo: '白露',
+  };
+  await expect(sendDraft({ ...draft, unknownTo: '青禾' })).rejects.toThrow('同一时点');
+  await expect(sendDraft({ ...draft, knownBy: '陌\n生' })).rejects.toThrow('顿号');
+  await sendDraft(draft);
+  const row = (await project.state()).facts[0];
+  expect(row).toMatchObject({ status: 'author-confirmed', knownBy: '青禾、阿凌', unknownTo: '白露' });
+  expect(JSON.parse(await sent())[0]).toMatchObject({ knownBy: '青禾、阿凌', unknownTo: '白露' });
+  const { impactKey } = await analyzeCanonImpact(project, { factId: row.id, ...draft });
+  await expect(
+    decideStory(project, {
+      ...scope,
+      action: 'edit',
+      draft: { ...draft, unknownTo: '别人' },
+      id: row.id,
+      updatedAt: row.updatedAt,
+      impactKey: impactKey!,
+    })
+  ).rejects.toThrow('重新检查影响');
+  expect((await transition('deprecate')).knownBy).toBe('青禾、阿凌');
+  expect(await sent()).not.toContain('青禾');
+  expect((await transition('restore')).unknownTo).toBe('白露');
+});
+
+it.each(['emotion', 'style-sample'] as const)(
+  '情绪和声音需要原文。%s 在未核实、改稿和隐私注释中不进材料',
+  async (category) => {
+    const statement = '句末短促，仍有余怒';
+    await expect(sendDraft({ ...basic, category })).rejects.toThrow('原句');
+    await sendDraft({ ...fromNote(), category, statement, uncertain: true });
+    expect(await sent()).not.toContain(statement);
+    await transition('edit', { uncertain: false });
+    expect(await sent()).toContain(statement);
+    await project.writeFile(file, text + '\n她是笑着说的。');
+    const stale = (await project.state()).facts[0];
+    expect(stale.needsCheck).toBe(true);
+    expect(stale.evidence[0].hash).toBe(hash);
+    expect(await sent()).not.toContain(statement);
+    await expect(transition('edit', { uncertain: false })).rejects.toThrow('重新指定');
+    const renewed = await transition('edit', {
+      uncertain: false,
+      replaceEvidence: true,
+      filePath: file,
+      quote: fromNote().quote,
+      sourceHash: (await project.readFile(file)).hash,
+    });
+    expect(renewed.evidence[0].hash).not.toBe(hash);
+    expect(await sent()).toContain(statement);
+    await project.writeFile(file, '# 第一章\n<!--那把钥匙在白露手里。-->');
+    await expect(
+      transition('edit', {
+        uncertain: false,
+        replaceEvidence: true,
+        filePath: file,
+        quote: fromNote().quote,
+        sourceHash: (await project.readFile(file)).hash,
+      })
+    ).rejects.toThrow('唯一的原句');
+    expect(await sent()).not.toContain(statement);
+  }
+);

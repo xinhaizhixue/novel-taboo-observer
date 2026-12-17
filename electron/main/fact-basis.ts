@@ -16,6 +16,7 @@ export function factBasis(fact: StoryFact, positions: Map<string, number>, targe
       fact.statement,
       fact.when,
       fact.thread,
+      ...(fact.knownBy || fact.unknownTo ? [fact.knownBy, fact.unknownTo] : []),
       factScope(fact, positions, target),
       readingEvidence(fact).map((item) => [item.filePath, item.quote]),
     ])

@@ -1,3 +1,4 @@
+import { perspective } from './story-awareness.js';
 import { chapterLabel, decisionTitle } from './work-scope.js';
 import { STORY_GROUPS, FACT_STATUS, threadLabel } from './story.js';
 import type { ContextItem, StoryFact, ReviewDimension, ReviewEvidence } from './types.js';
@@ -55,6 +56,8 @@ function factPreview(fact: StoryFact & { scope?: string }) {
     title,
     fact.when ? '时间 · ' + fact.when : '',
     fact.statement,
+    perspective(fact),
+    fact.category === 'style-sample' && '体会声音和节奏，不照搬原句。',
     fact.scope,
     ...(fact.evidence ?? []).map(
       (source) =>

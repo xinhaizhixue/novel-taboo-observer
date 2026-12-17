@@ -76,6 +76,14 @@ function selectFacts(
       named.filter((row) => openThread(row.fact)),
       subjects
     );
+    // A character's recent action must not bury every example of how they
+    // speak or what they know, even when all records use the same subject.
+    takeEach(
+      named.filter(
+        ({ fact }) => fact.knownBy || fact.unknownTo || ['emotion', 'style-sample'].includes(fact.category)
+      ),
+      ({ fact }) => [fact.knownBy || fact.unknownTo ? 'perspective' : fact.category]
+    );
     takeEach(
       pool.filter((row) => row.named === 1),
       subjects
@@ -157,6 +165,8 @@ export function storyMaterials({
     thread: fact.thread,
     subject: fact.subject,
     statement: fact.statement,
+    knownBy: fact.knownBy,
+    unknownTo: fact.unknownTo,
     status: fact.status,
     scope: factScope(fact, manuscriptOrder, input.filePath, input.passage),
     evidence: readingEvidence(fact),
