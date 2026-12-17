@@ -533,7 +533,7 @@ export interface ContextItem {
   decisionKeys?: string[];
   /** Locally retained exclusion, without a matching source or any excerpt. */
   unmatched?: boolean;
-  historySpan?:{start:number;end:number;at:number;term:string};
+  historySpan?:{start:number;end:number;at:number;term:string;tailStart?:number};
   retrieval?:'previous'|'named'|'history'; previewOnly?:boolean; manual?: boolean; truncated?: boolean; hash?: string; id: string; kind: string; title: string; source: string; content: string; reason: string; characters: number; included: boolean }
 export interface ViewScope extends ProjectScope { projectId:string; localCopyId?:string }
 export interface ProjectScope { projectRoot:string; workId?:string }

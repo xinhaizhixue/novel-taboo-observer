@@ -191,7 +191,9 @@ function MaterialRow({
             <p>
               {item.reason}
               {item.historySpan && !item.previewOnly && (
-                <span> 原稿 {item.hash?.slice(0,8)} · 位置 {item.historySpan.start + 1}–{item.historySpan.end}</span>
+                <span> 原稿 {item.hash?.slice(0,8)} · 位置 {item.historySpan.start + 1}–{item.historySpan.end}
+                  {item.historySpan.tailStart !== undefined && '，' + (item.historySpan.tailStart + 1) + ' 至章末'}
+                </span>
               )}
               {item.previewOnly ? ' · 只显示开头，勾选后载入本轮材料' : ''}
             </p>

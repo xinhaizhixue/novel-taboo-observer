@@ -233,3 +233,60 @@ it('续写跨过只有章题的占位，关联最近一章有正文的结尾，�
   expect(pack.items.find((r) => r.retrieval === 'previous' && r.included)?.source).toBe(one);
   expect(pack.items.find((r) => r.source === two && r.included)).toBeUndefined();
 });
+
+it('点名章中原句和章尾分列出处，同章跳过的原句和其上的反馈都不进入材料', async () => {
+  const chapter =
+    '# 第一章\n' +
+    '甲'.repeat(2200) +
+    '记录一处。' +
+    '乙'.repeat(1700) +
+    '不在场。' +
+    '𠀀'.repeat(3600) +
+    '最后一处。';
+  await project.writeFile(one, chapter);
+  await decision(one, '记录一处。', '保留笔迹。', 'reference');
+  await decision(one, '不在场。', '不能带入的理由。', 'between');
+  await decision(one, '最后一处。', '保留尾音。', 'end');
+  const assembler = new ContextAssembler(project);
+  const input = {
+    role: 'writer' as const,
+    mode: 'continue' as const,
+    task: '接着写，回看“记录一处”。',
+    filePath: two,
+    content: (await project.readFile(two)).content,
+    writePaths: [two],
+  };
+  const pack = await assembler.build(input);
+  const item = pack.items.find((row) => row.included && row.source === one)!;
+  const { start, end, tailStart, at } = item.historySpan!;
+  expect(chapter.slice(at, at + 4)).toBe('记录一处');
+  expect(item.retrieval).toBe('previous');
+  expect(item.characters).toBe(item.content.length);
+  expect(item.characters).toBeLessThanOrEqual(5000);
+  expect(item.content.split('\n\n【中间有省略，以下为本章末尾】\n\n')).toEqual([
+    chapter.slice(start, end),
+    chapter.slice(tailStart),
+  ]);
+  expect(item.content).not.toMatch(/[\uD800-\uDFFF]/u);
+  const feedback = pack.items.find((row) => row.included && row.kind === 'author-feedback')!;
+  expect(feedback.content).toContain('保留笔迹。');
+  expect(feedback.content).toContain('保留尾音。');
+  expect(feedback.content + item.content).not.toMatch(/不在场|不能带入/);
+  const again = await assembler.build(input, { ...pack, previewed: true });
+  expect(again.inputHash).toEqual(pack.inputHash);
+  const excluded = await assembler.build(input, {
+    ...pack,
+    previewed: true,
+    items: pack.items.map((row) => (row.source === one ? { ...row, manual: true, included: false } : row)),
+  });
+  expect(
+    excluded.items
+      .filter((row) => row.included)
+      .map((row) => row.content)
+      .join('')
+  ).not.toMatch(/保留笔迹|保留尾音|最后一处/);
+  const near = await assembler.build({ ...input, task: '接着写，回看“最后一处”。' });
+  const once = near.items.find((row) => row.source === one)!;
+  expect(once.historySpan).toBeUndefined();
+  expect(chapter.endsWith(once.content)).toBe(true);
+});

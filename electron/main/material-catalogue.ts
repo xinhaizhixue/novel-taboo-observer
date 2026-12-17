@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readingText } from '../../src/shared/manuscript.js';
-import { recallHistory, type HistoryPage } from './history-search.js';
+import { recallHistory, surrounding, type HistoryPage } from './history-search.js';
 import type { ContextRequest, ProjectFile } from '../../src/shared/types.js';
 import { storyOrder } from '../../src/shared/story-range.js';
 import { activeStyleText, styleFile } from './agents/style-context.js';
@@ -16,6 +16,33 @@ import {
 import type { MaterialCandidate } from './material-budget.js';
 import type { ProjectService } from './project.js';
 import { uid } from './utils.js';
+
+const chapterLimit = 5000;
+
+// Do not turn the end of a chapter into a search result. A quoted reference
+// outside the lead-in may share its budget, with the break clearly marked.
+function includeReference(item: MaterialCandidate, full: string, named: Hit) {
+  const term = named.focus.text;
+  const end = windowText(full, -chapterLimit);
+  if (end.toLowerCase().includes(term)) {
+    item.content = end;
+    item.characters = end.length;
+    return;
+  }
+  const at = full.toLowerCase().indexOf(term);
+  if (at < 0 || full.slice(at, at + term.length).toLowerCase() !== term) return;
+  const hit = surrounding(
+    { source: item.source, hash: item.hash!, order: named.order, content: full }, at, term.length, 1100
+  );
+  const gap = '\n\n【中间有省略，以下为本章末尾】\n\n';
+  const tail = windowText(full, -(chapterLimit - hit.content.length - gap.length));
+  const tailStart = full.length - tail.length;
+  if (tailStart < hit.span.end) return;
+  item.content = hit.content + gap + tail;
+  item.characters = item.content.length;
+  item.historySpan = { ...hit.span, tailStart };
+  item.reason = '紧邻前章，同时保留“' + hit.span.term + '”的出处和停笔处。';
+}
 
 interface CatalogueRequest {
   project: Pick<ProjectService, 'indexedText'>;
@@ -162,7 +189,7 @@ export async function catalogMaterials({
         : 0;
     const score = base + related + Math.min(lexicalRelevance, 50);
     if (score <= 0 && !explicit && !priorMatch) continue;
-    const maxExcerpt = file.category === 'manuscript' ? 5_000 : local ? 1_200 : 3_500;
+    const maxExcerpt = file.category === 'manuscript' ? chapterLimit : local ? 1_200 : 3_500;
     const content =
       style || fixed || reads.has(file.path)
         ? full
@@ -218,7 +245,7 @@ export async function catalogMaterials({
       const named = recalled.find((row) => row.source === item.source);
       const full = longMatches.get(item.source);
       if (named && full && !item.content.toLowerCase().includes(named.focus.text)) {
-        item.content = excerpt(full, match, 5000, named.focus.text);
+        item.content = excerpt(full, match, chapterLimit, named.focus.text);
         item.characters = item.content.length;
       }
       if (item.source === preceding && writingForward) {
@@ -226,8 +253,12 @@ export async function catalogMaterials({
         item.essential = true;
         item.retrieval = 'previous';
         if (!item.requested) item.reason = '紧邻前章，衔接停笔处';
+        const prior = excerpts.get(item.source);
+        if (named?.focus.quoted && prior) includeReference(item, prior, named);
       }
-      if (named && item.content.toLowerCase().includes(named.focus.text)) {
+      // A named match can also be the lead-in. Preserve that stronger role
+      // for the budget, feedback anchors and the optional reading request.
+      if (named && item.retrieval !== 'previous' && item.content.toLowerCase().includes(named.focus.text)) {
         item.score = Math.max(item.score, 185 - recalled.indexOf(named));
         item.retrieval = 'named';
         if (!item.requested)

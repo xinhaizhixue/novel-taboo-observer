@@ -13,6 +13,7 @@ interface PassageSource {
   hash: string;
   from: number;
   to: number;
+  reference?: { start: number; end: number };
 }
 
 // An identical reply elsewhere in the same chapter cannot inherit this decision.
@@ -22,7 +23,12 @@ function contains(source: PassageSource | undefined, { anchor }: ObserverComment
   if (!source || source.from < 0 || !anchor.quote.trim()) return false;
   const same = (anchor.currentHash ?? anchor.snapshotHash) === source.hash;
   const at = quoteLocation(source.full, anchor, same);
-  return at?.kind === 'exact' && at.start >= source.from && at.end <= source.to;
+  if (at?.kind !== 'exact') return false;
+  const reference = source.reference;
+  return (
+    (at.start >= source.from && at.end <= source.to) ||
+    (!!reference && at.start >= reference.start && at.end <= reference.end)
+  );
 }
 
 export type FeedbackPicker = (
@@ -47,6 +53,16 @@ export function feedbackForTask(
   for (const row of documents) {
     if (row.kind !== 'manuscript' || (!row.fixed && !row.requested && !row.essential)) continue;
     const full = excerpts.get(row.source) ?? row.content;
+    if (row.historySpan?.tailStart !== undefined) {
+      texts.set(row.source, {
+        full,
+        hash: row.hash ?? hashText(full),
+        from: row.historySpan.tailStart,
+        to: full.length,
+        reference: row.historySpan,
+      });
+      continue;
+    }
     const start = full.indexOf(row.content);
     const from =
       row.truncated && !excerpts.has(row.source)
