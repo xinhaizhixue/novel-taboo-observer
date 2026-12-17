@@ -1,3 +1,4 @@
+import { authorisedDesk, historySchema, logHistory } from './history-desk.js';
 import { linkedExclusions } from '../../../src/shared/linked-materials.js';
 import {checkKeptLines} from '../../../src/shared/kept-lines.js';
 import {writingBasis} from './writing-basis.js';
@@ -369,6 +370,9 @@ export class AgentHub {
     const info = await adapter.info();
     launch.check();
     if (!info.available) throw new Error(info.reason || `${info.name} 当前不可用`);
+    const desk=await authorisedDesk(this.project,input);
+    if (switched()) throw new Error(interrupted);
+    launch.check();
     const targets = readOnly ? undefined : await captureTargets(this.project, input);
     if (targets) this.beforePublish?.(input.scope);
     const authorRevision = this.project.authorEditRevision;
@@ -429,7 +433,8 @@ export class AgentHub {
       emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs)
     };
     const twoPass=observer&&!spot&&!observer.reuseReadingId;
-    const firstOptions=twoPass?
+    const firstOptions=desk?
+      {...runOptions,...await runtime.prepare(historySchema,true),prompt:desk.prompt,pureText:true,onSessionId:undefined}:twoPass?
       {...runOptions,...await runtime.prepare(COLD_READING_SCHEMA,true),prompt:coldReadingPrompt(observer),pureText:true}:runOptions;
     if (observer) await this.reading.checkSelectedFiles(observer,true);
     await checkMaterials?.();
@@ -438,7 +443,7 @@ export class AgentHub {
     if (switched()) throw new Error(interrupted);
     launch.check();
     const run = measuredRun(adapter,firstOptions,record,
-      twoPass?'独立阅读':observer?.reuseReadingId?'依据复核':observer?spotName(observer):targets?'写作交付':'建议');
+      desk?'查找前文':twoPass?'独立阅读':observer?.reuseReadingId?'依据复核':observer?spotName(observer):targets?'写作交付':'建议');
 
     activeTask = { requestId:launch.requestId,process: run.process, record, adapter, settled: Promise.resolve() };
     this.active.set(id, activeTask);
@@ -446,8 +451,32 @@ export class AgentHub {
     this.records.set(id, record);
     this.emit({ taskId: id, type: 'state', at: now(), payload: { state: 'running', role: input.role } });
     const completed = run.completed.then(async (first) => {
-      if (!twoPass || first.exitCode !== 0 || record.state === 'cancelled') return first;
-      if (switched()) return first;
+      if ((!twoPass && !desk) || first.exitCode !== 0 || record.state === 'cancelled') return first;
+      // A project switch is an interruption. Exit 143 is reserved for an
+      // explicit stop. Never pass a lookup reply to the writing protocol.
+      if (switched()) return desk ? {...first,exitCode:1} : first;
+      if(desk){
+        const result=desk.resolve(first.finalMessage);
+        if(!basis)throw new Error('无法核对补读依据，未继续写作。');
+        basis.relyOn(result.selected);
+        await checkMaterials?.();
+        await basis.verify();
+        await runtime.check();
+        if(switched())return {...first,exitCode:1};
+        if(this.active.get(id)?.record.state!=='running')return {...first,exitCode:143};
+        logHistory(record,desk.prompt,result);
+        const secondPrompt=[taskPrompt(input),result.context,outputInstructions(input)].filter(Boolean).join('\n\n');
+        record.promptDigest=hashText(secondPrompt);
+        this.emit({taskId:id,type:'message',at:now(),payload:result.selected.length?
+          '补读 '+result.selected.length+' 处原文，正在写作。':'本轮没有补读片段，正在写作。'});
+        if(switched())return {...first,exitCode:1};
+        if(this.active.get(id)?.record.state!=='running')return {...first,exitCode:143};
+        const writer=measuredRun(adapter,{...runOptions,prompt:secondPrompt},record,'写作交付');
+        activeTask!.process=writer.process;
+        const reply=await writer.completed;
+        return {...reply,raw:[...first.raw,...reply.raw]};
+      }
+      if (!twoPass) throw new Error('本轮不需要两遍审阅。');
       const originalReading = parseObject(first.finalMessage);
       await runtime.check();
       const normalizedReading = normalizeReviewQuotes(originalReading, observer.bundle!.sources, 'reading');

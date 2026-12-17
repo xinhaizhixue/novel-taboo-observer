@@ -1,3 +1,4 @@
+import { earlierFiles } from '../shared/history-grant';
 import { sourceProblemText } from '../shared/file-selection';
 import { useFileSelection } from '../lib/use-file-selection';
 import { useFileNames } from '../lib/file-names';
@@ -139,6 +140,7 @@ export function AssistPanel(props: Props) {
   const [showReferences, showReads] = useState(false);
   const [writeResearch, setWriteResearch] = useState(false);
   const [showScope, setShowScope] = useState(false);
+  const [extraReading, setExtraReading] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState<ModelRequest | null>(null);
@@ -311,6 +313,7 @@ export function AssistPanel(props: Props) {
     setShowScope(false);
   };
   const resetGrant = () => {
+    setExtraReading('');
     setSwitchedToAdvice(false);
     setConfirmWrite(false);
     if (preset) detach(preset.nonce);
@@ -376,6 +379,19 @@ export function AssistPanel(props: Props) {
     contextPack.plan?.intent.chapterReplyId === chapterReplyId &&
     !editedReferences.length &&
     samePaths(contextPack.readPaths, reads);
+  const historyOptions = useMemo(
+    () => writer && mode === 'continue' && !fixedSource && !taskId && writes.length === 1
+      ? earlierFiles(project.files, primary, sameTarget ? contextPack : undefined)
+      : [],
+    [writer, mode, fixedSource, taskId, writes.length, primary, project.files, sameTarget, contextPack]
+  );
+  const historyKey = historyOptions.length
+    ? JSON.stringify([viewScope(project), primary, preset?.nonce, historyOptions])
+    : '';
+  const historyEnabled = !!historyKey && extraReading === historyKey;
+  useEffect(() => {
+    if (extraReading && extraReading !== historyKey) setExtraReading('');
+  }, [extraReading, historyKey]);
   const hasRemoval = editedReferences.some(
     (path) => !reads.includes(path) && path !== primary && !writes.includes(path)
   );
@@ -542,6 +558,7 @@ export function AssistPanel(props: Props) {
     writes,
     reads,
     editedReferences,
+    historyEnabled ? historyKey : '',
     allowNetwork,
     passage?.hash,
     keepPassages,
@@ -750,6 +767,7 @@ export function AssistPanel(props: Props) {
           readPaths: reads,
           passage,
           contextPack: pack,
+          historyGrant: historyEnabled ? historyOptions.map(({filePath,hash})=>({filePath,hash})) : undefined,
           commentVersions: writer ? preset?.commentVersions : undefined,
           publicRetryId: external ? publicLookup?.id : undefined,
           allowNetwork: role === 'researcher' && allowNetwork,
@@ -1179,6 +1197,13 @@ export function AssistPanel(props: Props) {
                 />
               )}
             </div>
+          )}
+          {historyOptions.length > 0 && (
+            <label className="check-line">
+              <input type="checkbox" checked={historyEnabled} disabled={busy}
+                onChange={e=>setExtraReading(e.target.checked ? historyKey : '')} />
+              本次允许在本部前 {historyOptions.length} 篇可用原稿里按需补读，另用一次请求，最多补充六千字符。手动排除的章节不参与。
+            </label>
           )}
           {writer && !conflict && mode !== 'baseline' && (
             <div className="review-choice">

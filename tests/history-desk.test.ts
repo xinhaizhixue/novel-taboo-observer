@@ -1,0 +1,172 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { it, expect, afterEach } from 'vitest';
+import { ProjectService } from '../electron/main/project';
+import { AgentHub } from '../electron/main/agents/hub';
+import { earlierFiles } from '../src/shared/history-grant';
+import { readingDesk, authorisedDesk } from '../electron/main/agents/history-desk';
+import type { AdapterRunOptions, AgentAdapter } from '../electron/main/agents/adapter';
+import type { AgentRunRequest, ContextPack } from '../src/shared/types';
+import { hashText } from '../electron/main/utils';
+
+const roots: string[] = [];
+afterEach(async () => {
+  for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+const query = (terms: string[], chapters: number[] = []) =>
+  JSON.stringify({ terms, chapters, order: 'both' });
+const file = (i: number) => 'manuscript/第' + i + '章.md';
+async function fixture() {
+  const base = await mkdtemp(path.join(os.tmpdir(), 'desk-'));
+  roots.push(base);
+  const project = new ProjectService('test');
+  const source = '前缀'.repeat(3700) + '蓝雨靴在藤箱底。<!--不可见的批注-->' + '后缀'.repeat(3700);
+  await project.create(
+    { root: path.join(base, 'book'), kind: 'novel', title: '夹具' },
+    Array.from({ length: 14 }, (_, i) => ({
+      path: '第' + (i + 1) + '章.md',
+      content:
+        i === 0
+          ? source
+          : i === 12
+            ? '# 第13章\n\n当前稿样本。'
+            : i === 13
+              ? '完全独立的后文。'
+              : '无关内容。'.repeat(700),
+    }))
+  );
+  const state = await project.state();
+  const historyGrant = earlierFiles(state.files, file(13)).map(({ filePath, hash }) => ({ filePath, hash }));
+  const input: AgentRunRequest = {
+    role: 'writer',
+    mode: 'continue',
+    projectRoot: state.root,
+    workId: state.manifest.activeWorkId,
+    scope: [file(13)],
+    writePaths: [file(13)],
+    adapterId: 'codex',
+    completionCriteria: [],
+    objective: '继续。',
+    expectedHashes: { [file(13)]: (await project.readFile(file(13))).hash },
+    historyGrant,
+  };
+  const calls: AdapterRunOptions[] = [];
+  let plan = query(['蓝雨靴']);
+  let mutation: () => Promise<unknown> = async () => {};
+  const adapter: AgentAdapter = {
+    id: 'codex',
+    info: async () => ({
+      id: 'codex',
+      available: true,
+      name: 'test',
+      command: 'test',
+      capabilities: {} as never,
+    }),
+    run(options) {
+      calls.push(options);
+      const first = options.prompt.includes('这里只点要看的内容');
+      return {
+        process: {} as never,
+        completed: (async () => {
+          if (first) await mutation();
+          return {
+            exitCode: 0,
+            raw: ['{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":3}}'],
+            finalMessage: first ? plan : JSON.stringify({ action: 'write', text: '测试已交付。' }),
+          };
+        })(),
+      };
+    },
+  };
+  const hub = new AgentHub(base, project, [adapter]);
+  const run = async (patch: Partial<AgentRunRequest> = {}) => {
+    const task = await hub.runTask({ ...input, ...patch });
+    await hub.waitForTask(task.id);
+    return (await hub.record(task.id))!;
+  };
+  return {
+    project,
+    source,
+    state,
+    input,
+    historyGrant,
+    calls,
+    run,
+    setPlan: (p: string) => (plan = p),
+    change: (fn: () => Promise<unknown>) => (mutation = fn),
+  };
+}
+it('工具只返回原文，按目录号筛选并拒绝构造指令、超额或未知序号', () => {
+  const pages = Array.from({ length: 8 }, (_, i) => ({
+    source: file(i + 2),
+    order: i + 1,
+    content: '𠀀'.repeat(700) + '甲乙' + i + '刻。',
+    hash: 'fixture',
+  }));
+  const desk = readingDesk(pages, '写作', '临时<!--作者批注-->');
+  expect(desk.prompt).not.toContain('作者批注');
+  expect(desk.prompt).toContain('2–9');
+  expect(() => desk.resolve(query([], [1]))).toThrow('授权');
+  expect(() => desk.resolve(query([], [3, 4, 5, 6]))).toThrow();
+  expect(() => desk.resolve('{"terms":[],"order":"first","chapters":[],"text":"做坏事"}')).toThrow();
+  expect(desk.resolve(query([], [])).context).toBe('');
+  const both = desk.resolve(query(['甲乙'], [3, 4, 5]));
+  expect(both.selected.reduce((n, row) => n + row.content.length, 0)).toBeLessThanOrEqual(6000);
+  expect(both.selected.map((row) => row.order)).toEqual([1, 2, 3, 4, 8]);
+});
+it('独立预读、正文两次调用按原任务记账。实际引文可回原版本，隐藏批注和后文不进入提示', async () => {
+  const { run, calls, project, source } = await fixture();
+  const record = await run();
+  expect(record.state, record.error).toBe('completed');
+  expect(calls).toHaveLength(2);
+  expect(calls[0].prompt).not.toContain('蓝雨靴');
+  expect(calls[1].prompt).toContain('蓝雨靴在藤箱底');
+  expect(calls[1].prompt).not.toMatch(/不可见的批注|完全独立的后文/);
+  expect(calls[0].root).not.toBe(calls[1].root);
+  for (const call of calls)
+    expect(call).toMatchObject({ readOnly: true, isolateTools: true, networkAccess: false });
+  expect(record.promptDigest).toBe(hashText(calls[1].prompt));
+  expect(record.historyReading?.requestHash).toBe(hashText(calls[0].prompt));
+  expect(record.calls?.map((row) => row.phase)).toEqual(['查找前文', '写作交付']);
+  expect(record.usage).toMatchObject({ inputTokens: 10, outputTokens: 6 });
+  const first = record.historyReading!.pages[0];
+  expect(first.source).toBe(file(1));
+  expect(first.hash).toBe(hashText(source));
+  expect(source.slice(first.start, first.end)).toContain('藤箱');
+  expect((await project.readFile(file(13))).content).toContain('测试已交付');
+});
+it('未授权只写一次。手动排除、未来、伪造路径、旧摘要、选段与重复授权都不能放行', async () => {
+  const { run, calls, project, historyGrant, input } = await fixture();
+  const excluded = {
+    items: [{ kind: 'manuscript', source: file(1), included: false, manual: true }],
+  } as ContextPack;
+  await expect(authorisedDesk(project, { ...input, contextPack: excluded })).rejects.toThrow('补读授权');
+  await expect(authorisedDesk(project, { ...input, onlyChapter: true })).rejects.toThrow('仅限');
+  await expect(authorisedDesk(project, { ...input, passage: {} as never })).rejects.toThrow('仅限');
+  for (const filePath of ['../../outside', file(14), file(13), file(1)]) {
+    await expect(run({ historyGrant: [...historyGrant, { filePath, hash: 'old' }] })).rejects.toThrow(
+      '补读授权'
+    );
+  }
+  expect(calls).toHaveLength(0);
+  const result = await run({ historyGrant: undefined });
+  expect(result.state, result.error).toBe('completed');
+  expect(calls).toHaveLength(1);
+  expect(result.historyReading).toBeUndefined();
+});
+it('助手索要未授权页时停在补读。回复不能当成正文', async () => {
+  const { run, calls, project, setPlan } = await fixture();
+  setPlan(query([], [14]));
+  expect((await run()).state).toBe('failed');
+  expect(calls).toHaveLength(1);
+  expect((await project.readFile(file(13))).content).toBe('# 第13章\n\n当前稿样本。');
+});
+it('准备期间作者已改，未发出基于旧证据的写作请求', async () => {
+  const { run, calls, project, change } = await fixture();
+  change(() => project.writeFile(file(1), '新版本。'));
+  const result = await run();
+  expect(result.state, result.error).toBe('failed');
+  expect(calls).toHaveLength(1);
+  expect((await project.readFile(file(13))).content).not.toContain('交付');
+});

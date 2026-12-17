@@ -416,6 +416,10 @@ export interface ReadingRef {
 }
 
 export interface AgentTaskRecord {
+  historyReading?: {
+    requestHash: string; terms: string[]; chapters: number[]; order:'first'|'last'|'both';
+    pages: Array<{source:string;hash:string;start:number;end:number}>;
+  };
   onlyChapter?: boolean;
   readingRef?: ReadingRef;
   factBasis?:MaterialBasis[];
@@ -652,6 +656,7 @@ export interface FileWriteResult extends FileReadResult { warning?:string; confl
 export type WritingMode = 'continue' | 'polish' | 'rewrite' | 'expand' | 'compress' | 'dialogue' | 'revise' | 'baseline';
 export interface Passage { filePath: string; start: number; end: number; quote: string; hash: string }
 export interface AgentRunRequest {
+  historyGrant?:import('./history-grant.js').HistoryGrant[];
   onlyChapter?: boolean;
   readingRef?: ReadingRef;
   keepPassages?:Passage[];

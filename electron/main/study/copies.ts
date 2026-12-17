@@ -64,6 +64,7 @@ export function stepRecord(task: AgentTaskRecord): StudyStep['task'] {
     promptCharacters,
     inputHash,
     promptDigest,
+    historyReading,
     materialSummary,
     contextGaps,
   } = task;
@@ -81,6 +82,7 @@ export function stepRecord(task: AgentTaskRecord): StudyStep['task'] {
     promptCharacters,
     inputHash,
     promptDigest,
+    historyReading,
     materialSummary,
     contextGaps,
   };

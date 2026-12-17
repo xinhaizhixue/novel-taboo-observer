@@ -80,6 +80,11 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
         <p>可改动 · {record.writePaths?.map(chapterLabel).join('、') || '无'}</p>
       )}
       <p>{record.allowNetwork ? '本轮允许查找公开资料' : '未启用外部检索'} · 本地保留运行记录</p>
+      {record.historyReading && (
+        <p>按需补读 · 另查 {record.historyReading.pages.length} 处
+          {record.historyReading.terms.length > 0 && ' · 查找“' + record.historyReading.terms.join('”“') + '”'}
+        </p>
+      )}
       {record.materialSummary?.length ? (
         <Disclosure
           label={

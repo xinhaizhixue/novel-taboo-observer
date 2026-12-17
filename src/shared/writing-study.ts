@@ -109,6 +109,7 @@ export interface StudyStep {
     | 'promptCharacters'
     | 'inputHash'
     | 'promptDigest'
+    | 'historyReading'
     | 'materialSummary'
     | 'contextGaps'
   >;

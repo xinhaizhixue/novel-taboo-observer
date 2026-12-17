@@ -37,7 +37,10 @@ export function writingBasis(
       needed.set(row.source, row.hash);
     }
   }
-  if (!needed.size) return;
+  if (!needed.size && !input.historyGrant?.length) return;
+  function relyOn(rows: { source: string; hash: string }[]) {
+    for (const row of rows) needed.set(row.source, row.hash);
+  }
   function check(disk?: Record<string, string>) {
     for (const [file, hash] of needed) {
       const draft = draftFor(file);
@@ -48,5 +51,5 @@ export function writingBasis(
         throw new Error('本轮参考文件「' + name + '」已变化。已停止按旧依据交付，请查看当前版本再试。');
     }
   }
-  return { check, verify: async () => check(await project.hashFiles([...needed.keys()])) };
+  return { check, relyOn, verify: async () => check(await project.hashFiles([...needed.keys()])) };
 }
