@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { readingNotes } from '../../../src/shared/study-memory.js';
 import type { AgentRunRequest, FileReadResult, Passage } from '../../../src/shared/types.js';
-import type { StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
+import { studyFrame, type StudyStep, type WritingBrief } from '../../../src/shared/writing-study.js';
 import { proofHints } from '../../../src/shared/proofreading.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import { checkModelMarkers, prepareDelivery } from '../agents/delivery.js';
@@ -68,23 +68,9 @@ export function rawMaterials(brief: WritingBrief, full = true) {
 
 /** The replacement window always comes from the sealed input, never from model instructions. */
 export function permittedWindow(brief: WritingBrief, file: FileReadResult) {
-  const original = studyChapter(brief).text;
-  const position = brief.selection
-    ? original.indexOf(brief.selection)
-    : brief.mode === 'continue'
-      ? original.length
-      : original.length - brief.manuscript.length;
-  const prefix = original.slice(0, position);
-  const suffix = brief.selection ? original.slice(position + brief.selection.length) : '';
-  if (
-    position < 0 ||
-    !file.content.startsWith(prefix) ||
-    !file.content.endsWith(suffix) ||
-    file.content.length < prefix.length + suffix.length
-  )
-    throw new Error('选段外有变化，无法沿用原来的授权。');
-  const start = prefix.length,
-    end = file.content.length - suffix.length;
+  const frame = studyFrame(brief, file.content);
+  if (!frame) throw new Error('选段外有变化，无法沿用原来的授权。');
+  const { start, end } = frame;
   const quote = file.content.slice(start, end);
   return { filePath: file.path, start, end, hash: file.hash, quote } satisfies Passage;
 }

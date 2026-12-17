@@ -109,6 +109,32 @@ export function parseBriefs(value: string): WritingBrief[] {
   });
 }
 
+export function studyChapter(brief: WritingBrief) {
+  const name = brief.history.length ? '第' + (brief.history.length + 1) + '章' : '第一章';
+  const header = '# ' + name + '\n\n';
+  return { name, path: 'manuscript/' + name + '.md', text: header + brief.manuscript };
+}
+
+/** Anchor inspection and delivery to exactly the same prefix and suffix. */
+export function studyFrame(brief: WritingBrief, content: string) {
+  const original = studyChapter(brief).text;
+  const position = brief.selection
+    ? original.indexOf(brief.selection)
+    : brief.mode === 'continue'
+      ? original.length
+      : original.length - brief.manuscript.length;
+  const prefix = original.slice(0, position);
+  const suffix = brief.selection ? original.slice(position + brief.selection.length) : '';
+  if (
+    position < 0 ||
+    !content.startsWith(prefix) ||
+    !content.endsWith(suffix) ||
+    content.length < prefix.length + suffix.length
+  )
+    return;
+  return { start: prefix.length, end: content.length - suffix.length };
+}
+
 export const studyMethods = [
   'A',
   'B',

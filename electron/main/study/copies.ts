@@ -4,7 +4,7 @@ import { memoryNotes } from '../../../src/shared/study-memory.js';
 import { decideStory } from '../story.js';
 import { AuthorProfileStore } from '../profile.js';
 import { earlierFiles } from '../../../src/shared/history-grant.js';
-import { studyReading } from '../../../src/shared/writing-study.js';
+import { studyChapter, studyReading } from '../../../src/shared/writing-study.js';
 import { ContextAssembler } from '../context.js';
 import type { AgentRunRequest, AgentTaskRecord, Passage } from '../../../src/shared/types.js';
 import type { StudyAttempt, StudyItem, StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
@@ -16,11 +16,7 @@ import type { AgentAdapter } from '../agents/adapter.js';
 import { ProjectService } from '../project.js';
 import { checkedPath, hashText, uid } from '../utils.js';
 
-export function studyChapter(brief: WritingBrief) {
-  const name = brief.history.length ? '第' + (brief.history.length + 1) + '章' : '第一章';
-  const header = '# ' + name + '\n\n';
-  return { name, path: 'manuscript/' + name + '.md', text: header + brief.manuscript };
-}
+export { studyChapter };
 
 /** New, independent, inspectable workbench projects. Neither author labels nor model outputs can name files. */
 export async function studyCopy(base: string, brief: WritingBrief, initial = studyChapter(brief).text) {

@@ -60,6 +60,9 @@
 .search-count {padding:10px 8px;color:var(--muted);font-size:12px}
 .search-results mark {background:var(--caution-bg);color:var(--caution)}
 .statusbar {gap:14px;font-size:12px;background:#232822;color:#e0ddd3}
+@media (max-width: 1050px) {
+  .statusbar .status-han { display: none }
+}
 .statusbar button {white-space:nowrap;min-height:24px;padding:2px 6px;color:#e7e3da}
 .panel-heading {min-height:65px;padding:24px 10px 0; -webkit-app-region:drag}
 .panel-heading button {font-size:13px; min-height:38px; -webkit-app-region:no-drag}

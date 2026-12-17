@@ -1465,12 +1465,16 @@ it('选字中的拼音不充字数，最近确认的未存稿继续计入，确�
  const counts=()=>[...status().querySelectorAll('span')].filter(n=>/全书|本章/.test(n.textContent||'')).map(n=>Number(n.textContent!.replace(/\D/g,'')));
  const type=async(text:string,from=view.state.doc.length)=>act(async()=>view.dispatch({changes:{from,to:view.state.doc.length,insert:text},userEvent:'input.type'}));
  await type('还有');
+ const han=()=>status().querySelector('.status-han')?.textContent;
+ const initialHan=han();
+ expect(initialHan).toContain('汉字');
  const before=counts();
  expect(before).toHaveLength(2);
  const at=view.state.doc.length;
  await act(async()=>view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));
  await type("che'piao");
  expect(counts()).toEqual(before);
+ expect(han()).toBe(initialHan);
  expect(status().textContent).toContain('选字中');
  expect(host.querySelector('.save-tool')?.getAttribute('aria-label')).toContain('选字');
  expect(host.querySelector('.save-tool')?.hasAttribute('disabled')).toBe(true);
@@ -1481,6 +1485,7 @@ it('选字中的拼音不充字数，最近确认的未存稿继续计入，确�
    await new Promise(r=>setTimeout(r,35));
  });
  expect(counts()).toEqual(before.map(n=>n+2));
+ expect(Number(han()!.replace(/\D/g,''))).toBe(Number(initialHan!.replace(/\D/g,''))+2);
  expect(status().textContent).not.toContain('选字中');
 });
 

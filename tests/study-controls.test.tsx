@@ -3,10 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BatchPreview } from '../src/components/study/BatchPreview';
+import { AttemptView } from '../src/components/study/StudyPages';
 import { Workshop } from '../src/components/study/Workshop';
 import {
   parseBriefs,
   type StudyApi,
+  type StudyAttempt,
   type StudyNotebook,
   type StudyStatus,
 } from '../src/shared/writing-study';
@@ -92,6 +94,7 @@ it('查看冻结稿时发起其他批次，也能暂停并隐藏初稿，全文�
   await click('写作助手初稿');
   await click('原版初稿 · 只读');
   expect(holder.querySelector('article')).toBeNull();
+  expect(holder.querySelector('.study-attempt .study-receipt')!.textContent).toContain('8 字 · 6 汉字');
   await click('阅读全文与意见');
   expect(holder.querySelector('article')?.textContent).toBe(text);
   expect(holder.querySelectorAll('article [role=paragraph]').length).toBeGreaterThan(1);
@@ -101,4 +104,29 @@ it('查看冻结稿时发起其他批次，也能暂停并隐藏初稿，全文�
   expect(holder.textContent).toContain('立即停止');
   await click('本项后暂停');
   expect(api.stop).toHaveBeenCalledWith(true);
+});
+
+it.each([
+  ['【原稿】甲。', '# 第一章\n\n甲。\n\n𠀀乙？', '已保存 5 字 · 3 汉字 · 接写部分 3 字 · 2 汉字'],
+  ['【原稿】前中后\n【写法】润色\n【选段】中', '# 第一章\n\n前“乙。”后', '改后选段 4 字 · 1 汉字'],
+  ['【原稿】前中后\n【写法】润色\n【选段】中', '# 第一章\n\n前乙错', '未定位本次范围'],
+  ['【原稿】甲。\n【写法】重写', '# 第一章\n\n第一章\n\n甲1。<!--注-->', '已保存 3 字 · 1 汉字'],
+])('存稿页区分整章与本次交付，%s', async (source, text, label) => {
+  const brief = parseBriefs('【试写】01 计数\n【要求】校验\n' + source)[0];
+  const attempt = {
+    id: 'check',
+    method: 'D',
+    briefHash: 'sha',
+    state: 'completed',
+    model: 'fixture',
+    effort: 'medium',
+    started: 'time',
+    stage: '完成',
+    steps: [
+      { stage: '初稿', task: { id: 'a', role: 'writer', state: 'completed', startedAt: 'time' }, text },
+    ],
+  } satisfies StudyAttempt;
+  await act(async () => root.render(<AttemptView brief={brief} attempt={attempt} />));
+  expect(holder.querySelector('.study-receipt')!.textContent).toContain(label);
+  expect(holder.textContent).not.toContain('undefined');
 });

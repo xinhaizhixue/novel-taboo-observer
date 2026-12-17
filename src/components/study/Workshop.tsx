@@ -275,7 +275,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     .reverse()
                     .filter((a) => a.method === chosen)
                     .map((a) => (
-                      <AttemptView key={a.id} attempt={a} />
+                      <AttemptView key={a.id} attempt={a} brief={item.brief} />
                     ))}
                 </div>
               </>

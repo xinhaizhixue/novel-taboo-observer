@@ -1,8 +1,10 @@
 import { readingNotes } from '../../shared/study-memory';
 import { writerOutputLabels } from '../../shared/creative-actions';
 import { useState } from 'react';
-import { methodLabels, parseBriefs, type StudyAttempt, type StudyItem } from '../../shared/writing-study';
-import { manuscriptCharacters } from '../../shared/manuscript';
+import {
+  methodLabels, parseBriefs, studyFrame, type StudyAttempt, type StudyItem, type WritingBrief,
+} from '../../shared/writing-study';
+import { hanCharacters, manuscriptCharacters, manuscriptSize, nonSpaceCharacters } from '../../shared/manuscript';
 
 export const stateLabel: Record<StudyAttempt['state'], string> = {
   completed: '已完成',
@@ -117,7 +119,18 @@ export function BriefView({ item }: { item: StudyItem }) {
     </header>
   );
 }
-export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
+function savedLength(brief: WritingBrief, text: string) {
+  const { count, han } = manuscriptSize(text);
+  const whole = `已保存 ${count} 字 · ${han} 汉字`;
+  if (!brief.selection && (brief.mode !== 'continue' || !brief.manuscript)) return whole;
+  const frame = studyFrame(brief, text);
+  if (!frame) return whole + ' · 未定位本次范围';
+  const part = text.slice(frame.start, frame.end);
+  const label = brief.selection ? '改后选段' : '接写部分';
+  return `${whole} · ${label} ${nonSpaceCharacters(part)} 字 · ${hanCharacters(part)} 汉字`;
+}
+
+export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: WritingBrief }) {
   const [which, setWhich] = useState(0);
   const [show, setShow] = useState(false);
   const chosen = attempt.steps[which];
@@ -167,10 +180,10 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
       )}
       {chosen && (
         <div>
-          <p className="study-receipt">
+          <p className="study-receipt" title="本章字数含标点，略去章题、批注和空白。汉字另计。局部改稿按选段内的实文统计。">
             {chosen.stage} · {chosen.task.state === 'completed' ? '已交付' : chosen.task.state}{' '}
-            {chosen.text &&
-              ' · 已保存 ' + manuscriptCharacters(chosen.text) + ' 字 · ' + chosen.hash?.slice(0, 12)}
+            {chosen.text && ' · ' + savedLength(brief, chosen.text)}
+            {chosen.hash && ' · ' + chosen.hash.slice(0, 12)}
           </p>
           <details>
             <summary>本轮材料与用量 · {chosen.task.calls?.length ?? 0} 次请求</summary>

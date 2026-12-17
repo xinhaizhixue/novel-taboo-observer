@@ -21,6 +21,7 @@ import { Select } from './Select';
 import { viewScope } from '../shared/work-scope';
 import { confirmedContent, type BufferState } from '../lib/document-session';
 import { characters } from '../lib/format';
+import { manuscriptSize } from '../shared/manuscript';
 import { fileCharacterLabel } from '../lib/file-labels';
 import type { ProjectFile, ProjectState, Settings, SaveState, WorkbenchApi } from '../shared/types';
 
@@ -278,7 +279,9 @@ export function WritingStatus({
 }: StatusProps) {
   const editing = view === 'editor' || view === 'planning';
   const confirmed = buffer ? confirmedContent(buffer) : '';
-  const count = useMemo(() => characters(confirmed), [confirmed]);
+  const { count, han } = useMemo(() => manuscriptSize(confirmed), [confirmed]);
+  const chapter = editing && buffer && activeBufferFile?.category === 'manuscript';
+  const detail = chapter ? `本章含标点等共 ${count.toLocaleString()} 字，其中汉字 ${han.toLocaleString()} 个。章题、批注和空白不计。` : undefined;
   const totalNow =
     project.manuscriptStats.totalCharacters +
     (activeBufferFile?.category === 'manuscript' && buffer
@@ -324,11 +327,12 @@ export function WritingStatus({
       </button>
       <span className="status-spacer" />
       <span>全书 {totalNow.toLocaleString()} 字</span>
-      <span>
+      <span title={detail}>
         {buffer && editing
           ? `${fileCharacterLabel(activeBufferFile?.category)} ${count.toLocaleString()} 字`
           : ''}
       </span>
+      {chapter && <span className="status-han" title={detail}>{han.toLocaleString()} 汉字</span>}
     </footer>
   );
 }

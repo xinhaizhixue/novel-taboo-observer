@@ -55,6 +55,26 @@ export function manuscriptBody(value: string): string {
     .trim();
 }
 
+/** Count Han code points separately from the existing non-whitespace total. */
+export function hanCharacters(text: string) {
+  const han = /\p{Script=Han}/u;
+  let count = 0;
+  // The editor recomputes this on input. Take the common unified block
+  // directly and use Unicode properties for extensions and uncommon signs.
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.codePointAt(i)!;
+    if (cp < 0x2e80) continue;
+    if ((cp >= 0x4e00 && cp <= 0x9fff) || han.test(String.fromCodePoint(cp))) count++;
+    if (cp > 0xffff) i++;
+  }
+  return count;
+}
+
+export function manuscriptSize(value: string) {
+  const body = manuscriptBody(value);
+  return { count: nonSpaceCharacters(body), han: hanCharacters(body) };
+}
+
 export function manuscriptCharacters(value: string) {
   return nonSpaceCharacters(manuscriptBody(value));
 }
