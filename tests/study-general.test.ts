@@ -275,6 +275,30 @@ it.each([{ kind: 'uncertain' }, { kind: 'continuity' }, { evidence: '别的资�
     expect(calls).toHaveLength(2);
   }
 );
+it('选段可以用本章另一处作旁证，试改仍只能动选段，保留现稿复核', async () => {
+  const excerpt = '另有依据。';
+  const { calls, launch } = await fixture(
+    (n, prompt) =>
+      [
+        JSON.stringify({ action: 'write', text: excerpt + '改句。' }),
+        report([{ ...opinion, kind: 'continuity', evidence: excerpt }]),
+        excerpt + '复句。',
+        prompt.indexOf('改句。') < prompt.indexOf('复句。')
+          ? vote('改句。', '复句。', 'tie')
+          : vote('复句。', '改句。', 'tie'),
+      ][n - 1],
+    local
+  );
+  const initial = await launch('D');
+  const done = await launch('E');
+  expect(done.steps[1].issues).toEqual({ accepted: 1, total: 1 });
+  expect(calls[2].prompt).toContain('旁证 · ' + excerpt);
+  expect(calls[2].prompt.endsWith(excerpt + '改句。')).toBe(true);
+  expect(done.state, done.problem).toBe('completed');
+  expect(done.steps[2].text).toContain('前缀' + excerpt + '复句。后缀');
+  expect(done.finalHash).toBe(initial.finalHash);
+  expect(done.steps[3].reviewedHash).toBe(done.finalHash);
+});
 it('没有核实到原句不能算已审阅', async () => {
   const { launch } = await fixture((n) => (n === 1 ? firstDraft : report([], '缺少')));
   await launch('D');
@@ -735,7 +759,7 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
   const edited = await launch('E');
   expect(edited.state, edited.problem).toBe('completed');
   expect(calls[2].prompt.includes(signal)).toBe(true);
-  expect(edited.steps[1].task.promptVersion).toBe('quick-read-1/read-2');
+  expect(edited.steps[1].task.promptVersion).toBe('quick-read-2/read-2');
   expect(edited.steps[1].issues).toEqual({ total: 2, accepted: 1 });
   expect(calls).toHaveLength(5);
   for (const call of calls.slice(2)) {

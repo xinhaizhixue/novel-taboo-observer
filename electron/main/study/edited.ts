@@ -9,7 +9,7 @@ import {
 } from '../../../src/shared/writing-study.js';
 import { historyVersion, readingDesk } from '../agents/history-desk.js';
 import { taskText } from '../materials.js';
-import { quickRead } from '../agents/quick-read.js';
+import { quickRead, quickReadVersion } from '../agents/quick-read.js';
 import { craft } from '../agents/writer-craft.js';
 import { readLimitedText } from '../limited-text.js';
 import { checkedPath, hashText, uid } from '../utils.js';
@@ -159,7 +159,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
     {
       role: 'observer',
       stage: cold ? '本章试读' : '编辑与前文核对',
-      version: 'quick-read-1' + version,
+      version: quickReadVersion + version,
       schema: check.schema,
       prompt: check.prompt,
     },
