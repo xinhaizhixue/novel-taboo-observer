@@ -36,7 +36,8 @@ it('前缀查找和逐词检查在重叠词、大小写和扩展汉字上分数�
 async function withBook(
   test: (
     build: (params?: Partial<ContextRequest>, manual?: ContextItem[]) => ReturnType<ContextAssembler['build']>
-  ) => Promise<void>
+  ) => Promise<void>,
+  prepare?: (files: Array<{ path: string; content: string }>) => void
 ) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'xuzhou-focus-'));
   try {
@@ -49,6 +50,7 @@ async function withBook(
     files[3].content += '雪青石印，最近。';
     files[7].content += '外文编号ZXQ-57在此。';
     files[12].content += '后续事件只存在于这份夹具。';
+    prepare?.(files);
     await project.create({ root, title: '检索夹具', kind: 'novel' }, files);
     const assembler = new ContextAssembler(project);
     const filePath = 'manuscript/第12章.md';
@@ -213,4 +215,29 @@ it('前十章中的两字线索有单独出处。排除、后文和只改选段�
       },
     });
     expect(local.items.filter(present)).toEqual([]);
+  }));
+
+it('只有新章题时，紧邻前章的两个线索能指回更早的同一段，不放大偶然重复', () =>
+  withBook(async (build) => {
+    const req = { task: '顺着上一章写下去。', content: '# 第12章\n\n<!--准备-->' };
+    const pack = await build(req);
+    const supplied = pack.items.filter(present);
+    const target = supplied.find((row) => row.retrieval === 'history');
+    expect(target?.source).toBe('manuscript/第2章.md');
+    expect(target?.content).toContain('字样甲');
+    expect(target?.characters).toBeLessThanOrEqual(1200);
+    expect(supplied.some((row) => row.source.endsWith('第6章.md'))).toBe(false);
+    const lead = supplied.find((row) => row.retrieval === 'previous');
+    expect(lead?.source).toBe('manuscript/第11章.md');
+    for (const ignore of [lead!, target!]) {
+      const muted = await build(req, [{ ...ignore, included: false, manual: true }]);
+      expect(muted.items.filter(present).some((row) => row.source === target!.source)).toBe(false);
+    }
+    const written = await build({ ...req, content: '# 第12章\n\n换了地方。' });
+    expect(written.items.filter(present).some((row) => row.source === target!.source)).toBe(false);
+  }, (files) => {
+    files[1].content += '鹊尾，字样甲，铜盏。';
+    files[5].content += '伸出手来。';
+    files[10].content += '伸出手来。鹊尾和铜盏。';
+    files[12].content += '鹊尾，铜盏。';
   }));

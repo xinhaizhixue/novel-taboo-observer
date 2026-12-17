@@ -83,3 +83,20 @@ it('一百万字的工程夹具仍有固定的发送上限，远处的原文能�
   expect(selected.map((p) => p.order)).toEqual([4, 489]);
   expect(sent).toBeLessThanOrEqual(2700);
 });
+
+it('新章只从相邻章带回一处远段。保留作者点名的优先权，隐藏批注不触发', () => {
+  const all = [
+    leaf(1, '暗色，底图。'),
+    leaf(2, '远山，铜环。'),
+    leaf(3, '指定原词。'),
+    leaf(4, '细绳，车铃。'),
+    page('铜环和远山，车铃挂在细绳上。<!--暗色和底图-->', 11),
+  ];
+  const lead = { scene: all[4].content, leadSource: all[4].source };
+  const auto = recallHistory(all, { ...lead, task: '继续。' });
+  expect(auto).toHaveLength(1);
+  expect([2, 4]).toContain(auto[0].order);
+  const named = recallHistory(all, { ...lead, task: '“指定原词”', limit: 1 });
+  expect(named.map((x) => x.order)).toEqual([3]);
+  expect(recallHistory(all, { ...lead, task: '继续。', scene: '细绳车铃' })).toEqual([]);
+});

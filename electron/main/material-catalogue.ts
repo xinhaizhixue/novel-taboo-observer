@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readingText } from '../../src/shared/manuscript.js';
+import { hasDraftedChapter, readingText } from '../../src/shared/manuscript.js';
 import { recallHistory, surrounding, type HistoryPage } from './history-search.js';
 import type { ContextRequest, ProjectFile } from '../../src/shared/types.js';
 import { storyOrder } from '../../src/shared/story-range.js';
@@ -267,9 +267,16 @@ export async function catalogMaterials({
     }
   if (history.length) {
     const linking = /回收|照应|前后|当初|后来|一直|变化/u.test(input.task);
+    // An empty chapter has no scene yet. Use only the authorised preceding
+    // chapter. Do not jump back another chapter if the author excluded it.
+    const lead =
+      input.mode === 'continue' && !hasDraftedChapter(input.content ?? '')
+        ? history.find((page) => page.source === preceding)
+        : undefined;
     const selected = recallHistory(history, {
       task: input.task,
-      scene: input.content,
+      scene: lead?.content ?? input.content,
+      leadSource: lead?.source,
       order: firstOccurrence ? 'first' : linking ? 'both' : undefined,
     });
     const existing = new Map(documents.map((row) => [row.source, row]));
