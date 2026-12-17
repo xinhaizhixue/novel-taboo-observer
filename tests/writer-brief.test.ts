@@ -131,4 +131,7 @@ it('作者点明情绪问题才把相应技法带进按意见改稿，旧评论�
   expect(ids({ ...request, commentIds: ['old'] })).toEqual(['writer.revise']);
   expect(ids({ ...request, commentIds: ['old'], revisionNote: note })).toEqual(['writer.revise', 'emotion']);
   expect(ids({ ...request, objective: '别加强感情，照原来改。' })).toEqual(['writer.revise']);
+  expect(ids({ ...request, objective: '这章只想解决两处。称呼错了。' })).toEqual(['writer.revise']);
+  expect(ids({ ...request, objective: '只改以下两个问题。别加强情绪。' })).toEqual(['writer.revise']);
+  expect(ids({ ...request, objective: '只改以下两个问题。这里情绪太平淡。' })).toContain('emotion');
 });

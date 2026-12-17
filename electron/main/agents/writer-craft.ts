@@ -69,7 +69,7 @@ export function sceneFocus(input: AgentRunRequest, hints: ReturnType<typeof writ
   if (input.mode === 'revise') {
     const note = input.commentIds?.length || input.authorReviewId ? input.revisionNote ?? '' : input.objective;
     const request = intentChoice(note);
-    if (request?.role === 'writer' && request.mode === 'revise') {
+    if (request?.role === 'writer' && request.focus === 'emotion') {
       const { id, label, text } = scenes.find((s) => s.id === 'emotion')!;
       return { id, label, text };
     }

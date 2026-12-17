@@ -4,6 +4,7 @@ import type { WritingMode } from './types.js';
 type Advice = { role: 'architect' | 'editor' | 'canon-keeper' | 'style-coach' };
 type Writing = {
   role: 'writer';
+  focus?: 'emotion';
   mode: Extract<WritingMode, 'rewrite' | 'dialogue' | 'expand' | 'compress' | 'polish' | 'revise'>;
 };
 export type IntentChoice = Advice | Writing;
@@ -61,14 +62,18 @@ export function intentChoice(text: string): IntentChoice | undefined {
     if (/^(?:压缩|精简|缩写|删繁就简|把.{0,16}(?:压缩|精简|缩短))/u.test(part))
       return { role: 'writer', mode: 'compress' };
     if (/^(?:重写|重新写|重构|把.{0,16}重写)/u.test(part)) return { role: 'writer', mode: 'rewrite' };
-    if (/^(?:这里|这(?:一)?[章节段场]|这场戏|结尾|开头)?(?:我)?(?:只想|只要|只用|就|只)?(?:改|解决|修正|调整)(?:这|下面|以下)?(?:[一二两三四五几1-9](?:个问题|处)|[两三四五几2-9]点)/u.test(part))
+    if (
+      /^(?:这里|这(?:一)?[章节段场]|这场戏|结尾|开头)?(?:我)?(?:只想|只要|只用|就|只)?(?:改|解决|修正|调整)(?:这|下面|以下)?(?:[一二两三四五几1-9](?:个问题|处)|[两三四五几2-9]点)/u.test(
+        part
+      )
+    )
       return { role: 'writer', mode: 'revise' };
     if (
       /^(?:(?:这里|这一段|这段|这章|这一章|结尾|开头|这场戏)(?:的)?(?:情绪|感情|情感)(?:太|有点|不够|过于|没能|没上来)|(?:加强|增强|强化|加深|收一收|收敛).{0,7}(?:情绪|感情|情感))/u.test(
         part
       )
     )
-      return { role: 'writer', mode: 'revise' };
+      return { role: 'writer', mode: 'revise', focus: 'emotion' };
     if (
       /^(?:调整|改一改|改改|改下|改一下|把).{0,12}(?:对白|对话|台词)/u.test(part) ||
       (/^(?:调整|改一改|改改|改下|改一下)/u.test(part) && /对白|对话|台词/u.test(text))
