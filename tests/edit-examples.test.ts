@@ -112,8 +112,12 @@ it('本机交稿与作者保存版本可重复核验，选定才用，不复制�
       .rules[0];
     expect(guidance().active).toBe(false);
     const edited = (
-      await profile.upsert({ id: off.id, updatedAt: off.updatedAt, status: 'confirmed', text: '稍微收着写' })
+      await profile.upsert({
+        id: off.id, updatedAt: off.updatedAt, status: 'confirmed', text: '稍微收着写',
+        evidence: off.evidence.join('\n').split('\n'),
+      })
     ).rules[0];
+    expect(edited.evidence).toEqual(rule.evidence);
     expect(guidance().content).toContain('稍微收着写');
     await project.writeFile(file, saved + '\n新改动。');
     expect(() => ruleFromExamples([], input)).toThrow();

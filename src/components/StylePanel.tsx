@@ -9,7 +9,7 @@ import { currentWorkTitle } from '../shared/creative-actions';
 import type { AuthorProfile, AuthorStyleRule, ProjectState } from '../shared/types';
 import { Modal } from './Modal';
 import { Select } from './Select';
-import { preferenceChapters, readablePreference } from '../shared/preference-scope';
+import { fixedPreferenceEvidence, preferenceChapters, readablePreference } from '../shared/preference-scope';
 import { errorMessage } from '../lib/format';
 
 const order = { candidate: 0, confirmed: 1, rejected: 2 };
@@ -98,7 +98,7 @@ export function StylePanel({
     [profile]
   );
   const edit = editing === 'new' ? undefined : editing;
-  const cited = edit && (edit.proposedBy || edit.id.startsWith('suggestion-')) && !!edit.evidence.length;
+  const cited = edit && fixedPreferenceEvidence(edit) && !!edit.evidence.length;
   const closeEditor = () => {
     setEditing(undefined);
     setError('');

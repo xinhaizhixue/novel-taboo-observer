@@ -219,3 +219,23 @@ it('从改稿里点选两条依据。默认本章，不自动保存，跨章须�
   );
   expect(document.querySelector('[role=dialog]')).toBeNull();
 });
+
+it('纠正已采用的改稿偏好时，版本、位置和两份原话仍属同一条依据', async () => {
+  const evidence = [
+    ['manuscript/第一章.md · 另写', '交稿 ' + '4'.repeat(64) + ' · 位置 12', '原来。',
+      '现稿 ' + '9'.repeat(64) + ' · 位置 12', '后来。'].join('\n'),
+  ];
+  const save = await draw({ ...rule(), status: 'confirmed', id: 'style-id', proposedBy: undefined,
+    category: 'preference', text: '只在这里用。', evidence });
+  await press('编辑');
+  expect(document.querySelector('[role=dialog] textarea[name=evidence]')).toBeNull();
+  const dialog = document.querySelector('[role=dialog]')!;
+  expect(dialog.textContent).toContain('查看依据 · 1');
+  const note = dialog.querySelector<HTMLTextAreaElement>('textarea[name=text]')!;
+  await act(async () => {
+    note.value = '偶尔用。';
+    note.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await press('保存修改');
+  expect(save.mock.calls[0][0]).toMatchObject({ text: '偶尔用。', evidence });
+});

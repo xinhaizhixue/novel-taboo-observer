@@ -5,7 +5,7 @@ import path from 'node:path';
 import { saveNewCopy } from './export-file.js';
 import type { AuthorProfile, AuthorProfileSelection, AuthorStyleRule } from '../../src/shared/types.js';
 import type { ProjectService } from './project.js';
-import { chooseChapter, preferenceChapters, readablePreference } from '../../src/shared/preference-scope.js';
+import { chooseChapter, fixedPreferenceEvidence, preferenceChapters, readablePreference } from '../../src/shared/preference-scope.js';
 import { workProfile } from '../../src/shared/work-scope.js';
 import { exists, SerialQueue, now, readJson, uid, writeJson } from './utils.js';
 
@@ -162,7 +162,7 @@ export class AuthorProfileStore {
       const current = input.id ? profile.rules.find((row) => row.id === input.id) : undefined;
       // Cited decisions belong to the original feedback, not the editable
       // rule. Preserve them verbatim, including line breaks.
-      if (current?.proposedBy || current?.id.startsWith('suggestion-'))
+      if (current && fixedPreferenceEvidence(current))
         input = { ...input, evidence: current.evidence };
       // Only an explicit empty string broadens a chapter rule to the whole work.
       if (input.chapterKey !== undefined && typeof input.chapterKey !== 'string')
