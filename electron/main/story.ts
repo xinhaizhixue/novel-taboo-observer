@@ -256,6 +256,10 @@ export async function decideStory(
       evidence = await verifyStoryEvidence(project, chapters, setupOnly(item).evidence, ensureSaved);
     } else if (changed || item.needsCheck) evidence = [];
     const unsure = typeof uncertain === 'boolean' ? uncertain : !usableFact(item);
+    if (!unsure && evidence.some((source) => source.unversioned)) {
+      const renewed = await verifyStoryEvidence(project, chapters, evidence, ensureSaved);
+      evidence = renewed.map((source, index) => ({ ...source, purpose: evidence[index].purpose }));
+    }
     if (contextualMemory(draft)) {
       if (!evidence.length) throw new Error('说明或出处已变。请重新指定支持这条记录的原句。');
       if (!replaceEvidence) await verifyStoryEvidence(project, chapters, evidence, ensureSaved);

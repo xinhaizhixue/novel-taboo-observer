@@ -186,7 +186,7 @@ export interface StoryFact {
   subject: string;
   statement: string;
   status: FactStatus;
-  evidence: Array<{ filePath: string; quote: string; start?: number; end?: number; hash?:string; paragraphHash?:string; purpose?:'payoff'; sourceRemoved?:boolean }>;
+  evidence: Array<{ filePath: string; quote: string; start?: number; end?: number; hash?:string; paragraphHash?:string; unversioned?:true; purpose?:'payoff'; sourceRemoved?:boolean }>;
   sourceNote?:string;
   needsCheck?:boolean;
   when?:string;

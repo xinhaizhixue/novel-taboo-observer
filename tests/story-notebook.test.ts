@@ -651,3 +651,27 @@ it('旧记录没有段落版本时，同章仍可用，版本变化后不猜原�
   expect(usableFact(factWithCurrentEvidence(legacy, texts, { [file]: hash }))).toBe(true);
   expect(usableFact(factWithCurrentEvidence(legacy, texts, { [file]: 'new' }, () => ''))).toBe(false);
 });
+
+it('无版本的历史引文仅恢复位置，明确确认后才进入事实', async () => {
+  const quote = fromNote().quote!;
+  await project.eventStore.append(
+    'fact.upsert',
+    {
+      id: 'old',
+      status: 'text-explicit',
+      ...basic,
+      evidence: [{ filePath: file, quote }],
+      updatedAt: new Date().toISOString(),
+    },
+    'author'
+  );
+  const old = (await project.state()).facts[0];
+  expect(old.needsCheck).toBeFalsy();
+  expect(old.evidence[0]).toMatchObject({ unversioned: true, hash, start: text.indexOf(quote) });
+  expect(usableFact(old)).toBe(false);
+  expect(await sent()).not.toContain(basic.statement);
+  const restored = await transition('edit', { uncertain: false });
+  expect(restored.evidence[0].unversioned).toBeUndefined();
+  expect(restored.evidence[0].paragraphHash).toBeTruthy();
+  expect(await sent()).toContain(basic.statement);
+});

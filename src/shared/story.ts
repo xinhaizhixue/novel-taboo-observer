@@ -180,6 +180,7 @@ export function factWithCurrentEvidence(
       }
     }
     if (
+      entry.hash &&
       entry.hash !== current &&
       (!entry.paragraphHash ||
         !digest ||
@@ -189,7 +190,15 @@ export function factWithCurrentEvidence(
       continue;
     }
     if (evidence === fact.evidence) evidence = evidence.slice();
-    evidence[i] = { ...entry, hash: current, start, end: start + quote.length };
+    // Legacy notes without an original version may still be located. The current
+    // position cannot confer the authority of a verified historical source.
+    evidence[i] = {
+      ...entry,
+      ...(!entry.hash ? { unversioned: true as const } : {}),
+      hash: current,
+      start,
+      end: start + quote.length,
+    };
   }
   if (!unsure && paid >= 0) {
     const at = evidence[paid];
@@ -216,6 +225,7 @@ export function factWithCurrentEvidence(
 export function usableFact(item: StoryFact) {
   return (
     !item.needsCheck &&
+    !item.evidence.some((source) => source.unversioned) &&
     (item.status === 'author-confirmed' || (item.status === 'text-explicit' && !!item.evidence.length))
   );
 }

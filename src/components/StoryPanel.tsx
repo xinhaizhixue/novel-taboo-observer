@@ -478,7 +478,7 @@ export function StoryPanel({
               <header>
                 <strong>{item.subject}</strong>
                 <span>{STORY_GROUPS[item.category]}</span>
-                <span>{item.needsCheck ? '原句需重核' : FACT_STATUS[item.status]}</span>
+                <span>{item.needsCheck ? '原句需重核' : item.status!=='deprecated' && item.evidence.some(s=>s.unversioned) ? '旧版含义待核对' : FACT_STATUS[item.status]}</span>
                 {item.thread && <b>{threadLabel(item)}</b>}
                 {item.when && <time>{item.when}</time>}
               </header>

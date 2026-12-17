@@ -153,6 +153,9 @@ it('分卷重编号时接写按目录先后取材，后卷正文和证据卡须�
  expect(aware.items.find(item=>item.source===future)?.included).toBe(true);
  expect(aware.items.find(item=>item.source===future)?.title).toContain('后文');
  expect(aware.items.find(item=>item.kind==='workbench-state')?.content).toContain('邮戳造假');
+ const old=JSON.parse(aware.items.find(item=>item.kind==='workbench-state')!.content).relevantFacts[0];
+ expect(old.status).toBe('unverified');
+ expect(old.scope).toContain('不能当作事实');
  expect(aware.items.find(item=>item.kind==='workbench-state')?.content).toContain('后文');
  const option=aware.items.find(item=>item.source===future)!;
  option.manual=true;option.included=false;

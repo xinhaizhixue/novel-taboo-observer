@@ -135,7 +135,15 @@ export function storyMaterials({
         (item) => !excluded(item.filePath) && (!future(item.filePath) || futureReferences.has(item.filePath))
       )
     )
-    .filter(usableFact)
+    .filter(
+      (fact) =>
+        usableFact(fact) ||
+        (input.role === 'writer' &&
+          !fact.needsCheck &&
+          fact.status === 'text-explicit' &&
+          fact.evidence.some((source) => source.unversioned) &&
+          fact.evidence.every((source) => input.readPaths?.includes(source.filePath)))
+    )
     .map(factRank);
   const { rankedFacts: recommended, matches } = selectFacts(
     eligibleFacts,
@@ -162,13 +170,15 @@ export function storyMaterials({
   const relevantFacts = rankedFacts.map(({ fact }) => ({
     category: fact.category,
     when: fact.when,
-    thread: fact.thread,
+    thread: usableFact(fact) ? fact.thread : undefined,
     subject: fact.subject,
     statement: fact.statement,
     knownBy: fact.knownBy,
     unknownTo: fact.unknownTo,
-    status: fact.status,
-    scope: factScope(fact, manuscriptOrder, input.filePath, input.passage),
+    status: usableFact(fact) ? fact.status : ('unverified' as const),
+    scope:
+      (usableFact(fact) ? '' : '旧记录缺原始版本，仅供核对，不能当作事实。') +
+      factScope(fact, manuscriptOrder, input.filePath, input.passage),
     evidence: readingEvidence(fact),
   }));
   const reason =
