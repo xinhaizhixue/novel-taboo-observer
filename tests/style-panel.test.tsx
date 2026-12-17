@@ -178,3 +178,44 @@ it('迟到的初始读取不能覆盖刚保存的作者决定', async () => {
   expect(button('停用')).toBeDefined();
   expect(button('确认使用')).toBeUndefined();
 });
+
+it('从改稿里点选两条依据。默认本章，不自动保存，跨章须自己选择扩大范围', async () => {
+  const first = rule();
+  const samples = [0, 1].map((i) => ({
+    id: 'r' + i,
+    filePath: one,
+    chapterKey: 'ch' + i,
+    writerHash: 'original',
+    currentHash: 'edited',
+    from: 0,
+    to: 0,
+    before: '原句' + i,
+    after: '改句' + i,
+    action: '对白留白' as const,
+  }));
+  vi.spyOn(window.workbench, 'getEditExamples').mockResolvedValue(samples);
+  const used = vi.spyOn(window.workbench, 'saveEditPreference').mockResolvedValue({
+    schemaVersion: 2,
+    id: 'x',
+    name: '测试',
+    updatedAt: 'now',
+    rules: [first],
+  });
+  await draw(first);
+  await press('从改稿里选偏好');
+  const checks = document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]');
+  expect(checks).toHaveLength(3);
+  await act(async () => checks[0].click());
+  expect(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!.value).toBe('');
+  await act(async () => checks[1].click());
+  expect(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!.value).toContain('对白');
+  expect(button('确认本章采用')?.disabled).toBe(true);
+  expect(used).not.toHaveBeenCalled();
+  await act(async () => checks[2].click());
+  await press('确认本部采用');
+  expect(used).toHaveBeenCalledWith(
+    expect.objectContaining({ scope: 'work', ids: ['r0', 'r1'] }),
+    expect.anything()
+  );
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+});

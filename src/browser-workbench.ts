@@ -196,6 +196,8 @@ export function createBrowserWorkbench(): WorkbenchApi {
       sync();return clone(next);
     },
     decideProposal: async (input) => { const proposal = project.proposals.find((item) => item.id === input.proposalId)!; proposal.status = input.decision === 'confirm' ? 'confirmed' : 'rejected'; proposal.selectedRouteId = input.routeId; proposal.selectedRouteIds = input.routeIds; proposal.updatedAt = new Date().toISOString(); return clone(proposal); },
+    getEditExamples: async () => [],
+    saveEditPreference: async () => {throw Error('演示模式没有真实写作版本。');},
     getAuthorProfile: async () => clone(profile), upsertStyleRule: async (input) => { const current = input.id ? profile.rules.find((item) => item.id === input.id) : undefined; const rule = { ...(current || profile.rules[0]), ...input, id: input.id || id('style'), text: input.text || current?.text || '新规则', updatedAt: new Date().toISOString(), createdAt: current?.createdAt || new Date().toISOString() }; if (current) Object.assign(current, rule); else profile.rules.push(rule); profile.updatedAt = new Date().toISOString(); return clone(profile); }, deleteStyleRule: async (styleId) => { profile.rules = profile.rules.filter((item) => item.id !== styleId); profile.updatedAt = new Date().toISOString(); return clone(profile); },
     exportAuthorProfile: async () => null, importAuthorProfile: async () => null,
     getSettings: async () => clone(settings), updateSettings: async (patch) => { settings = { ...settings, ...patch, autosave: { ...settings.autosave, ...patch.autosave }, recovery: { ...settings.recovery, ...patch.recovery }, observer: { ...settings.observer, ...patch.observer }, navigator: { ...settings.navigator, ...patch.navigator } }; return clone(settings); },

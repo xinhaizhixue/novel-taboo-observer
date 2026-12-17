@@ -153,6 +153,13 @@ function run(value: Fields, row: NovelEvent) {
   records(value,'factBasis',label,['id','hash']);
   records(value,'goalBasis',label,['id','hash']);
   records(value, 'verifiedTextFiles', label, ['path']);
+  if (value.historyReading !== undefined) {
+    const history = value.historyReading;
+    if (!object(history) || !texts(history.terms) || !Array.isArray(history.chapters) ||
+      !history.chapters.every(Number.isSafeInteger) || !Array.isArray(history.pages)) invalid(label);
+    for(const page of records(history,'pages',label,['source','hash']))
+      if(!Number.isSafeInteger(page.start)||!Number.isSafeInteger(page.end)) invalid(label);
+  }
   for(const row of records(value, 'materialSummary', label, ['title', 'source'])) strings(row,['hash'],label);
   for (const choice of records(value,'materialChoices',label,['kind','source'])){
     strings(choice,['hash'],label);
@@ -344,7 +351,7 @@ export function validatePayload(row: NovelEvent) {
       break;
     case 'fact.upsert':
       if (!text(value.statement) || !text(value.subject)) invalid('故事资料');
-      strings(value, ['when', 'thread', 'category', 'sourceNote', 'status'], '故事资料');
+      strings(value, ['when', 'thread', 'category', 'sourceNote', 'status','knownBy','unknownTo'], '故事资料');
       value.updatedAt ??= row.createdAt;
       evidence(value, '故事资料');
       if (value.followUp != null) {

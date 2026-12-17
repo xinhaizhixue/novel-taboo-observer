@@ -1,3 +1,4 @@
+import {recentEdits,ruleFromExamples} from './edit-examples.js';
 import {ManuscriptEdits} from './manuscript-edits.js';
 import { UnsentArchive } from './unsent-archive.js';
 import {trashSummary} from '../../src/shared/trash-summary.js';
@@ -55,7 +56,7 @@ export const bookActions: Readonly<Partial<Record<keyof WorkbenchApi,number>>> =
   addWork: 2, activateWork: 2, updateGitPolicy: 2, analyzeTrash: 2, trashProjectItem: 2,
   restoreTrash: 2, trashCurrentProject: 2, gitCommit: 2, stopAllAgents: 1, observerSession: 2,
   commentFeedback: 2, analyzeCanonImpact: 2, updateTask: 2, updateGoal: 2, decideProposal: 2,
-  getAuthorProfile: 1, upsertStyleRule: 2, deleteStyleRule: 3, exportAuthorProfile: 1, importAuthorProfile: 1,
+  getEditExamples:1, saveEditPreference:2, getAuthorProfile: 1, upsertStyleRule: 2, deleteStyleRule: 3, exportAuthorProfile: 1, importAuthorProfile: 1,
   runVersions:3, gitFileVersions:2, listRecovery: 2, readBackup: 2, exportBackup: 2, restoreRecovery: 2, writeFile: 1, moveFile: 1, updateWritingPlan: 1, previewSubmission: 1,
   exportSubmission: 1, createRecovery: 1, decideStory: 1, runAgent: 1, reviewBatch: 1, runObserver: 1,
   sendAgentMessage: 3, createContextPack: 1, acceptDelivery: 1, acknowledgeChange: 1, updateBufferState: 1,
@@ -306,7 +307,7 @@ export class WorkbenchController {
           if (this.buffers.get(input.path) === previous && (!previous?.dirty || previous.content === input.content))
             this.buffers.delete(input.path);
           try {
-            await this.project.eventStore.append('file.changed', { path: input.path, origin: 'author', reason: input.reason || 'workbench-write', hash: result.hash }, 'author');
+            await this.project.eventStore.append('file.changed', { path: input.path, origin: 'author', reason: input.reason || 'workbench-write', previousHash: input.expectedHash, hash: result.hash }, 'author');
           } catch {
             // The verified disk write already succeeded. Returning a failed save
             // would retry against the old hash and manufacture a conflict.
@@ -583,6 +584,19 @@ export class WorkbenchController {
       updateTask: (input) => this.authorDecisions.run(() => this.decide((changes,state)=>editAuthorTask(changes,state,input))),
       updateGoal: (input) => this.authorDecisions.run(()=>this.decide((changes,state)=>recordGoal(changes,state,input))),
       decideProposal: (input) => this.authorDecisions.run(()=>this.decide((changes,state)=>recordProposal(changes,state,input))),
+      getEditExamples: () => recentEdits(this.project,this.recovery,file=>!!this.buffers.get(file)?.dirty),
+      saveEditPreference: input=>this.authorDecisions.run(async()=>{
+        const rows=await recentEdits(this.project,this.recovery,file=>!!this.buffers.get(file)?.dirty);
+        const rule=ruleFromExamples(rows,input);
+        const selected=rows.filter(r=>input.ids.includes(r.id));
+        const profile=await this.profile.upsert(rule,async()=>{
+          const versions=await this.project.hashFiles(selected.map(r=>r.filePath));
+          if(selected.some(r=>this.buffers.get(r.filePath)?.dirty||versions[r.filePath]!==r.currentHash))
+            throw new Error('所依据的稿件已变化，请重新查看改稿。');
+        });
+        this.send('workbench:project-change');
+        return profile;
+      }),
       getAuthorProfile: () => this.profile.get(),
       upsertStyleRule: async (input) => { const profile = await this.profile.upsert(input); this.send('workbench:project-change'); return profile; },
       deleteStyleRule: async (id,updatedAt) => { const profile = await this.profile.remove(id,updatedAt); this.send('workbench:project-change'); return profile; },
@@ -641,7 +655,7 @@ export class WorkbenchController {
       }
     };
     const transitions = new Set(['createProject', 'openProject', 'addWork', 'activateWork', 'trashCurrentProject', 'restoreTrash', 'trashProjectItem', 'moveFile']);
-    const readOnly = new Set(['previewReplacement','lastReplacement','readUnsent','chooseProject', 'getSettings', 'listAgents', 'getRecentProject', 'listRecent', 'copyText', 'listRecovery', 'readBackup', 'listTrash', 'repositoryInfo', 'getAuthorProfile', 'runVersions', 'gitFileVersions', 'readFile', 'refreshProject', 'syncProject', 'searchProject','previousMentions']);
+    const readOnly = new Set(['previewReplacement','lastReplacement','readUnsent','chooseProject', 'getSettings', 'listAgents', 'getRecentProject', 'listRecent', 'copyText', 'listRecovery', 'readBackup', 'listTrash', 'repositoryInfo', 'getEditExamples', 'getAuthorProfile', 'runVersions', 'gitFileVersions', 'readFile', 'refreshProject', 'syncProject', 'searchProject','previousMentions']);
     for (const [name, handler] of Object.entries(handlers)) ipcMain.handle('workbench:' + name, async (_event, ...args) => {
       if (this.closing) throw new Error('正在保存并退出，请稍候。');
       const arity=bookActions[name as keyof WorkbenchApi];

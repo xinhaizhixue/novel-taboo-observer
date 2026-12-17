@@ -846,6 +846,8 @@ export interface WorkbenchApi {
   updateTask(task: AuthorTaskEdit, view:ViewScope): Promise<CreativeTask>;
   updateGoal(goal: Partial<Goal> & { expectedUpdatedAt?: string }, view:ViewScope): Promise<Goal>;
   decideProposal(input: { chapterPath?:string; proposalId: string; routeId?: string; routeIds?: string[]; combinationNote?: string; decision: 'confirm' | 'reject' }, view:ViewScope): Promise<NavigationProposal>;
+  getEditExamples(view:ViewScope):Promise<import('./edit-examples.js').EditExample[]>;
+  saveEditPreference(input:import('./edit-examples.js').EditSelection,view:ViewScope):Promise<AuthorProfile>;
   getAuthorProfile(view:ViewScope): Promise<AuthorProfile>;
   upsertStyleRule(rule: Partial<AuthorStyleRule> & { id?: string }, view:ViewScope): Promise<AuthorProfile>;
   deleteStyleRule(id: string, updatedAt:string, view:ViewScope): Promise<AuthorProfile>;

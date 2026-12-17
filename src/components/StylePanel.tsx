@@ -1,3 +1,4 @@
+import { LearnFromEdits } from './LearnFromEdits';
 import { useFileNames } from '../lib/file-names';
 import { ProfileExport } from './ProfileExport';
 import { viewScope } from '../shared/work-scope';
@@ -34,6 +35,7 @@ export function StylePanel({
   const [exporting, setExporting] = useState<AuthorStyleRule[]>();
   const [deleting, setDeleting] = useState<AuthorStyleRule>();
   const [busy, setBusy] = useState(false);
+  const [compare, setCompare] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const proposals = project.agentTasks.filter(
@@ -165,6 +167,7 @@ export function StylePanel({
           >
             记一条规则
           </button>
+          <button disabled={busy} onClick={() => setCompare(true)}>从改稿里选偏好</button>
           <button onClick={onCoach}>揣摩当前文风</button>
           <button onClick={onAgent} disabled={choices < 2}>
             从取舍中提炼
@@ -203,6 +206,20 @@ export function StylePanel({
           />
         )}
       </section>
+      {compare && (
+        <LearnFromEdits
+          key={JSON.stringify(viewScope(project))}
+          view={viewScope(project)}
+          onClose={() => setCompare(false)}
+          onSaved={next => {
+            generation.current++;
+            setProfile(next);
+            setError('');
+            setMessage(next.warning || '已保存这条写法。写作时只用确认过的偏好。');
+            setCompare(false);
+          }}
+        />
+      )}
       {exporting && (
         <ProfileExport
           rules={exporting}

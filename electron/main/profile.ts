@@ -156,7 +156,7 @@ export class AuthorProfileStore {
     return { profile: normalized.profile };
   }
 
-  upsert(input: Partial<AuthorStyleRule> & { id?: string }) {
+  upsert(input: Partial<AuthorStyleRule> & { id?: string }, verify?: () => Promise<void>) {
     return this.transact(async (check) => {
       const { profile, chapters } = await this.current();
       const current = input.id ? profile.rules.find((row) => row.id === input.id) : undefined;
@@ -194,6 +194,7 @@ export class AuthorProfileStore {
         )
       )
         throw new Error('本书已经有这条偏好，请直接编辑已有规则或选择是否采用。');
+      await verify?.();
       return this.save(this.applyRule(profile, { ...input, chapterKey }), check);
     });
   }
