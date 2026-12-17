@@ -582,3 +582,17 @@ it('拒收记录不含原始诊断或失败进程输出，超长回复只有摘�
   const large = '测'.repeat(100_001);
   expect(rejectedAnswer(large)).toEqual({ characters: large.length, hash: hashText(large) });
 });
+
+it('独立阅读恢复原段，原始票仍可验，旧版引文按字面读取', async () => {
+  const { pairedReader, readVote } = await import('../electron/main/study/reader');
+  const left = '一句。\n左侧有 L1 字样。';
+  const right = '别句。\n右侧有 R2 字样。';
+  const raw = JSON.stringify({ ...JSON.parse(decision('')), leftQuote: 'L1', rightQuote: 'R2' });
+  expect(pairedReader(left, right, '').parse(raw)).toMatchObject({
+    leftQuote: '一句。',
+    rightQuote: '右侧有 R2 字样。',
+  });
+  expect(readVote(raw, left, right, 'paired-reader-2')).toMatchObject({ leftQuote: 'L1', rightQuote: 'R2' });
+  expect(() => pairedReader(left, right, '').parse(raw.replace('L1', 'R1'))).toThrow('左右稿引文');
+  expect(() => pairedReader(left, right, '').parse(raw.replace('R2', 'R3'))).toThrow('左右稿引文');
+});

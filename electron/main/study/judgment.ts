@@ -18,7 +18,7 @@ import { stepRecord, studyChapter } from './copies.js';
 import { verifyPage } from './edited.js';
 import { withHistory } from './series.js';
 import { rawMaterials } from './manuscript.js';
-import { pairedReader, readVote } from './reader.js';
+import { pairedReader, pairedReaderVersion, readVote } from './reader.js';
 
 const side = z.enum(['left', 'right']);
 const model = z.string().regex(/^[\w.][\w.-]{0,79}$/);
@@ -98,7 +98,10 @@ export function checkJudgments(item: StudyItem) {
         throw Error(issue);
       if (r.vote) {
         const [left, right] = r.side === 'right' ? pair : [pair[1], pair[0]];
-        if (JSON.stringify(readVote(r.response!, left.text, right.text)) !== JSON.stringify(r.vote))
+        if (
+          JSON.stringify(readVote(r.response!, left.text, right.text, r.task.promptVersion)) !==
+          JSON.stringify(r.vote)
+        )
           throw Error(issue);
       }
     }
@@ -232,7 +235,7 @@ export async function judgePair(job: Job) {
             model,
             effort,
             stage,
-            version: 'paired-reader-2',
+            version: pairedReaderVersion,
             prompt: reader.prompt,
             schema: reader.schema,
           },

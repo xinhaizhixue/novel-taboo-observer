@@ -150,3 +150,28 @@ it('没有区分两稿的依据不覆盖，多章、开篇与未获授权任务�
   }
   expect(isDraftReason('revision-candidate')).toBe(false);
 });
+
+it('比较给左右稿各自编号，按收到的稿件取证，交换顺序不改变采用规则', () => {
+  const first = '# 标题\n\n两边都有。\r\n原句带引号“乙”。\nR2';
+  const second = '# 标题\n\n两边都有。\n换句带括号（丙）。\nL2';
+  const make = (leftQuote: string, rightQuote: string, choice = 'right') =>
+    JSON.stringify({ leftQuote, rightQuote, choice, risk: '', reason: '具体阅读感受' });
+  for (const flip of [false, true]) {
+    const c = revisionChoice(first, second, 'R9 只是设定', flip);
+    expect(c.prompt).toContain('〔L1〕两边都有。');
+    expect(c.prompt).not.toContain('〔L1〕#');
+    const { adopt, vote } = c.parse(make('L2', 'R2', c.contender));
+    expect(adopt).toBe(true);
+    expect(vote.leftQuote).toBe(flip ? '换句带括号（丙）。' : '原句带引号“乙”。');
+    expect(vote.rightQuote).toBe(flip ? '原句带引号“乙”。' : '换句带括号（丙）。');
+    expect(c.parse(make('L1', 'R1', c.contender)).adopt).toBe(false);
+    for (const [l, r] of [
+      ['R2', 'L2'],
+      ['L02', 'R2'],
+      ['L1', 'R9'],
+      ['L0', 'R1'],
+    ]) {
+      expect(() => c.parse(make(l, r))).toThrow('引文');
+    }
+  }
+});

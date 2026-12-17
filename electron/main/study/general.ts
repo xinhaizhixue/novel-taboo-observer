@@ -154,7 +154,7 @@ export async function compareTrial(
       stage: '复核两稿',
       prompt: compare.prompt,
       schema: compare.schema,
-      version: 'choose-1',
+      version: 'choose-2',
     },
     compare.parse
   );
