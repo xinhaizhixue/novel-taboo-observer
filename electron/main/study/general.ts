@@ -173,9 +173,18 @@ export async function compareTrial(
   const expected = adopt ? candidate : draft;
   const saved = await project.readFile(draft.path);
   if (saved.hash !== draft.hash) throw new Error('初稿已变化。请重新核对本次比较。');
-  if (adopt) await publishProse(project, brief, draft, second.value, choice, signal);
-  if ((await project.readFile(draft.path)).hash !== expected.hash)
-    throw new Error('定稿版本与比较结果不符。');
+  signal.throwIfAborted();
+  // The approved copy becomes the final version. Keep both physical originals
+  // available for blind reading, including the generic writer's first delivery.
+  const selected = adopt ? trial.project : project;
+  const finalPage = await selected.readFile(draft.path);
+  if (finalPage.hash !== expected.hash) throw new Error('定稿版本与比较结果不符。');
+  if (adopt) {
+    choice.copy = second.step.copy;
+    choice.copyFolder = second.step.copyFolder;
+    choice.hash = finalPage.hash;
+    choice.text = finalPage.content;
+  }
   choice.reviewedHash = expected.hash;
   attempt.finalHash = expected.hash;
   await ctx.update(adopt ? '已采用试改，核对当前稿' : '保留已读初稿，试改另存');

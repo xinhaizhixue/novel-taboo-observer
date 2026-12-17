@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { studyMethods, type StudyNotebook, parseBriefs } from '../../../src/shared/writing-study.js';
 import { readLimitedText } from '../limited-text.js';
 import { atomicWrite, checkedPath, hashText, now, uid } from '../utils.js';
+import { checkSources, nativeSchema } from './native-source.js';
 import { briefDigest } from './copies.js';
 
 const notebookId = /^set-[0-9a-f-]{36}$/;
@@ -35,6 +36,7 @@ const stored = z.object({
       z
         .object({
           brief: briefSchema,
+          native: nativeSchema.optional(),
           hash: digest,
           attempts: z.array(
             z
@@ -164,6 +166,7 @@ export class Notebooks {
         }
       }
     }
+    checkSources(book);
     this.revisions.set(book, hashText(bytes));
     return book;
   }

@@ -103,6 +103,8 @@ it('独立通读及试改仍只写选段，含所有原始资料，核实定稿�
   expect(run.steps[3].reviewedHash).toBe(run.finalHash);
   expect(run.steps[3].comparison?.adopt).toBe(true);
   expect(run.steps[0].copy).not.toBe(run.steps[2].copy);
+  expect(run.steps[3].copy).toBe(run.steps[2].copy);
+  expect(run.steps[0].copyFolder).not.toBe(run.steps[3].copyFolder);
   expect(run.steps.every((s) => s.task.usage?.outputTokens === 5)).toBe(true);
 });
 it('引文错误不授奖，重试复用初稿、审读与试改，不再生成一遍', async () => {

@@ -141,3 +141,35 @@ it('由正式 AgentHub 在副本上执行，回读稿件、方法、用量和版
   await store.save(book);
   expect((await store.get(book.id)).items[0].attempts[0].steps[0].text).toBe(step.text);
 });
+
+it('导入对话逐项核对两轮与材料摘要，不允许覆盖、换题、复用或落到作品中', async () => {
+  const { WritingWorkshop } = await import('../electron/main/study/workshop');
+  const { randomUUID } = await import('node:crypto');
+  const { root, store, book, file } = await setup();
+  const api = new WritingWorkshop(store);
+  const turns = ['初稿', '交稿'].map((text) => ({
+    id: randomUUID(),
+    text,
+    hash: hashText(text),
+    model: 'demo',
+    effort: 'medium',
+  }));
+  const source = { number: '01', thread: randomUUID(), briefHash: book.items[0].hash, turns };
+  const old = await readFile(file, 'utf8');
+  for (const wrong of [
+    [source, { ...source, number: '02' }],
+    [source, source],
+    [{ ...source, briefHash: hashText('改') }],
+    [{ ...source, turns: [turns[0], turns[0]] }],
+    [{ ...source, turns: [turns[0], { ...turns[1], text: '已改' }] }],
+    [{ ...source, turns: [turns[0], { ...turns[1], effort: 'high' }] }],
+    [{ ...source, path: '../' }],
+  ]) {
+    await expect(api.attach(book.id, JSON.stringify(wrong))).rejects.toThrow();
+    expect(await readFile(file, 'utf8')).toBe(old);
+  }
+  await api.attach(book.id, JSON.stringify([source]));
+  expect((await store.get(book.id)).items[0].native).toEqual(source);
+  await expect(api.attach(book.id, JSON.stringify([source]))).rejects.toThrow('不能替换');
+  expect(await readdir(root)).toEqual([book.id + '.json']);
+});

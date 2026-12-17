@@ -112,6 +112,18 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 {book.items.length} 篇 · 本组已完成{' '}
                 {book.items.filter((x) => has(x.brief.number).some((a) => a.state === 'completed')).length} 篇
               </p>
+              {!book.items[0].brief.series && <details>
+                <summary>原生对话证据 · 已核对 {book.items.filter(x=>x.native).length} 篇</summary>
+                <p>选入本机对话记录。按本组题意和资料摘要核对，只供对读，不写入作品。</p>
+                <input aria-label="选入原生对话证据" type="file" disabled={disabled} accept=".json" onChange={e=>{
+                  const f=e.currentTarget.files?.[0];
+                  e.currentTarget.value='';
+                  if(f) void receive(async()=>{
+                    if(f.size>4*1024*1024)throw Error('文件过大，请拆分记录。');
+                    return api.attach(book.id,await f.text());
+                  });
+                }}/>
+              </details>}
               <nav aria-label="试写篇目">
                 {book.items.map((row) => {
                   const n = row.brief.number;
@@ -243,6 +255,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 </section>
                 <div className="study-scroll" key={book.id + item.brief.number}>
                   <BriefView item={item} />
+                  {item.native && <details>
+                    <summary>原生对话 · 已核对两轮答复</summary>
+                    {item.native.turns.map((x,k)=><details key={x.id}><summary>{k?'自主修订':'首次交稿'} · {x.model} · {x.effort} · {x.hash.slice(0,12)}</summary><article>{x.text}</article></details>)}
+                  </details>}
                   {[...item.attempts]
                     .reverse()
                     .filter((a) => a.method === chosen)

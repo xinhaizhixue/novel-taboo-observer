@@ -17,6 +17,7 @@ import { type StudyContext, runStudioWriter } from './copies.js';
 import { editDraft, sourceDraft } from './edited.js';
 import { generalWriting } from './general.js';
 import { checkOrder, editSeries, withHistory } from './series.js';
+import { attachSources } from './native-source.js';
 import { Notebooks } from './notebooks.js';
 
 interface Batch {
@@ -94,6 +95,16 @@ export class WritingWorkshop implements StudyApi {
       const book = await this.store.create(title, source);
       this.catalog = undefined;
       return this.state(book.id);
+    });
+  }
+
+  attach(id: string, receipts: string) {
+    return this.actions.run(async () => {
+      if (this.busy || this.closing) throw Error('请先结束本轮任务。');
+      const book = await this.store.get(id);
+      attachSources(book, receipts);
+      await this.store.save(book);
+      return this.state(id);
     });
   }
 

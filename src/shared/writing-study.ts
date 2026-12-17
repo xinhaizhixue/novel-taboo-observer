@@ -198,7 +198,21 @@ export interface StudyAttempt {
   comparisonSide?: 'left' | 'right';
   steps: StudyStep[];
 }
+export interface NativeTurn {
+  id: string;
+  model: string;
+  effort: StudyAttempt['effort'];
+  text: string;
+  hash: string;
+}
+export interface NativeSource {
+  number: string;
+  thread: string;
+  briefHash: string;
+  turns: [NativeTurn, NativeTurn];
+}
 export interface StudyItem {
+  native?: NativeSource;
   brief: WritingBrief;
   hash: string;
   attempts: StudyAttempt[];
@@ -229,6 +243,7 @@ export interface StudyApi {
   state(id?: string): Promise<StudyStatus>;
   register(title: string, source: string): Promise<StudyStatus>;
   start(order: StudyOrder): Promise<StudyStatus>;
+  attach(id: string, receipts: string): Promise<StudyStatus>;
   stop(finishCurrent: boolean): Promise<void>;
 }
 
