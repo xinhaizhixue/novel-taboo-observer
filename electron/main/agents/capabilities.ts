@@ -1,4 +1,5 @@
 import { readsManuscript, readingDepthFor } from '../../../src/shared/reading-ref.js';
+import { variantOf } from './writer-variant.js';
 import { writingHints } from './style-context.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import { craft, sceneFocus } from './writer-craft.js';
@@ -151,10 +152,14 @@ export function selectSkills(input: AgentRunRequest): Skill[] {
   if (role === 'writer') {
     const mode = input.mode ?? 'continue';
     if (!Object.hasOwn(craft, mode)) throw new Error('无法识别写作方式，请重新选择。');
-    return [
+    if (variantOf(input) === 'noSkills') return [];
+    const skills = [
       { id: 'writer.' + mode, label: WRITING_ACTIONS[mode].label, text: craft[mode] },
       ...writingFocus(input),
     ];
+    if(variantOf(input)==='routes'&&!skills.some(row=>row.id==='routes'))
+      skills.push({id:'routes',label:'先比较走法',text:'在心里试两条都可行的路。一条由眼前最要紧的事往前走，一条从另一个人物的需要改变局面。只写更贴合本书、更值得读的一条。'});
+    return skills;
   }
   if (!Object.hasOwn(specialists, role)) throw new Error('无法识别这项协助方式。');
   let text = specialists[role];

@@ -1,6 +1,6 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { z } from 'zod';
-import { type StudyNotebook, parseBriefs } from '../../../src/shared/writing-study.js';
+import { studyMethods, type StudyNotebook, parseBriefs } from '../../../src/shared/writing-study.js';
 import { readLimitedText } from '../limited-text.js';
 import { atomicWrite, checkedPath, hashText, now, uid } from '../utils.js';
 import { briefDigest } from './copies.js';
@@ -36,7 +36,7 @@ const stored = z.object({
                 id: z.string(),
                 briefHash: digest,
                 state: z.enum(['completed', 'failed', 'interrupted', 'cancelled', 'running']),
-                method: z.enum(['A', 'B', 'C', 'D', 'E']),
+                method: z.enum(studyMethods),
                 model: z.string(),
                 effort: z.enum(['medium', 'high']),
                 stage: z.string(),

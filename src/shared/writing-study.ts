@@ -80,13 +80,17 @@ export function parseBriefs(value: string): WritingBrief[] {
   });
 }
 
-export type Method = 'C' | 'A' | 'B' | 'D' | 'E';
+export const studyMethods = ['A', 'B', 'C', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'] as const;
+export type Method = (typeof studyMethods)[number];
 export const methodLabels: Record<Method, string> = {
   A: '通用直写',
   B: '通用深写',
   C: '原版初稿',
   D: '写作助手初稿',
   E: '写作与审改',
+  noSkills: '试验 · 关闭写作技法',
+  legacyOutput: '试验 · 原交付格式',
+  routes: '试验 · 先比较走法',
 };
 export interface StudyStep {
   stage: string;
@@ -104,6 +108,7 @@ export interface StudyStep {
     | 'writerFormat'
     | 'promptCharacters'
     | 'inputHash'
+    | 'promptDigest'
     | 'materialSummary'
     | 'contextGaps'
   >;

@@ -2,6 +2,7 @@ import type { AgentRunRequest, AgentTaskRecord, Passage } from '../../../src/sha
 import type { StudyAttempt, StudyItem, StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import { proofHints } from '../../../src/shared/proofreading.js';
+import { withVariant } from '../agents/writer-variant.js';
 import { AgentHub } from '../agents/hub.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import { ProjectService } from '../project.js';
@@ -62,6 +63,7 @@ export function stepRecord(task: AgentTaskRecord): StudyStep['task'] {
     writerFormat,
     promptCharacters,
     inputHash,
+    promptDigest,
     materialSummary,
     contextGaps,
   } = task;
@@ -78,6 +80,7 @@ export function stepRecord(task: AgentTaskRecord): StudyStep['task'] {
     writerFormat,
     promptCharacters,
     inputHash,
+    promptDigest,
     materialSummary,
     contextGaps,
   };
@@ -124,7 +127,12 @@ export async function runStudioWriter(ctx: StudyContext) {
   try {
     await ctx.update('Writer · 写作中');
     signal.throwIfAborted();
-    const task = await hub.runTask(input);
+    const { method } = attempt;
+    const task = await hub.runTask(
+      method === 'noSkills' || method === 'legacyOutput' || method === 'routes'
+        ? withVariant(input, method)
+        : input
+    );
     await hub.waitForTask(task.id);
     const record = await hub.record(task.id);
     if (!record) throw new Error('未找到本轮写作回执。');

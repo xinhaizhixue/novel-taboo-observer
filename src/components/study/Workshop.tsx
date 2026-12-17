@@ -40,7 +40,14 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
     return () => clearTimeout(timer);
   }, [api, book?.id, busy, work, receive, regular]);
   if (regular) return <>{workspace}</>;
-  const chosen = method && available.includes(method) ? method : available[0];
+  const visible = [
+    ...new Set([
+      ...available,
+      ...(book?.items.flatMap((row) => row.attempts.map((attempt) => attempt.method)) ?? []),
+    ]),
+  ];
+  const chosen = method && visible.includes(method) ? method : available[0];
+  const archived = !available.includes(chosen);
   const item = book?.items.find((row) => row.brief.number === number) ?? book?.items[0];
   const has = (no: string) =>
     book?.items
@@ -170,9 +177,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       disabled={disabled}
                       onChange={(e) => setMethod(e.target.value as Method)}
                     >
-                      {available.map((key) => (
+                      {visible.map((key) => (
                         <option key={key} value={key}>
                           {methodLabels[key]}
+                          {!available.includes(key) && ' · 只读'}
                         </option>
                       ))}
                     </select>
@@ -186,7 +194,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       开启随写审阅
                     </label>
                   </div>
-                  {work ? (
+                  {archived ? (
+                    <p>此组由冻结版本生成。可核对存稿与用量，不能用新版本重写。</p>
+                  ) : work ? (
                     <div className="study-row" role="status">
                       <strong>
                         {current?.brief.title} · {current?.attempts.at(-1)?.stage} · 另有 {work.remaining} 篇

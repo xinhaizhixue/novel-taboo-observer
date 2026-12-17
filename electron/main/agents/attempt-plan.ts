@@ -4,7 +4,8 @@ import { focusRanges, isSpotCheck, spotName, spotSchema } from './spot-check.js'
 import { readingSchema } from './reading.js';
 import { navigationSchema, OBSERVER_SCHEMA, styleSchema } from './prompts.js';
 import { outputSchema, writingFormat } from './writer-output.js';
-import { now } from '../utils.js';
+import { hashText, now } from '../utils.js';
+import { variantOf } from './writer-variant.js';
 import type { AgentRunRequest, AgentTaskRecord, ObserverRunRequest } from '../../../src/shared/types.js';
 
 export type StructuredResult = 'navigation' | 'reading' | 'style';
@@ -89,7 +90,8 @@ export function planAttempt({
     authorNotes: input.contextPack?.items
       .filter((item) => item.included && item.kind === 'author-note')
       .map((item) => item.content),
-    promptVersion: observer ? readingVersion(observer) : CAPABILITY_VERSION,
+    promptVersion: observer ? readingVersion(observer) : [CAPABILITY_VERSION, variantOf(input)].filter(Boolean).join('/'),
+    promptDigest: input.role==='writer'?hashText(prompt):undefined,
     inputHash: input.contextPack?.inputHash,
     appliedSkills: observer
       ? spot

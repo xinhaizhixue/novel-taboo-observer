@@ -188,6 +188,7 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
               <p key={i}>{gap}</p>
             ))}
             {chosen.copy && <p>独立作品 {chosen.copy}</p>}
+            {chosen.task.promptDigest && <p>写作请求摘要 {chosen.task.promptDigest}</p>}
             {chosen.hash && <p>保存摘要 {chosen.hash}</p>}
           </details>
           {chosen.inherited && <p>沿用已保存结果 · {chosen.inherited}</p>}

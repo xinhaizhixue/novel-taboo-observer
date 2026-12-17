@@ -3,6 +3,7 @@ import type { AgentRunRequest, FileReadResult } from '../../../src/shared/types.
 import { checkKeptLines } from '../../../src/shared/kept-lines.js';
 import { hasDraftedChapter, sameAuthorNotes } from '../../../src/shared/manuscript.js';
 import { deliveryInstructions, DELIVERY_SCHEMA, prepareDelivery } from './delivery.js';
+import { variantOf } from './writer-variant.js';
 import { parseObject } from './structured-result.js';
 
 const actions = ['write', 'keep', 'ask'] as const;
@@ -17,7 +18,13 @@ const proseSchema = {
 /** A single fixed destination needs no model-generated path, edit instruction or source citation. */
 export function writingFormat(input: AgentRunRequest) {
   const paths = input.writePaths ?? input.scope;
-  if (input.role !== 'writer' || input.mode === 'baseline' || paths.length !== 1) return 'edits';
+  if (
+    input.role !== 'writer' ||
+    input.mode === 'baseline' ||
+    paths.length !== 1 ||
+    variantOf(input) === 'legacyOutput'
+  )
+    return 'edits';
   if (input.passage) {
     if (/^\s*#|<!--/u.test(input.passage.quote)) return 'edits';
     return 'passage';

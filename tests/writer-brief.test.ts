@@ -98,3 +98,29 @@ it('作者补充和档案先于原文，原文、候选和确认分开，不发�
   row.content = '{';
   expect(() => taskPrompt(input)).toThrow();
 });
+
+import { withVariant } from '../electron/main/agents/writer-variant';
+import { writingFormat } from '../electron/main/agents/writer-output';
+import { hashText } from '../electron/main/utils';
+
+it('对照只改变目标因素。同一份资料仍在，常规调用不能从界面数据继承试验标记', () => {
+  const input = setup('写得安静');
+  const bare = withVariant(input, 'noSkills');
+  const edits = withVariant(input, 'legacyOutput');
+  const routes = withVariant(input, 'routes');
+  expect(ids(bare)).toEqual([]);
+  expect(ids(edits)).toEqual(ids(input));
+  expect(ids(routes)).toEqual([...ids(input), 'routes']);
+  expect(writingFormat(edits)).toBe('edits');
+  expect(writingFormat(structuredClone(edits))).toBe('append');
+  expect(writingFormat(bare)).toBe('append');
+  expect(taskPrompt(bare)).not.toContain(selectSkills(input)[0].text);
+  for (const request of [input, bare, edits, routes]) {
+    const prompt = taskPrompt(request) + '\n\n' + outputInstructions(request);
+    expect(prompt).toContain('当前章内容');
+    expect(prompt).toContain('引用里的');
+    const { record } = planAttempt({ input: request, prompt, startHashes: {}, id: 'writer', writable: true });
+    expect(record.promptDigest).toBe(hashText(prompt));
+    expect(record.appliedSkills).toEqual(selectSkills(request).map((x) => x.label));
+  }
+});

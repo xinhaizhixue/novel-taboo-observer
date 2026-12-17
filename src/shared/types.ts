@@ -457,6 +457,7 @@ export interface AgentTaskRecord {
   revisionNote?:string;
   contextId?: string;
   contextSources?: string[];
+  promptDigest?:string;
   writerFormat?:'edits'|'append'|'passage';
   promptVersion?: string;
   authorNotes?: string[];

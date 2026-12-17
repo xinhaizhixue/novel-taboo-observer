@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  studyMethods,
   type Method,
   type StudyApi,
   type StudyAttempt,
@@ -10,7 +11,6 @@ import {
 } from '../../../src/shared/writing-study.js';
 import { now, SerialQueue, uid } from '../utils.js';
 import { CodexAdapter } from '../agents/codex.js';
-import { CAPABILITY_VERSION } from '../agents/capabilities.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import { type StudyContext, runStudioWriter } from './copies.js';
 import { generalWriting } from './general.js';
@@ -25,7 +25,7 @@ interface Batch {
 const orderSchema = z
   .object({
     id: z.string(),
-    method: z.enum(['A', 'B', 'C', 'D', 'E']),
+    method: z.enum(studyMethods),
     observer: z.literal(true),
     numbers: z.array(z.string()).min(1).max(24),
     model: z.string().regex(/^[\w.][\w.-]{0,79}$/),
@@ -33,8 +33,7 @@ const orderSchema = z
     retry: z.boolean().optional(),
   })
   .strict();
-const baseline = CAPABILITY_VERSION as string;
-export const availableMethods: Method[] = baseline === '2026.12.17.10' ? ['C', 'A', 'B'] : ['D', 'A', 'B'];
+export const availableMethods: Method[] = ['D', 'A', 'B', 'noSkills', 'legacyOutput', 'routes'];
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
