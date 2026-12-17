@@ -457,10 +457,19 @@ export function AssistPanel(props: Props) {
   const inferred = writer && mode !== 'baseline' ? intentChoice(objective) : undefined;
   const suggestion = inferred?.role === 'writer' && mode !== 'continue' ? undefined : inferred;
   const explicitRead = requestsAdviceOnly(objective);
-  const adviceRole = !explicitRead && suggestion && suggestion.role !== 'writer' ? suggestion.role : 'editor';
+  const chapterOnlyAdvice = asksForThisChapter(objective);
+  // "Don't edit" is compatible with a read-only planning or canon request.
+  // Planning cannot honour a chapter-only grant, so offer a scoped reader instead.
+  const adviceRole =
+    suggestion && suggestion.role !== 'writer' && (!chapterOnlyAdvice || readsManuscript(suggestion.role))
+      ? suggestion.role
+      : 'editor';
   const wantsAdvice = writes.length > 0 && (explicitRead || (!!suggestion && suggestion.role !== 'writer'));
   const conflict = wantsAdvice && !confirmWrite;
-  const requestedThreads = adviceRole === 'canon-keeper' || role === 'canon-keeper' ? threadLimit(objective) : undefined;
+  const requestedThreads =
+    !chapterOnlyAdvice && (adviceRole === 'canon-keeper' || role === 'canon-keeper')
+      ? threadLimit(objective)
+      : undefined;
   const threadTarget = useMemo(() => {
     if (!requestedThreads) return;
     const { chapters } = storyOrder(project.files);
@@ -510,7 +519,7 @@ export function AssistPanel(props: Props) {
       path: chapter,
       kind: 'intent',
       role: adviceRole,
-      singleChapterDepth: asksForThisChapter(objective) ? readingDepthFor('editor') : undefined,
+      singleChapterDepth: chapterOnlyAdvice && readsManuscript(adviceRole) ? readingDepthFor(adviceRole) : undefined,
     });
     onContext(null);
     setSwitchedToAdvice(true);

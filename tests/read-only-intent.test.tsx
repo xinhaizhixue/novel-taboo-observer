@@ -849,3 +849,66 @@ it('按目录前五十章核对伏笔也能直接查看本部已有记录，不�
   await type('帮我检查前一百章有没有遗漏的伏笔。');
   expect(host.textContent).toContain('目录只有 51 篇');
 });
+
+it.each([
+  ['我卡住了，推演两条路的发展方向。不要改正文。', '只读 · 卡文推演', 'architect'],
+  ['帮我尝试几个不同开篇，只给建议。', '只读 · 卡文推演', 'architect'],
+  ['先别动稿，帮我检查前五十章有没有遗漏的伏笔。', '只读 · 核对设定', 'canon-keeper'],
+])('提出不改稿的要求也保留原来的只读目的 %s', async (text, label, role) => {
+  const { api, unsent } = await prepare();
+  await type(text);
+  expect(submit().disabled).toBe(true);
+  expect(button(label)).toBeDefined();
+  await act(async () => button(label)!.click());
+  expect(field().value).toBe(text);
+  expect(unsent.snapshot()).toEqual([expect.objectContaining({ text, role })]);
+  expect(api.runAgent).not.toHaveBeenCalled();
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(
+    expect.objectContaining({ task: text, role, writePaths: [] })
+  );
+});
+it.each([
+  '帮我推演几个方向，仅读本章。',
+  '听起来像一个人在说话吗？请只看这一章原文。不要改。',
+  '有一句“往下写”我拿不准。请只读本章。',
+  '只读这一章的续写能听懂最后那句话吗？',
+])('末尾才说明只读本章，同样不写也不把前文带给规划助手 %s', async (text) => {
+  const { api } = await prepare();
+  await type(text);
+  expect(submit().disabled).toBe(true);
+  expect(button('只读 · 卡文推演')).toBeUndefined();
+  await act(async () => button('改为只读诊断')!.click());
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(
+    expect.objectContaining({ task: text, role: 'editor', onlyChapter: true, readPaths: [], writePaths: [] })
+  );
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
+
+it.each([
+  '她念道：“请看这里，仅读本章，不要改正文。”',
+  '我读完「不改，先别动稿。」这句，帮我继续写。',
+  '她只看本章正文。',
+  '续写这一章，仅读本章。',
+])('引语或明确的写作请求不能自动改成读稿 %s', (text) => expect(requestsAdviceOnly(text)).toBe(false));
+
+it('只核对本章的设定不切换成规划或跨章请求，恢复草稿也保留对应的阅读深度', async () => {
+  const { api, unsent } = await prepare();
+  const text = '帮我核对伏笔，仅读当前章原文，先别改稿。';
+  await type(text);
+  await act(async () => button('只读 · 核对设定')!.click());
+  expect(unsent.snapshot()).toEqual([
+    expect.objectContaining({ text, role: 'canon-keeper', singleChapterDepth: 'medium' }),
+  ]);
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(
+    expect.objectContaining({
+      task: text,
+      role: 'canon-keeper',
+      onlyChapter: true,
+      writePaths: [],
+      readPaths: [],
+    })
+  );
+});
