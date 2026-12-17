@@ -26,7 +26,7 @@ export function ReportPager({
         >
           <option value="all">全部记录</option>
           <option value="report">只看精读</option>
-          <option value="passage">只看局部</option>
+          <option value="passage">试读与局部检查</option>
         </Select>
       )}
       <input

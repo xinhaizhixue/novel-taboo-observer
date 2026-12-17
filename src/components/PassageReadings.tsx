@@ -1,3 +1,4 @@
+import { readingTitle } from '../lib/agent-progress';
 import { useFileNames } from '../lib/file-names';
 import { relativeTime } from '../lib/format';
 import { CommentList, type CommentActions } from './CommentsPanel';
@@ -21,26 +22,20 @@ export function PassageReading({
   onRead(run: AgentTaskRecord): void;
 }) {
   const { chapterLabel } = useFileNames();
+  const label = run.observation === 'automatic' ? '随写提醒' : readingTitle(run);
   const pending = comments?.filter(commentNeedsAction).length ?? 0;
   return (
     <article
       id={'report-passage-' + run.id}
       tabIndex={-1}
-      aria-label={chapterLabel(run.scope[0]) + ' · 局部检查'}
+      aria-label={chapterLabel(run.scope[0]) + ' · ' + label}
       className="passage-reading"
       data-history={history || undefined}
       data-pending={pending > 0 || undefined}
     >
       <header>
         <strong>
-          {chapterLabel(run.scope[0])} ·{' '}
-          {run.checkedWriterId
-            ? '改动附近'
-            : run.readingQuestion
-            ? '选段提问'
-            : run.observation === 'selection'
-            ? '选段检查'
-            : '随写提醒'}
+          {chapterLabel(run.scope[0])} · {label}
         </strong>
         <small>
           {relativeTime(run.endedAt || run.startedAt)} ·{' '}
@@ -48,6 +43,8 @@ export function PassageReading({
             ? '原稿已移走，仅供回看'
             : history
             ? '旧稿，仅供回顾'
+            : run.readingLens
+            ? '只读本章，未核对前文'
             : '只读了局部'}
           {run.selectedOnly && ' · 未附前后文'}
         </small>

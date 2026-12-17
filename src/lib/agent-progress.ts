@@ -68,7 +68,9 @@ export function readingTarget(record: AgentTaskRecord, report?: ReviewReport) {
 export function readingTitle(record: AgentTaskRecord, report?: ReviewReport) {
   if (record.reusedReadingId || report?.reusedReadingId) return '资料复核';
   if (record.observation === 'explain') return '意见解释';
+  if (record.readingLens) return record.readingLens === 'reader' ? '读者试读' : '编辑试读';
   if (record.readingQuestion) return '选段提问';
+  if (record.checkedWriterId && record.observation === 'selection') return '改动附近';
   if (record.observation === 'selection') return '选段检查';
   if (record.observation === 'automatic') return '随写检查';
   if (report?.batchId) return '分组审阅';
@@ -80,7 +82,9 @@ export function readingProgress(record: AgentTaskRecord, report?: ReviewReport) 
   if (record.state === 'queued') return '等待开始 · ' + titles;
   if (record.reusedReadingId) return '沿用同稿首读 · 正在复核资料与证据 · ' + titles;
   if (record.observation === 'explain') return '正在解释意见 · ' + titles;
+  if (record.readingLens) return readingTitle(record) + ' · 正在读本章，未核对前文 · ' + titles;
   if (record.readingQuestion) return '正在回答选段问题 · ' + titles;
+  if (record.checkedWriterId && record.observation === 'selection') return '正在检查改动附近 · ' + titles;
   if (record.observation === 'selection') return '正在检查选段 · ' + titles;
   if (record.observation === 'automatic') return '正在检查改动 · ' + titles;
   return (

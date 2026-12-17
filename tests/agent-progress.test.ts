@@ -1,11 +1,23 @@
 import { initialReplyTimeout, progressForAuthor } from '../electron/main/agents/run-files.js';
 import { describe, expect, it } from 'vitest';
-import { agentEventText } from '../src/lib/agent-progress.js';
-import type { AgentEvent } from '../src/shared/types.js';
+import { agentEventText, readingProgress, readingTitle } from '../src/lib/agent-progress.js';
+import type { AgentEvent, AgentTaskRecord } from '../src/shared/types.js';
 
 const event = (type: AgentEvent['type'], payload: AgentEvent['payload']): AgentEvent => ({ type, payload, taskId: 'review-task', at: '2026-09-20T00:00:00Z' });
 
 describe('会话面板中的真实 Agent 进度', () => {
+  it('交稿后的整章试读、编辑试读与选段检查按实际范围显示', () => {
+    const run = { observation: 'selection', state: 'running', scope: ['manuscript/第一章.md'] } as AgentTaskRecord;
+    const delivered = { ...run, checkedWriterId: 'writer' };
+    const reader = { ...delivered, readingLens: 'reader' } as const;
+    expect(readingTitle(reader)).toBe('读者试读');
+    expect(readingProgress(reader)).toContain('正在读本章，未核对前文');
+    expect(readingTitle({ ...run, readingLens: 'editor' })).toBe('编辑试读');
+    expect(readingTitle(run)).toBe('选段检查');
+    expect(readingTitle(delivered)).toBe('改动附近');
+    expect(readingProgress(delivered)).toContain('检查改动附近');
+  });
+
   it('Claude 已返回分析进度时显示分析中，不泄露推理文本', () => {
     expect(agentEventText([event('raw', { type: 'system', subtype: 'thinking_tokens', thinking: '不应显示的内部推理' })])).toBe('模型正在分析正文，尚未返回结论。');
     expect(agentEventText([event('message', { type: 'assistant', message: { content: [{ type: 'thinking', thinking: '不应显示的内部推理' }] } })])).toBe('模型正在分析正文，尚未返回结论。');

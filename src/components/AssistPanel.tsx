@@ -826,6 +826,7 @@ export function AssistPanel(props: Props) {
         </section>
       )}
       <div className="agent-compose">
+        {pinned.length > 0 && <h3>下一次委托</h3>}
         <div inert={busy}>
           <div className="compose-row">
             <Select

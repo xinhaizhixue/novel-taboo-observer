@@ -111,7 +111,7 @@ export function RunCard({
   };
   const route = record.role === 'navigator' || record.role === 'architect';
   const progress = active
-    ? record.readingQuestion
+    ? record.readingQuestion || record.readingLens || record.checkedWriterId
       ? readingProgress(record, report)
       : partial
       ? record.observation === 'explain'
@@ -150,6 +150,8 @@ export function RunCard({
             ? '历史尝试'
             : observer && report?.stale
             ? '旧稿'
+            : record.readingLens && record.state === 'completed'
+            ? '已试读本章'
             : observer && !partial && record.state === 'completed'
             ? report?.status === 'incomplete'
               ? '有检查缺口'
@@ -167,6 +169,11 @@ export function RunCard({
             <small>
               {closed ? '这次委托已结束。' : '助手未改稿，没有自动送审。'}
               {record.commentIds?.length ? '原意见仍按你的取舍保留。' : ''}
+            </small>
+          )}
+          {writer && active && record.reviewAfter && (
+            <small>
+              本轮交稿后 · {({ manual: '由我自己读', reader: '读者试读本章', changes: '只看改动片段', full: '整章精读' })[record.reviewAfter.check]}
             </small>
           )}
           {record.readingQuestion && <p className="inquiry-text">你问　{record.readingQuestion}</p>}

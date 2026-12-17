@@ -2371,6 +2371,22 @@ it('切换审改范围时保留同一报告区域供键盘和辅助功能定位�
  }
 });
 
+it('交稿后的读者试读在审改页说明只读本章，不误称是改动附近或整章精读', async () => {
+  const book = project();
+  book.agentTasks = [{
+    id: 'cold', role: 'observer', state: 'completed', scope: [filePath], snapshotHash: 'current',
+    observation: 'selection', readingLens: 'reader', checkedWriterId: 'prior',
+    startedAt: '2026-05', finalMessage: '读到这里有点迟疑。',
+  }] as never;
+  const props = {project: book, currentFile: filePath, agents: [], settings: DEFAULT_SETTINGS,
+    actions: {}, adapter: 'codex', onRun: vi.fn(), onReadPassage: vi.fn()};
+  await act(async () => root.render(createElement(ReviewPanel, props as never)));
+  const item = host.querySelector('.passage-reading');
+  expect(item?.textContent).toContain('读者试读');
+  expect(item?.textContent).toContain('只读本章，未核对前文');
+  expect(item?.textContent).not.toMatch(/改动附近|只读了局部|精读/);
+});
+
 it('历史报告和选段按时间只出现一次，可搜原问题、引文和两处各自的读法，跨书及现稿不入旧稿',async()=>{
  const book=project();
  const make=(id:string,time:string,extra:object={})=>({id,role:'observer',state:'completed',scope:[filePath],snapshotHash:'old',
@@ -2430,7 +2446,7 @@ it('历史报告和选段按时间只出现一次，可搜原问题、引文和�
  await scope('只看精读');
  expect(count()).toBe(5);
  expect(area().textContent).not.toContain('哪一部手机');
- await scope('只看局部');
+ await scope('试读与局部检查');
  expect(count()).toBe(3);
  expect(area().querySelector('.review-report')).toBeNull();
  await find('不可能出现的问题');

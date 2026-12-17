@@ -898,7 +898,7 @@ export function CommentsPanel(
         </button>
       </div>
       <LocalReminders hints={props.hints ?? []} locate={props.onLocate} />
-      <div className="reading-response" role="region" aria-label="最近的局部检查">
+      <div className="reading-response" role="region" aria-label="最近的试读或局部检查">
       {props.spot && !props.running && (
         <section className="inline-notes">
           <b role="status">{props.error && '上次完成 · '}{props.spot.objective} · {props.spot.readingLens?'只读本章，未核对前文':props.spot.selectedOnly?'仅选段，未附前后文':'仅针对局部'}</b>
@@ -917,7 +917,7 @@ export function CommentsPanel(
               <p>{props.spot.finalMessage}</p>
               {(props.spot.readingExcerpt || props.spot.readingRange) && <div className="spot-actions">
                 {props.spot.readingExcerpt && props.onLocate && <button className="text-action" onClick={()=>{const row=props.spot?.readingExcerpt;if(row)props.onLocate?.({...row,reason:props.spot?.finalMessage??''});}}>定位这句</button>}
-                {props.spot.readingRange && props.onAskSelection && <button className="text-action" disabled={props.running} onClick={()=>props.onAskSelection?.(props.spot!.id)}>就原选段再问</button>}
+                {props.spot.readingRange && !props.spot.readingLens && !props.spot.checkedWriterId && props.onAskSelection && <button className="text-action" disabled={props.running} onClick={()=>props.onAskSelection?.(props.spot!.id)}>就原选段再问</button>}
               </div>}
             </>
           )}
