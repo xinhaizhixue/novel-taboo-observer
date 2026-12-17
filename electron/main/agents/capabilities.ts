@@ -19,7 +19,7 @@ export function readingVersion(
   >
 ) {
   if (input.mode === 'explain') return EXPLANATION_VERSION;
-  if (input.mode === 'selection' && input.lens) return input.lens==='reader' ? '2026.12.17.44' : '2026.12.17.45';
+  if (input.mode === 'selection' && input.lens) return input.lens==='reader' ? '2026.12.17.44' : '2026.12.17.51';
   if (input.mode === 'selection' && input.sourceWriterTaskId) return '2026.12.17.48';
   if (input.mode === 'selection' && input.question && input.selectedOnly) return '2026.12.16.26';
   if (input.mode === 'selection') return input.question ? '2026.12.16.25' : '2026.12.16.24';

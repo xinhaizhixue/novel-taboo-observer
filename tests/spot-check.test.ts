@@ -167,3 +167,14 @@ it('只问选中句时，前文和后文均不能进入阅读材料，附带范�
   expect(spotPrompt(tight)).not.toMatch(/轻声说|风风|天天/);
   expect(reviewFingerprint(tight,bundle)).not.toBe(reviewFingerprint(input,bundle));
 });
+
+it('仅编辑试读追问人物为什么这样做，不改变读者试读和局部检查', () => {
+  const input = request('当前正文。');
+  const reader = { ...input, lens: 'reader' as const };
+  const editor = { ...input, lens: 'editor' as const };
+  expect(spotPrompt(editor)).toContain('缺了来由');
+  expect(spotPrompt(reader)).not.toContain('缺了来由');
+  expect(spotPrompt(input)).not.toContain('缺了来由');
+  expect(spotPrompt(editor)).toContain('comments 留空');
+  expect(spotPrompt(editor)).not.toContain('远端材料不应发送');
+});
