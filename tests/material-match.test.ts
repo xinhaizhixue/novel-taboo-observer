@@ -186,3 +186,31 @@ it('明确点名可在记录、原句或兑现处出现，不能把多条证据�
     expect(row.named).toBe(2);
   }
 });
+
+it('前十章中的两字线索有单独出处。排除、后文和只改选段时都不能旁路取回', () =>
+  withBook(async (build) => {
+    const task = '核对石印最初出现时的反应';
+    const pack = await build({ task });
+    const picked = pack.items.find((row) => row.included && row.retrieval === 'history');
+    expect(picked?.source).toContain('第1章');
+    expect(picked?.historySpan?.term).toContain('石印');
+    expect(picked?.content).toContain('起点');
+    expect(picked?.characters).toBeLessThanOrEqual(1200);
+    const muted = await build({ task }, [{ ...picked!, manual: true, included: false }]);
+    expect(muted.items.filter(present).some((row) => row.source === picked!.source)).toBe(false);
+    const future = await build({ task: '后续事件' });
+    expect(future.items.filter(present).some((row) => row.source.endsWith('第13章.md'))).toBe(false);
+    const current = pack.items.find((row) => row.kind === 'current-buffer')!;
+    const local = await build({
+      task,
+      mode: 'polish',
+      passage: {
+        filePath: current.source,
+        quote: '公共片段',
+        hash: current.hash!,
+        start: 0,
+        end: 4,
+      },
+    });
+    expect(local.items.filter(present)).toEqual([]);
+  }));

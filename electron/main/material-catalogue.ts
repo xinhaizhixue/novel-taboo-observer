@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { readingText } from '../../src/shared/manuscript.js';
+import { recallHistory, type HistoryPage } from './history-search.js';
 import type { ContextRequest, ProjectFile } from '../../src/shared/types.js';
 import { storyOrder } from '../../src/shared/story-range.js';
 import { activeStyleText, styleFile } from './agents/style-context.js';
@@ -65,6 +67,10 @@ export async function catalogMaterials({
       !(input.role === 'observer' && file.category === 'manuscript') &&
       ['manuscript', 'canon', 'planning', 'research', 'decision'].includes(file.category)
   );
+  // Only the authorised earlier prose can inform frequency or proximity.
+  // A selection, a one-chapter task or a future chapter grants no extra pages.
+  const history: HistoryPage[] = [];
+  const searchEarlier = writingForward && !local && !input.onlyChapter && currentManuscriptIndex >= 10;
   const hits: Hit[] = [];
   const longMatches = new Map<string, string>();
   const excerpts = new Map<string, string>();
@@ -121,8 +127,13 @@ export async function catalogMaterials({
         : undefined;
     const manuscriptDistance = Math.abs(delta ?? Infinity);
     const { content: raw, hash } = await project.indexedText(file);
-    const full = style ? activeStyleText(raw) : raw;
+    const full = style ? activeStyleText(raw)
+      : file.category === 'manuscript' && !fixed ? readingText(raw) : raw;
     if (!explicit && !meaningfulDocument(full)) continue;
+    if (searchEarlier && manuscriptIndex >= 0 && manuscriptIndex < currentManuscriptIndex &&
+        !fixed && chosen !== false) {
+      history.push({ source: file.path, hash, order: manuscriptIndex, content: full });
+    }
     const { score: lexicalRelevance, focus, mentions } = match(full);
     const priorMatch =
       focus &&
@@ -223,6 +234,31 @@ export async function catalogMaterials({
           item.reason = '本轮意图中的“' + named.focus.text + '”在这里出现。核对原文后再判断是否相关。';
       }
     }
+  if (history.length) {
+    const linking = /回收|照应|前后|当初|后来|一直|变化/u.test(input.task);
+    const selected = recallHistory(history, {
+      task: input.task,
+      scene: input.content,
+      order: firstOccurrence ? 'first' : linking ? 'both' : undefined,
+    });
+    const existing = new Map(documents.map((row) => [row.source, row]));
+    for (const hit of selected) {
+      const row = existing.get(hit.source);
+      if (row?.fixed || row?.requested || row?.essential || row?.retrieval) continue;
+      const item: MaterialCandidate = row ?? {
+        id: uid('ctx'), kind: 'manuscript', title: path.basename(hit.source), source: hit.source,
+        hash: hit.hash, included: false, characters: 0, reason: '', content: '', score: 0,
+      };
+      item.content = hit.content;
+      item.characters = hit.content.length;
+      item.truncated = hit.content.length !== history.find((p) => p.source === hit.source)!.content.length;
+      item.retrieval = 'history';
+      item.historySpan = hit.span;
+      item.score = 166;
+      item.reason = '前文提到“' + hit.span.term + '”，只据附近原文判断，人物未必知情。';
+      if (!row) documents.push(item);
+    }
+  }
   return {
     manuscriptFiles,
     manuscriptOrder,

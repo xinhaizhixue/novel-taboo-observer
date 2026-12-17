@@ -190,6 +190,9 @@ function MaterialRow({
           <>
             <p>
               {item.reason}
+              {item.historySpan && !item.previewOnly && (
+                <span> 原稿 {item.hash?.slice(0,8)} · 位置 {item.historySpan.start + 1}–{item.historySpan.end}</span>
+              )}
               {item.previewOnly ? ' · 只显示开头，勾选后载入本轮材料' : ''}
             </p>
             <pre tabIndex={0} aria-label={title + ' · 内容'}>
