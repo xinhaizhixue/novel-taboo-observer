@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { ReadingRoom } from '../blind/ReadingRoom';
+import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
 import './workshop.css';
 
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
+  const [pages,setPages]=useState<ReadingBook>();
   const [regular, setRegular] = useState(false);
   const [data, setData] = useState<StudyStatus>();
   const [busy, setBusy] = useState(false);
@@ -40,6 +43,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
     const timer = window.setTimeout(() => void receive(() => api.state(book?.id), true), 2200);
     return () => clearTimeout(timer);
   }, [api, book?.id, busy, work, receive, regular]);
+  if (pages) return <ReadingRoom book={pages} onExit={()=>setPages(undefined)}/>;
   if (regular) return <>{workspace}</>;
   const visible = [
     ...new Set([
@@ -255,7 +259,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   )}
                 </section>
                 <div className="study-scroll" key={book.id + item.brief.number}>
-                  {!work && <JudgeControls book={book} item={item} model={model} effort={effort} disabled={busy||!observer} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
+                  {!work && <JudgeControls book={book} item={item} model={model} effort={effort} disabled={busy||!observer} onRead={key=>{
+                    try{setPages(makeBook(book,key));}catch(e){setProblem((e as Error).message);}
+                  }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
                   <ModelReadings item={item}/>
                   <BriefView item={item} />
                   {item.native && <details>

@@ -19,6 +19,7 @@ export function JudgeControls({
   effort,
   disabled,
   onJudge,
+  onRead,
 }: {
   book: StudyNotebook;
   item: StudyItem;
@@ -26,6 +27,7 @@ export function JudgeControls({
   effort: ReadingOrder['effort'];
   disabled: boolean;
   onJudge(order: ReadingOrder): void;
+  onRead(key: Pairing): void;
 }) {
   const [pairing, setPairing] = useState<Pairing>('main');
   const canRead = (r: StudyItem) => {
@@ -50,8 +52,10 @@ export function JudgeControls({
   }
   return (
     <details className="study-panel">
-      <summary>独立模型盲读</summary>
-      <p>使用上面选定的模型和推理力度。匿名读两篇完整正文，独立记录决定和原句。作者和真人读者的选择另记。</p>
+      <summary>个人盲读与独立模型盲读</summary>
+      <p>
+        个人盲读不调用模型。下方模型评阅使用上面选定的模型和推理力度。匿名读两篇完整正文，独立记录决定和原句。作者和真人读者的选择另记。
+      </p>
       <div className="study-row">
         <select value={pairing} aria-label="盲读稿件" onChange={(e) => setPairing(e.target.value as Pairing)}>
           {pairingKeys.map((k) => (
@@ -60,8 +64,11 @@ export function JudgeControls({
             </option>
           ))}
         </select>
+        <button disabled={!book.items.some((r) => pairOf(r, pairing))} onClick={() => onRead(pairing)}>
+          进入个人盲读
+        </button>
         <button disabled={disabled || !currentReady} onClick={() => read([item], retry)}>
-          {retry ? '续评中断的本题' : '盲读本题'}
+          {retry ? '续评中断的本题' : '模型盲读本题'}
         </button>
         <button disabled={disabled || !ready.length} onClick={() => read(ready)}>
           依次盲读 {ready.length} 题
