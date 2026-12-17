@@ -90,6 +90,11 @@ export interface Judgment {
     vote?: Answer;
   }>;
 }
+/** Distinguish a returned but invalid ballot from an interrupted or unverified attempt. */
+export function invalidBallot(j: Judgment) {
+  return j.state === 'failed' && j.readings.some((r) => r.response !== undefined && !r.vote);
+}
+
 export interface ReadingOrder {
   id: string;
   pairing: Pairing;

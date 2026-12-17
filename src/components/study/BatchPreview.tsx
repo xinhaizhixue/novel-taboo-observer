@@ -74,8 +74,16 @@ export function BatchPreview({
               plan.maximum +
               ' 次请求。题号 ' +
               numbers?.join('、')
-            : '已完成所选组合。')}
+            : plan?.invalid.length
+              ? '已结束，有无效判断。'
+              : '已完成所选组合。')}
       </p>
+      {!!plan?.invalid.length && (
+        <p className="study-bad">
+          保留无效判断，不重抽　
+          {plan.invalid.map((x) => x.number + ' · ' + pairingLabel(x.pairing)).join('　')}
+        </p>
+      )}
       {pending.size > 0 && (
         <p className="study-receipt">
           本批待办　{Array.from(pending, ([title, count]) => title + ' × ' + count).join('　')}
@@ -86,7 +94,7 @@ export function BatchPreview({
           仅用上方模型和力度。已完成的步骤跳过，失败或停止后不自动重试。
           {'method' in plan.jobs[0]
             ? '各篇在独立副本写作，连载按本组前文接写。通用深写和审改允许通读、试改一次、匿名复核。长篇可补读本题既有前文。'
-            : '发送两稿全文与本题资料，主对照换序两读，其余一次。'}
+            : '发送两稿全文与本题资料，主对照换序两读，其余一次。无效票保留为失败，继续未评的项目。调用中断时暂停。'}
         </p>
       )}
     </details>

@@ -2,6 +2,7 @@ import { Select } from '../Select';
 import { useState } from 'react';
 import {
   choiceLabels,
+  invalidBallot,
   judgeOutcome,
   lenses,
   pairingKeys,
@@ -77,7 +78,8 @@ export function JudgeControls({
       </div>
       <p>
         每题{pairing === 'main' ? '两次独立阅读，第二次交换次序' : '一次独立阅读'}
-        ，同文记相当。仅列入同条件下未评的完整稿。{disabled && '请先核对上方审阅开关。'}
+        ，同文记相当。无效票保留为失败，继续未评的项目。仅列入同条件下未评的完整稿。
+        {disabled && '请先核对上方审阅开关。'}
       </p>
     </details>
   );
@@ -88,6 +90,8 @@ export function ModelReadings({ item }: { item: StudyItem }) {
     <details className="study-panel">
       <summary>
         模型阅读记录 · {item.judgments.filter((r) => r.state === 'completed').length} 项已完成
+        {item.judgments.some(invalidBallot) &&
+          ' · ' + item.judgments.filter(invalidBallot).length + ' 项无效'}
       </summary>
       {item.judgments.map((j) => (
         <details key={j.id}>
@@ -102,6 +106,12 @@ export function ModelReadings({ item }: { item: StudyItem }) {
                 第 {i + 1} 读 · 后者在{r.side === 'left' ? '左' : '右'} ·{' '}
                 {r.vote ? choiceLabels[r.vote.choice] : '未核实判断'}
               </b>
+              {!r.vote && r.response && (
+                <details>
+                  <summary>查看未计票的回复</summary>
+                  <p>{r.response}</p>
+                </details>
+              )}
               {r.vote && (
                 <>
                   <p>

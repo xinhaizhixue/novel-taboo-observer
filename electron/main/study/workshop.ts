@@ -24,7 +24,7 @@ import {
   type BatchOrder,
   type BatchName,
 } from '../../../src/shared/study-batches.js';
-import type { ReadingOrder } from '../../../src/shared/study-reading.js';
+import { invalidBallot, type ReadingOrder } from '../../../src/shared/study-reading.js';
 import { judgePair, prepareJudging, readingOrder } from './judgment.js';
 import { attachSources } from './native-source.js';
 import { Notebooks } from './notebooks.js';
@@ -240,8 +240,14 @@ export class WritingWorkshop implements StudyApi {
           },
         });
         if (result.state !== 'completed') {
-          batch.stopping = true;
-          this.warning = item.brief.number + ' · ' + result.problem;
+          const closed =
+            invalidBallot(result) &&
+            result.readings.length === (result.pairing === 'main' ? 2 : 1) &&
+            result.readings.every((r) => r.task.state === 'completed' && r.response !== undefined);
+          if (!closed) batch.stopping = true;
+          this.warning = [this.warning, item.brief.number + ' · ' + result.problem]
+            .filter(Boolean)
+            .join('　');
         }
         continue;
       }

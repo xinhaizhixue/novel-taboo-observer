@@ -1,4 +1,4 @@
-import { pairOf, type Pairing } from './study-reading.js';
+import { invalidBallot, pairOf, type Pairing } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -54,6 +54,7 @@ function writingCalls(row: StudyItem, m: Method) {
 }
 export function batchPlan(book: StudyNotebook, name: BatchName, model: string, effort: StudyOrder['effort']) {
   const jobs: Assignment[] = [];
+  const invalid: { number: string; pairing: Pairing }[] = [];
   let maximum = 0;
   const series = book.items[0].brief.series;
   if (name === 'common' && !series?.common) throw Error('本组没有共同前史。');
@@ -90,7 +91,10 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
       const prior = item.judgments?.filter((x) => x.pairing === pairing);
       if (prior?.length) {
-        if (!prior.some((x) => x.state === 'completed')) throw error(item);
+        if (!prior.some((x) => x.state === 'completed')) {
+          if (!prior.some(invalidBallot)) throw error(item);
+          invalid.push({ number: item.brief.number, pairing });
+        }
         continue;
       }
       jobs.push({ item, pairing });
@@ -101,5 +105,5 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   const manifest = jobs.map(
     (job) => job.item.hash + ('/' + ('method' in job ? 'write/' + job.method : 'read/' + job.pairing))
   );
-  return { jobs, manifest, maximum, rows };
+  return { jobs, manifest, maximum, rows, invalid };
 }

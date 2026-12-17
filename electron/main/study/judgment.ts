@@ -196,6 +196,7 @@ export async function judgePair(job: Job) {
     readings: [],
   };
   (item.judgments ??= []).push(record);
+  const invalid: string[] = [];
   try {
     await save('核对两份存稿');
     const sources = await Promise.all(pair.map((x) => checkedMaterials(base, book, item, x)));
@@ -231,7 +232,7 @@ export async function judgePair(job: Job) {
             model,
             effort,
             stage,
-            version: 'paired-reader-1',
+            version: 'paired-reader-2',
             prompt: reader.prompt,
             schema: reader.schema,
           },
@@ -239,7 +240,13 @@ export async function judgePair(job: Job) {
             const reading = record.readings[i];
             reading.response = response;
             reading.responseHash = hashText(response);
-            reading.vote = reader.parse(response);
+            // A completed request may still produce an unusable ballot. Retain it,
+            // finish the predeclared opposite orientation, and never redraw it.
+            try {
+              reading.vote = reader.parse(response);
+            } catch (error) {
+              invalid.push('第 ' + (i + 1) + ' 读 · ' + (error as Error).message);
+            }
           },
           async (task) => {
             record.readings[i] = { ...record.readings[i], side, task: stepRecord(task) };
@@ -249,7 +256,10 @@ export async function judgePair(job: Job) {
         signal.throwIfAborted();
       }
     }
-    record.state = 'completed';
+    if (invalid.length) {
+      record.state = 'failed';
+      record.problem = invalid.join(' ');
+    } else record.state = 'completed';
   } catch (e) {
     record.state = signal.aborted ? 'cancelled' : 'failed';
     record.problem = signal.aborted

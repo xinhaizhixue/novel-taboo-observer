@@ -457,6 +457,60 @@ it('原句不匹配不能判胜或重抽，修改过的投票记录不能读取'
   await expect(service.state(id)).rejects.toThrow('原始答复');
 });
 
+it('盲读错引不补抽，按原次序完成反向读票及其他独立项目，不把错引判为通过', async () => {
+  const { service, id, calls, judge } = await readyToRead('invalid');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { judgeOutcome } = await import('../src/shared/study-reading');
+  const preview = async () => batchPlan((await service.state(id)).book!, 'primary', 'mock', 'medium');
+  const { maximum, manifest } = await preview();
+  await service.combine({
+    id,
+    name: 'primary',
+    model: 'mock',
+    effort: 'medium',
+    observer: true,
+    maximum,
+    manifest,
+  });
+  await service.idle();
+  const s = await service.state(id);
+  const [first, second, third] = s.book!.items[0].judgments!;
+  expect(first.readings).toHaveLength(2);
+  expect(first.readings[0].side).not.toBe(first.readings[1].side);
+  expect(first.readings.every((x) => !!x.response && !x.vote)).toBe(true);
+  expect([first, second, third].map(judgeOutcome)).toEqual(['failed', 'failed', 'tie']);
+  expect(s.warning).toContain('左右稿引文');
+  expect(calls).toHaveLength(4 + maximum);
+  expect(await preview()).toMatchObject({
+    jobs: [],
+    maximum: 0,
+    invalid: [
+      { number: 'X', pairing: 'main' },
+      { number: 'X', pairing: 'initial' },
+    ],
+  });
+  await expect(judge(true)).rejects.toThrow('不能重抽');
+});
+it('运行中断与无效判断分开，未收到回复时停下并保留其余项目', async () => {
+  const { service, id, calls } = await readyToRead('interrupt');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { maximum, manifest } = batchPlan((await service.state(id)).book!, 'primary', 'mock', 'medium');
+  await service.combine({
+    id,
+    name: 'primary',
+    model: 'mock',
+    effort: 'medium',
+    observer: true,
+    maximum,
+    manifest,
+  });
+  await service.idle();
+  const s = await service.state(id);
+  expect(s.book!.items[0].judgments).toHaveLength(1);
+  expect(calls).toHaveLength(6);
+  expect(() => batchPlan(s.book!, 'primary', 'mock', 'medium')).toThrow('单独核对');
+});
+
 it('核对组合计划与上限后逐项试写，偏好独立换序评阅，已完成的项目不能重抽', async () => {
   const env = await fixture((n, prompt) =>
     n <= 4 ? ['另文。', '{"revise":false,"reading":"读完了"}', firstDraft, report()][n - 1] : decision(prompt)
