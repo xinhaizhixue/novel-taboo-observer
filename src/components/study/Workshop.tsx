@@ -1,3 +1,4 @@
+import { Select } from '../Select';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { ReadingRoom } from '../blind/ReadingRoom';
@@ -98,7 +99,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
           </div>
           {!editing && book && (
             <>
-              <select
+              <Select
                 disabled={disabled}
                 aria-label="当前试写集"
                 value={book.id}
@@ -113,9 +114,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     {b.title}
                   </option>
                 ))}
-              </select>
+              </Select>
               <p>
-                {book.items.length} 篇 · 本组已完成{' '}
+                {book.items.length} 篇 · {methodLabels[chosen]}已完成{' '}
                 {book.items.filter((x) => has(x.brief.number).some((a) => a.state === 'completed')).length} 篇
               </p>
               {!book.items[0].brief.series && <details>
@@ -172,7 +173,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
             book && (
               <>
                 <section className="study-settings">
-                  {item.brief.series && <p>连载第 {item.brief.series.chapter} 章 · {item.brief.series.common ? '共同前史 '+item.brief.series.common+' 章用「不另查前文」生成，随后各自续写。' : '只沿用本组前文，审改组独立写初稿。'} 每批至多二十四章。</p>}
+                  {item.brief.series && <p>连载第 {item.brief.series.chapter} 章 · {item.brief.series.common ? '共同前史 '+item.brief.series.common+' 章用「不另查前文」生成，随后各自续写。' : '只沿用本组前文，审改组独立写初稿。'} 单一方法每批至多二十四章。多组对照按下面的请求预算执行。</p>}
                   <div className="study-row">
                     <strong>Codex CLI</strong>
                     <input
@@ -181,7 +182,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       value={model}
                       onChange={(e) => setModel(e.target.value)}
                     />
-                    <select
+                    <Select
                       aria-label="推理力度"
                       disabled={disabled}
                       value={effort}
@@ -189,8 +190,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     >
                       <option value="medium">适中</option>
                       <option value="high">深入</option>
-                    </select>
-                    <select
+                    </Select>
+                    <Select
                       aria-label="试写方法"
                       value={chosen}
                       disabled={disabled}
@@ -202,7 +203,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           {!available.includes(key) && ' · 只读'}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <label>
                       <input
                         type="checkbox"
@@ -213,7 +214,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       开启随写审阅
                     </label>
                   </div>
-                  {archived ? (
+                  {archived && !work ? (
                     <p>此组由冻结版本生成。可核对存稿与用量，不能用新版本重写。</p>
                   ) : work ? (
                     <div className="study-row" role="status">
@@ -233,7 +234,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           : chosen === 'E'
                           ? '核对同条件初稿，另存副本试读。开篇只读正文，有资料时兼查衔接。允许把有依据的意见送改一次，再匿名复核两稿。新增 1 至 3 次请求。'
                           : chosen === 'B'
-                          ? '通用模型读完整资料、写作、自查。必要时试改一次，匿名复核后取舍。每篇 2 至 4 次请求。'
+                          ? '通用模型读授权资料、写作、自查。必要时试改一次，匿名复核后取舍。每篇 2 至 4 次请求。'
                           : chosen === 'A'
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}

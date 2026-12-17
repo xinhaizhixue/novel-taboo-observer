@@ -1,3 +1,4 @@
+import { Select } from '../Select';
 import { useState } from 'react';
 import {
   batchNames,
@@ -6,7 +7,8 @@ import {
   type BatchName,
   type BatchOrder,
 } from '../../shared/study-batches';
-import type { StudyNotebook } from '../../shared/writing-study';
+import { methodLabels, type StudyNotebook } from '../../shared/writing-study';
+import { pairingLabel } from '../../shared/study-reading';
 
 export function BatchPreview({
   book,
@@ -30,6 +32,11 @@ export function BatchPreview({
     issue = (e as Error).message;
   }
   const numbers = plan && Array.from(new Set(plan.jobs.map((j) => j.item.brief.number)));
+  const pending = new Map<string, number>();
+  for (const job of plan?.jobs ?? []) {
+    const title = 'method' in job ? methodLabels[job.method] : pairingLabel(job.pairing);
+    pending.set(title, (pending.get(title) ?? 0) + 1);
+  }
   const start = () => {
     if (plan)
       run({
@@ -46,13 +53,13 @@ export function BatchPreview({
     <details>
       <summary>多组对照与请求预算</summary>
       <div className="study-row">
-        <select aria-label="本次对照组合" value={name} onChange={(e) => setName(e.target.value as BatchName)}>
+        <Select aria-label="本次对照组合" value={name} onChange={(e) => setName(e.target.value as BatchName)}>
           {batchNames.map((k) => (
             <option key={k} value={k}>
               {batchTitles[k]}
             </option>
           ))}
-        </select>
+        </Select>
         <button disabled={disabled || !plan?.jobs.length} onClick={start}>
           按预览执行本批
         </button>
@@ -69,6 +76,11 @@ export function BatchPreview({
               numbers?.join('、')
             : '已完成所选组合。')}
       </p>
+      {pending.size > 0 && (
+        <p className="study-receipt">
+          本批待办　{Array.from(pending, ([title, count]) => title + ' × ' + count).join('　')}
+        </p>
+      )}
       {!!plan?.jobs.length && (
         <p>
           仅用上方模型和力度。已完成的步骤跳过，失败或停止后不自动重试。

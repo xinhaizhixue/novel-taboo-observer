@@ -212,3 +212,25 @@
     padding: 12px 9px;
   }
 }
+
+.study .choice-select {
+  font-size: inherit;
+}
+.study-row > .choice-select {
+  width: auto;
+  max-width: 100%;
+}
+.study .choice-select:has([aria-expanded='true']) {
+  flex-basis: 100%;
+}
+.study .choice-options button {
+  border-color: transparent;
+}
+.study .choice-options button[aria-selected='true'] {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.study .choice-options :focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -3px;
+}

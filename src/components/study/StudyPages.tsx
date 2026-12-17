@@ -236,7 +236,13 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
                   <p>{chosen.explanation}</p>
                 </details>
               )}
-              {chosen.text && <article aria-label={chosen.stage + '正文'}>{chosen.text}</article>}
+              {chosen.text && (
+                <article aria-label={chosen.stage + '正文'}>
+                  {chosen.text.split(/(?<=\n)/u).map((line, i) => (
+                    <span role="paragraph" key={i}>{line}</span>
+                  ))}
+                </article>
+              )}
             </>
           )}
         </div>

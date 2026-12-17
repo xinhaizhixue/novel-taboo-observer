@@ -1,3 +1,4 @@
+import { Select } from '../Select';
 import { useState } from 'react';
 import {
   choiceLabels,
@@ -57,13 +58,13 @@ export function JudgeControls({
         个人盲读不调用模型。下方模型评阅使用上面选定的模型和推理力度。匿名读两篇完整正文，独立记录决定和原句。作者和真人读者的选择另记。
       </p>
       <div className="study-row">
-        <select value={pairing} aria-label="盲读稿件" onChange={(e) => setPairing(e.target.value as Pairing)}>
+        <Select value={pairing} aria-label="盲读稿件" onChange={(e) => setPairing(e.target.value as Pairing)}>
           {pairingKeys.map((k) => (
             <option key={k} value={k}>
               {pairingLabel(k)}
             </option>
           ))}
-        </select>
+        </Select>
         <button disabled={!book.items.some((r) => pairOf(r, pairing))} onClick={() => onRead(pairing)}>
           进入个人盲读
         </button>
