@@ -223,7 +223,14 @@ it('原句搬家会跟随位置，出现歧义就退出写作材料，允许核�
   const updated = await transition('edit', { ...change, sourceStart });
   expect(updated.needsCheck).toBeFalsy();
   expect(updated.evidence).toEqual([
-    { filePath: file, quote, hash: change.sourceHash, start: sourceStart, end: sourceStart + quote.length },
+    {
+      filePath: file,
+      quote,
+      hash: change.sourceHash,
+      start: sourceStart,
+      end: sourceStart + quote.length,
+      paragraphHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
   ]);
   expect(await sent()).toContain(quote);
 });
@@ -619,3 +626,28 @@ it.each(['emotion', 'style-sample'] as const)(
     expect(await sent()).not.toContain(statement);
   }
 );
+
+it('保留引文但同段语境已逆转，不能凭字面命中继续给 Writer 当事实', async () => {
+  const quote = fromNote().quote!;
+  await sendDraft({ ...fromNote(), category: 'knowledge', note: undefined, statement: quote });
+  const original = (await project.state()).facts[0];
+  expect(await sent()).toContain(quote);
+  await project.writeFile(file, text.replace(quote, '他故意骗了所有人：“' + quote + '”'));
+  const changed = (await project.state()).facts[0];
+  expect(changed.needsCheck).toBe(true);
+  expect(changed.evidence[0].hash).toBe(original.evidence[0].hash);
+  expect(await sent()).not.toContain(quote);
+  await project.writeFile(file, text + '\n\n只改了另一段。');
+  const moved = (await project.state()).facts[0];
+  expect(moved.needsCheck).toBeFalsy();
+  expect(await sent()).toContain(quote);
+});
+
+it('旧记录没有段落版本时，同章仍可用，版本变化后不猜原意', async () => {
+  await sendDraft();
+  const fact = (await project.state()).facts[0];
+  const legacy = { ...fact, evidence: fact.evidence.map((e) => ({ ...e, paragraphHash: undefined })) };
+  const texts = new Map([[file, text]]);
+  expect(usableFact(factWithCurrentEvidence(legacy, texts, { [file]: hash }))).toBe(true);
+  expect(usableFact(factWithCurrentEvidence(legacy, texts, { [file]: 'new' }, () => ''))).toBe(false);
+});

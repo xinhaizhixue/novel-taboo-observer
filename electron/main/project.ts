@@ -501,7 +501,7 @@ export class ProjectService {
       if (/^(把一句灵感发展为可开书方向|为《.+》确定可开书方向|完成开书最小准备)$/.test(reduced.focus ?? '')) reduced.focus = undefined;
     }
     const hashes: Record<string,string> = Object.fromEntries(files.filter(file=>file.hash && !file.unreadable && editableFile(this.activeManifest,file.path)).map(file => [file.path,file.hash!]));
-    reduced.facts=reduced.facts.map(fact=>factWithCurrentEvidence(fact,currentTexts,hashes));
+    reduced.facts=reduced.facts.map(fact=>factWithCurrentEvidence(fact,currentTexts,hashes,hashText));
     reduced.comments = reduced.comments.map((comment) => {
       if (comment.status!=='open'||!comment.anchor.filePath.startsWith('manuscript/')||comment.anchor.snapshotHash===hashes[comment.anchor.filePath]) return comment;
       const relocated = relocateComment(comment, currentTexts.get(comment.anchor.filePath) ?? '', hashes[comment.anchor.filePath]);

@@ -117,11 +117,24 @@ export function storyNotes(
   return rows;
 }
 
+/** Save a digest of the source text on the line(s) containing the quotation.
+ * A paragraph moved as a unit can be re-anchored. Its framing may no longer
+ * hold when only the quoted words survive a rewrite. */
+export function evidenceParagraph(text: string, start: number, length: number) {
+  const left = start ? text.lastIndexOf('\n', start - 1) + 1 : 0;
+  const right = text.indexOf('\n', start + length);
+  return text
+    .slice(left, right < 0 ? undefined : right)
+    .replace(/\r\n?/g, '\n')
+    .trim();
+}
+
 // Re-anchor only an unambiguous quotation. The original proof stays in the journal.
 export function factWithCurrentEvidence(
   fact: StoryFact,
   texts: Map<string, string>,
-  hashes: Record<string, string>
+  hashes: Record<string, string>,
+  digest?: (text: string) => string
 ): StoryFact {
   let evidence = fact.evidence ?? [];
   const strict = contextualMemory(fact);
@@ -165,6 +178,15 @@ export function factWithCurrentEvidence(
         unsure = true;
         continue;
       }
+    }
+    if (
+      entry.hash !== current &&
+      (!entry.paragraphHash ||
+        !digest ||
+        entry.paragraphHash !== digest(evidenceParagraph(text, start, quote.length)))
+    ) {
+      unsure = true;
+      continue;
     }
     if (evidence === fact.evidence) evidence = evidence.slice();
     evidence[i] = { ...entry, hash: current, start, end: start + quote.length };

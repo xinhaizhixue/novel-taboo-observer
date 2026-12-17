@@ -2,6 +2,7 @@ import { awareness, contextualMemory } from '../../src/shared/story-awareness.js
 import { visibleQuote } from '../../src/shared/manuscript.js';
 import type { CreativeTask, StoryDecision, StoryDraft, StoryFact } from '../../src/shared/types.js';
 import {
+  evidenceParagraph,
   FACT_STATUS,
   STORY_GROUPS,
   storyNotes,
@@ -13,7 +14,7 @@ import {
 import { canLinkPayoff, setupOnly, storyOrder } from '../../src/shared/story-range.js';
 import { analyzeCanonImpact } from './canon-impact.js';
 import type { ProjectService } from './project.js';
-import { now, uid } from './utils.js';
+import { hashText, now, uid } from './utils.js';
 
 function cleanDraft(draft: StoryDraft) {
   const subject = draft.subject.trim(),
@@ -61,7 +62,8 @@ async function verifyStoryEvidence(
       (supplied === undefined && start !== file.content.lastIndexOf(quote))
     )
       throw new Error('找不到唯一的原句，请选择能定位的连续文字。');
-    evidence.push({ filePath, quote, start, end: start + quote.length, hash: file.hash });
+    const paragraphHash = hashText(evidenceParagraph(file.content, start, quote.length));
+    evidence.push({ filePath, quote, start, end: start + quote.length, hash: file.hash, paragraphHash });
   }
   for (const row of evidence) ensureSaved(row.filePath);
   return evidence;
