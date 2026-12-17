@@ -1520,7 +1520,7 @@ it('作者选择交稿后检查改处，队列能通过真实选段权限核对�
   expect(state.agentTasks.find(x => x.checkedWriterId === task.id)).toMatchObject({
     state: 'completed', observation: 'selection', snapshotHash: task.deliveryHashes![file],
     readingExcerpt: { quote: '这次改动的位置。' },
-    promptVersion: '2026.12.17.46',
+    promptVersion: '2026.12.17.48',
   });
 });
 

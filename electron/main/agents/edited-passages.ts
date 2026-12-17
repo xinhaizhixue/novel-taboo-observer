@@ -12,7 +12,8 @@ type Span = { start: number; end: number };
 export function editedPassages(before: string, after: string): PassageCoverage | undefined {
   const all = editedRange(before, after, Math.max(PASSAGE_LIMIT, after.length), 0);
   if (!all) return;
-  if (all.end - all.start <= 1800) return { ranges: [all], partial: false };
+  // Even two changes on the same page can be separated by a whole scene.
+  // Context is added separately by focusRanges and cannot support a verdict.
   const groups: Span[] = [];
   let position = 0;
   for (const part of roundDiff(before, after)) {
@@ -24,7 +25,7 @@ export function editedPassages(before: string, after: string): PassageCoverage |
     const end = inner ? offset + inner.end : Math.min(after.length, position + 100);
     if (!after.slice(start, end).trim()) continue;
     const last = groups.at(-1);
-    if (last && start - last.end < 480) last.end = Math.max(last.end, end);
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
     else groups.push({ start, end });
   }
   if (!groups.length) groups.push(all);

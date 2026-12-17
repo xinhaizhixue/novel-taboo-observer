@@ -95,3 +95,18 @@ it('删除整段时读删除后的接缝，不把删掉的句子再次传递', (
   expect(spans[0].text).not.toContain('手写的草稿');
   expect(spans.at(-1)!.text).toContain('天要亮了');
 });
+
+it.each([1, 40])('同页两处改稿不能拿中间的原文代替引句 · %i', (size) => {
+  const a = ['她开门。', '这行没有动。'.repeat(size), '他关窗。'].join('\n\n');
+  const b = a.replace('开门', '推门').replace('关窗', '掩窗');
+  const input = { ...request(a, b), sourceWriterTaskId: 'author-edit' };
+  const spans = focusRanges(input);
+  expect(spans.map((x) => x.text)).toEqual(['她推门。', '他掩窗。']);
+  expect(spotPrompt(input)).toContain('这行没有动。');
+  expect(() => checkedSpotResult(input, result('这行没有动。'), 'bad')).toThrow('逐处');
+  expect(() =>
+    checkedSpotResult(input, { passages: [result('推门'), result('这行没有动。')] }, 'bad')
+  ).toThrow('原句与选段不符');
+  const checked = checkedSpotResult(input, { passages: [result('推门'), result('掩窗')] }, 'ok');
+  expect(checked.checkedExcerpts?.map((x) => x.start)).toEqual([1, b.indexOf('掩窗')]);
+});
