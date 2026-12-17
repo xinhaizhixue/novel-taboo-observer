@@ -1,18 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { clampTargetWan, isValidTargetWan, parseTargetWanDraft, targetWanDraftValue } from '../src/lib/numbers.js';
+import {expect, it} from 'vitest';
+import {targetFromWan,targetInWan} from '../src/lib/numbers';
 
-describe('计划篇幅输入', () => {
-  it('允许用户先清空旧值再输入新数字，而不是立即强制回填最小值', () => {
-    const empty = parseTargetWanDraft('');
-    expect(Number.isNaN(empty)).toBe(true);
-    expect(targetWanDraftValue(empty)).toBe('');
-    expect(parseTargetWanDraft('20')).toBe(20);
-    expect(isValidTargetWan(20)).toBe(true);
-  });
-
-  it('仅在失焦提交时归一化边界', () => {
-    expect(clampTargetWan(Number.NaN)).toBe(5);
-    expect(clampTargetWan(2)).toBe(5);
-    expect(clampTargetWan(2_000)).toBe(1_000);
-  });
+it('短篇和长篇按实际字数保存，空白不设默认值，不截断小数',()=>{
+  for(const value of [0,1,2300,17529,1000155,10000000]) expect(targetFromWan(targetInWan(value))).toBe(value);
+  expect(targetFromWan(' ')).toBe(0);
+  expect(targetFromWan('.35')).toBe(3500);
+  for(const bad of ['0','-1','NaN','1e6','1.12345','1000.0001'])expect(()=>targetFromWan(bad)).toThrow();
 });

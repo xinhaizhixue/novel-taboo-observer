@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addAuthorContextNote, setContextItemIncluded } from '../src/lib/context-pack.js';
+import { addAuthorContextNote, setContextItemIncluded, rebuildMaterials } from '../src/lib/context-pack.js';
 import type { ContextPack } from '../src/shared/types.js';
 
 function pack(): ContextPack {
@@ -28,4 +28,18 @@ describe('作者调整任务上下文包', () => {
     expect(added.pack.items.at(-1)).toMatchObject({ kind: 'author-note', included: true });
     expect(added.pack.characters).toBeGreaterThan(50);
   });
+});
+
+it('开书没有打开文件也能重新准备，换书或切章时拒收旧回执',async()=>{
+  const scope={projectRoot:'/fiction',projectId:'book',workId:'first'};
+  const direction:ContextPack={...pack(),...scope,role:'architect',task:'不同的开场'};
+  const requests:unknown[]=[];
+  const api={readFile:async()=>{throw Error('无目标不读取');},
+    createContextPack:async(request:unknown)=>{requests.push(request);return direction;}};
+  expect(await rebuildMaterials(api,scope,null,direction,()=>true)).toEqual(direction);
+  expect(requests).toEqual([expect.objectContaining({task:'不同的开场',preferences:direction,role:'architect',content:undefined})]);
+  await expect(rebuildMaterials(api,{...scope,workId:'other'},null,direction,()=>true)).rejects.toThrow('已切换');
+  expect(requests).toHaveLength(1);
+  let live=true;
+  await expect(rebuildMaterials({...api,createContextPack:async()=>{live=false;return direction;}},scope,null,direction,()=>live)).rejects.toThrow('有变化');
 });

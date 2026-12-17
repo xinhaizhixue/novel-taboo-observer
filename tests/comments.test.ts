@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commentStatusLabel, partitionObserverComments, recentAuthorFeedback } from '../src/lib/comments.js';
+import { commentStatusLabel, partitionObserverComments, recentAuthorFeedback } from '../src/shared/comments.js';
 import type { ObserverComment } from '../src/shared/types.js';
 
 function comment(id: string, status: ObserverComment['status'], updatedAt: string, authorFeedback = false): ObserverComment {

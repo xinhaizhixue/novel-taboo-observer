@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { StoryPanel } from '../src/components/StoryPanel';
+import type { ProjectState, WorkbenchApi } from '../src/shared/types';
+
+let root: Root, host: HTMLDivElement, original: WorkbenchApi;
+const file = 'manuscript/第一章.md',
+  quote = '编号甲。',
+  content = '前文。' + quote + '后文。';
+const readFile = vi.fn(),
+  decideStory = vi.fn();
+const refresh = vi.fn(),
+  locate = vi.fn();
+const project = (hash = 'latest') =>
+  ({
+    root: 'root',
+    manifest: { projectId: 'test', activeWorkId: 'one', works: [{ id: 'one' }] },
+    files: [{ path: file, category: 'manuscript', hash, bodyCharacters: 20 }],
+    facts: [],
+    ignoredNotes: [],
+    agentTasks: [
+      {
+        id: 'task',
+        role: 'writer',
+        state: 'completed',
+        startedAt: 'test',
+        deliveryHashes: { [file]: 'initial' },
+        notes: [{ path: file, quote, observation: '初稿提出的判断' }],
+      },
+    ],
+  } as unknown as ProjectState);
+beforeEach(() => {
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  original = window.workbench;
+  window.workbench = { readFile, decideStory } as unknown as WorkbenchApi;
+  readFile.mockResolvedValue({ path: file, hash: 'latest', content });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  window.workbench = original;
+  vi.resetAllMocks();
+});
+
+async function display(hash = 'latest', dirty?: string) {
+  await act(async () =>
+    root.render(
+      <StoryPanel project={project(hash)} unsavedChapter={dirty} onRefresh={refresh} onLocate={locate} />
+    )
+  );
+}
+async function open() {
+  expect(readFile).not.toHaveBeenCalled();
+  const press = async (label: string) =>
+    act(async () =>
+      Array.from(host.querySelectorAll('button'))
+        .find((item) => item.textContent === label)!
+        .click()
+    );
+  await press('1 条旧稿线索');
+  expect(readFile).not.toHaveBeenCalled();
+  await press('对照现稿');
+  return document.querySelector<HTMLFormElement>('.story-form')!;
+}
+async function complete(form: HTMLFormElement) {
+  await act(async () => {
+    const input = form.querySelector<HTMLInputElement>('input[required]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '核对项');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return form.querySelector<HTMLButtonElement>('.primary')!;
+}
+it('仅主动核对时取一次现稿，显示原句周围语境，默认存疑，提交只带版本和引文', async () => {
+  await display();
+  const form = await open();
+  expect(readFile).toHaveBeenCalledTimes(1);
+  expect(readFile).toHaveBeenCalledWith(
+    file,
+    expect.objectContaining({ projectRoot: 'root', projectId: 'test', workId: 'one' })
+  );
+  expect(form.querySelector('mark')?.textContent).toBe(quote);
+  expect(form.querySelector('blockquote p')?.textContent).toBe(content);
+  expect(form.querySelector('textarea')?.value).toBe('初稿提出的判断');
+  expect(form.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(true);
+  const button = await complete(form);
+  expect(button.textContent).toBe('存为待核对');
+  expect(decideStory).not.toHaveBeenCalled();
+  await act(async () => button.click());
+  expect(decideStory).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: 'add',
+      draft: expect.objectContaining({
+        note: 'task/0',
+        uncertain: true,
+        subject: '核对项',
+        sourceHash: 'latest',
+        recheckedSources: [{ filePath: file, quote, originalHash: 'initial', hash: 'latest' }],
+      }),
+    })
+  );
+  expect(JSON.stringify(decideStory.mock.calls)).not.toContain('前文。');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain('已按现稿存为“需核对”');
+});
+it('看过后现稿再变，不能静默换成刚读到的新版本，表单仍保留作者输入', async () => {
+  await display();
+  const form = await open(),
+    button = await complete(form);
+  expect(button.disabled).toBe(false);
+  await display('later');
+  expect(form.textContent).toContain('原文又有变化');
+  expect(button.disabled).toBe(true);
+  expect(form.querySelector<HTMLInputElement>('input[required]')?.value).toBe('核对项');
+  expect(readFile).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  expect(decideStory).not.toHaveBeenCalled();
+});
+it.each([
+  [content + quote, '多处相同'],
+  ['另一个编号', '找不到这句话'],
+])('不明确的旧引文只提示重新选取 %s', async (value, feedback) => {
+  readFile.mockResolvedValue({ path: file, hash: 'latest', content: value });
+  await display();
+  const form = await open();
+  expect(form.textContent).toContain(feedback);
+  expect((await complete(form)).disabled).toBe(true);
+});
+it('不拿磁盘稿代替未保存的修改', async () => {
+  await display('latest', file);
+  const form = await open();
+  expect(form.textContent).toContain('请先保存');
+  expect(readFile).not.toHaveBeenCalled();
+  expect((await complete(form)).disabled).toBe(true);
+});
+
+it('多处依据来自同一章时只读一次，跨章缺证不开放提交。确认后的记录可按原轮次找回', async () => {
+  const state = project();
+  const a = { filePath: file, quote, hash: 'initial', start: 0, end: quote.length };
+  const b = { ...a, quote: '后文。' };
+  state.agentTasks = [
+    {
+      id: 'reading-a',
+      role: 'canon-keeper',
+      state: 'completed',
+      startedAt: 'date',
+      findings: [
+        { subject: '编号', observation: '线索', basis: 'explicit', category: 'knowledge', sources: [a, b] },
+      ],
+    },
+  ] as unknown as ProjectState['agentTasks'];
+  const props = { project: state, initialRun: 'reading-a', onRefresh: refresh, onLocate: locate };
+  await act(async () => root.render(<StoryPanel {...props} />));
+  expect(host.textContent).toContain('只看这次设定核对');
+  await act(async () =>
+    Array.from(host.querySelectorAll('button'))
+      .find((row) => row.textContent === '对照现稿')!
+      .click()
+  );
+  expect(readFile).toHaveBeenCalledTimes(1);
+  const form = document.querySelector<HTMLFormElement>('.story-form')!;
+  expect(form.querySelectorAll('mark').length).toBe(2);
+  await act(async () => form.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+  expect(form.querySelector('.primary')?.textContent).toContain('确认记录');
+  await act(async () => form.querySelector<HTMLButtonElement>('.primary')!.click());
+  expect(decideStory.mock.calls[0][0].draft).toMatchObject({
+    uncertain: false,
+    note: 'reading-a/reading/0',
+    recheckedSources: [
+      { filePath: file, quote, hash: 'latest' },
+      { filePath: file, quote: b.quote, hash: 'latest' },
+    ],
+  });
+  const saved = {
+    ...state,
+    facts: [
+      {
+        id: 'f',
+        category: 'knowledge',
+        subject: '编号',
+        statement: '作者保留了这条',
+        sourceNote: 'reading-a/reading/0',
+        status: 'author-confirmed',
+        updatedAt: 'time',
+        evidence: [],
+      },
+    ],
+  } as ProjectState;
+  await act(async () => root.render(<StoryPanel {...props} project={saved} />));
+  expect(host.textContent).toContain('作者保留了这条');
+  expect(host.querySelector('.story-suggestions')).toBeNull();
+  const moved = project();
+  moved.agentTasks = [
+    {
+      ...state.agentTasks[0],
+      findings: [
+        { ...state.agentTasks[0].findings![0], sources: [a, { ...b, filePath: 'manuscript/以后.md' }] },
+      ],
+    },
+  ];
+  await act(async () => root.render(<StoryPanel {...props} project={moved} />));
+  await act(async () =>
+    Array.from(host.querySelectorAll('button'))
+      .find((row) => row.textContent === '对照现稿')!
+      .click()
+  );
+  expect(document.querySelector('.story-form [role="alert"]')?.textContent).toContain('找不到原章节');
+  expect(document.querySelector<HTMLButtonElement>('.story-form .primary')!.disabled).toBe(true);
+  expect(readFile).not.toHaveBeenCalledWith('manuscript/以后.md', expect.anything());
+});

@@ -6,7 +6,6 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { AgentHub } from '../electron/main/agents/hub.js';
 import { ProjectService } from '../electron/main/project.js';
-import { AuthorProfileStore } from '../electron/main/profile.js';
 import type { AgentAdapter, AdapterRunResult } from '../electron/main/agents/adapter.js';
 
 it.skipIf(process.platform === 'win32')('不响应 SIGTERM 的真实 CLI 及子进程被终止，重复取消保持 cancelled', async () => {
@@ -29,8 +28,8 @@ it.skipIf(process.platform === 'win32')('不响应 SIGTERM 的真实 CLI 及子�
         return { process: child as AdapterRunResult['process'], completed };
       }
     };
-    const hub = new AgentHub(path.join(root, 'data'), project, new AuthorProfileStore(path.join(root, 'data')), [adapter]);
-    const task = await hub.runTask({ adapterId: 'codex', role: 'writer', objective: '等待取消', scope: ['manuscript'], completionCriteria: [] });
+    const hub = new AgentHub(path.join(root, 'data'), project, [adapter]);
+    const task = await hub.runTask({ adapterId: 'codex', role: 'writer', objective: '等待取消', scope: ['manuscript/第一章.md'], completionCriteria: [] });
     await ready;
     await Promise.all([hub.cancel(task.id), hub.cancel(task.id)]);
     expect((await hub.record(task.id))?.state).toBe('cancelled');

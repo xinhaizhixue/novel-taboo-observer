@@ -6,7 +6,6 @@ import { ClaudeAdapter } from '../electron/main/agents/claude.js';
 import { CodexAdapter } from '../electron/main/agents/codex.js';
 import { AgentHub } from '../electron/main/agents/hub.js';
 import { ContextAssembler } from '../electron/main/context.js';
-import { AuthorProfileStore } from '../electron/main/profile.js';
 import { hashText } from '../electron/main/utils.js';
 import { ProjectService } from '../electron/main/project.js';
 import type { AgentEvent, AgentTaskRecord } from '../src/shared/types.js';
@@ -48,6 +47,23 @@ function finish(prompt) {
     process.stdout.write(JSON.stringify({ type: 'result', session_id: 'cold-session', result }) + String.fromCharCode(10));
     return;
   }
+  if(prompt.includes('PRIVATE_DIAGNOSTIC')){
+    process.stderr.write('PRIVATE_DIAGNOSTIC'+String.fromCharCode(10));
+    process.stdout.write(JSON.stringify({type:'fake-ack',role:'observer',state:'completed',error:'PRIVATE_DIAGNOSTIC'})+String.fromCharCode(10));
+  }
+  if (prompt.includes('FAKE_HUNG_AFTER_PROGRESS')||prompt.includes('FAKE_HUNG_BEFORE_PROGRESS')) {
+    process.on('SIGTERM',()=>{});
+    if(prompt.includes('FAKE_HUNG_AFTER_PROGRESS'))process.stdout.write(JSON.stringify({type:'assistant',item:{type:'agent_message',text:'start'}})+String.fromCharCode(10));
+    const timer=setInterval(()=>process.stderr.write('still-active'+String.fromCharCode(10)),70);
+    setTimeout(()=>{clearInterval(timer);process.exit(0)},3100);
+    return;
+  }
+  if(prompt.includes('FAKE_OVERSIZED_STREAM')){process.stdout.write('x'.repeat(3000));return;}
+  if(prompt.includes('FAKE_OUTPUT_LINK')){
+    const key=args.indexOf('-o');
+    if(key>=0) fs.symlinkSync(path.join(process.cwd(),'other-record'),args[key+1]);
+    return;
+  }
   if (prompt.includes('FAKE_THINKING')) { process.stdout.write(JSON.stringify({type:'system',subtype:'thinking_tokens'})+String.fromCharCode(10));setTimeout(()=>process.stdout.write(JSON.stringify({type:'result',result:'finished'})+String.fromCharCode(10)),3500);return; }
   if (prompt.includes('FAKE_STRUCTURED_OUTPUT')) { process.stdout.write(JSON.stringify({type:'result',result:'',structured_output:{checked:true}})+String.fromCharCode(10));return; }
   if (prompt.includes('FAKE_RESULT_ERROR')) { process.stdout.write(JSON.stringify({type:'result',is_error:true,result:'model failed'})+String.fromCharCode(10));return; }
@@ -73,19 +89,18 @@ function finish(prompt) {
     return;
   }
   if (prompt.includes('FAKE_WAIT')) { process.stderr.write('FAKE_WAIT_STARTED\\n'); setInterval(() => {}, 1000); return; }
-  if (prompt.includes('FAKE_OBSERVER_JSON')) {
+  if (prompt.includes('FAKE_OBSERVER_JSON') && !prompt.includes('交付协议')) {
     const outputIndex = args.indexOf('-o');
     if (outputIndex >= 0) { fs.mkdirSync(path.dirname(args[outputIndex + 1]), { recursive: true }); fs.writeFileSync(args[outputIndex + 1], ${JSON.stringify(observerOutput)}); }
     ${kind === 'codex' ? `process.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: 'fake-observer-session' }) + String.fromCharCode(10)); process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'observer done' } }) + String.fromCharCode(10));` : `process.stdout.write(JSON.stringify({ type: 'system', session_id: 'fake-observer-session' }) + String.fromCharCode(10)); process.stdout.write(JSON.stringify({ type: 'result', session_id: 'fake-observer-session', result: ${JSON.stringify(observerOutput)} }) + String.fromCharCode(10));`}
     return;
   }
-  if (prompt.includes('FAKE_WRITE')) {
-    const target = path.join(process.cwd(), 'manuscript', '第一章.md');
-    fs.appendFileSync(target, '\\n<!-- FAKE_AGENT_WRITE -->\\n');
-  }
+  const fakeDelivery = (path, kind, original, replacement) => JSON.stringify({ summary: 'fixture', files: [{path, changes: [{kind, original, replacement}]}], notes: [] });
+  const response = prompt.includes('finish recovered task') ? fakeDelivery('manuscript/中断.md','replace','恢复前','恢复后')
+    : prompt.includes('FAKE_WRITE') ? fakeDelivery('manuscript/第一章.md','append','','FAKE_AGENT_WRITE') : 'FAKE_CODEX_DONE';
   ${kind === 'codex' ? `
   const outputIndex = args.indexOf('-o');
-  if (outputIndex >= 0) { fs.mkdirSync(path.dirname(args[outputIndex + 1]), { recursive: true }); fs.writeFileSync(args[outputIndex + 1], 'FAKE_CODEX_DONE'); }
+  if (outputIndex >= 0) { fs.mkdirSync(path.dirname(args[outputIndex + 1]), { recursive: true }); fs.writeFileSync(args[outputIndex + 1], response); }
   process.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: 'fake-codex-session' }) + '\\n');
   if (prompt.includes('FAKE_WRITE')) process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'file_change', status: 'completed', changes: [{ path: path.join(process.cwd(), 'manuscript', '第一章.md'), kind: 'update' }] } }) + '\\n');
   process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'done' } }) + '\\n');
@@ -218,7 +233,7 @@ describe('真实 CLI 子进程适配器', () => {
     await project.create({ root, title: '真实进程桥接', kind: 'novel' });
     await mkdir(path.join(root, 'manuscript'), { recursive: true });
     await project.writeFile('manuscript/第一章.md', '# 第一章\n');
-    const hub = new AgentHub(appData, project, new AuthorProfileStore(appData), [new CodexAdapter(command, false)]);
+    const hub = new AgentHub(appData, project, [new CodexAdapter(command, false)]);
     const agentEvents: AgentEvent[] = [];
     hub.subscribe((event) => agentEvents.push(event));
 
@@ -227,7 +242,7 @@ describe('真实 CLI 子进程适配器', () => {
     expect(completed.changedFiles).toContain('manuscript/第一章.md');
     expect(Object.keys(completed.startHashes)).toEqual(['manuscript/第一章.md']);
     expect((await project.readFile('manuscript/第一章.md')).content).toContain('FAKE_AGENT_WRITE');
-    expect(completed.verifiedTextFiles).toEqual([expect.objectContaining({ path: 'manuscript/第一章.md', nonWhitespaceCharacters: 27 })]);
+    expect(completed.verifiedTextFiles).toEqual([expect.objectContaining({ path: 'manuscript/第一章.md', nonWhitespaceCharacters: 20 })]);
     expect(agentEvents.some((event) => event.type === 'file-change')).toBe(true);
     const positionAfterWriter = (await project.state()).continueCard;
     expect(positionAfterWriter.lastFile).toBe('manuscript/第一章.md');
@@ -235,7 +250,8 @@ describe('真实 CLI 子进程适配器', () => {
     expect(positionAfterWriter.focus).toContain('审查第一章并推进下一章');
     expect(project.activeManifest.works[0].status).toBe('serializing');
     await project.writeFile('manuscript/第二章.md', '# 第二章\n已经写到后章。');
-    const initialTask = (await project.state()).tasks.find((task) => task.status === 'now')!;
+    const initialTask = (await project.state()).tasks.find((task) => task.starter)!;
+    expect(initialTask.status).toBe('completed');
     await project.eventStore.append('task.upsert', { ...initialTask, status: 'completed', updatedAt: new Date().toISOString() } as never, 'observer');
     await project.eventStore.append('project.position', { filePath: 'manuscript/第二章.md', stage: '逐章创作、观察和修订', focus: '审查第二章并推进下一章' }, 'agent');
     await (hub as any).syncProjectPosition({ role: 'writer', state: 'completed', changedFiles: ['manuscript/第一章.md'] });
@@ -243,15 +259,21 @@ describe('真实 CLI 子进程适配器', () => {
     const writerCall = (await calls(logPath)).find((call) => call.prompt.includes('FAKE_WRITE'));
     expect(writerCall?.args.join(' ')).toContain('model_reasoning_effort="medium"');
 
-    await hub.sendMessage(writer.id, 'FAKE_WAIT');
-    const resumedRunning = await waitForRecord(project, writer.id, ['running']);
+    expect(writerCall?.cwd).not.toBe(root);
+    expect(writerCall?.args).toContain('read-only');
+    expect(writerCall?.args).toContain('shell_tool');
+    expect(writerCall?.args).toEqual(expect.arrayContaining(['apps','browser_use','computer_use','multi_agent','skip_host_skill_discovery','project_doc_max_bytes=0']));
+    const next = await hub.sendMessage(writer.id, 'FAKE_WAIT');
+    const resumedRunning = await waitForRecord(project, next.id, ['running']);
     expect(resumedRunning.error).toBeUndefined();
     expect(resumedRunning.finalMessage).toBeUndefined();
-    await hub.cancel(writer.id);
-    await waitForRecord(project, writer.id, ['cancelled']);
+    await waitForText(path.join(appData,'agents',project.activeManifest.projectId,next.id,'events.jsonl'),'"event":"diagnostic"');
+    await hub.cancel(next.id);
+    await waitForRecord(project, next.id, ['cancelled']);
+    expect((await hub.record(writer.id))?.state).toBe('completed');
 
     const liveObserver = await hub.runTask({ adapterId: 'codex', role: 'observer', objective: 'FAKE_WAIT first observer', scope: ['manuscript/第一章.md'], completionCriteria: [] });
-    await waitForText(path.join(appData, 'agents', project.activeManifest.projectId, liveObserver.id, 'events.jsonl'), 'FAKE_WAIT_STARTED');
+    await waitForText(path.join(appData, 'agents', project.activeManifest.projectId, liveObserver.id, 'events.jsonl'), '"event":"diagnostic"');
     await expect(hub.runTask({ adapterId: 'codex', role: 'observer', objective: 'FAKE_WAIT second observer', scope: ['manuscript/第一章.md'], completionCriteria: [] })).rejects.toThrow('已经在运行');
     await hub.cancel(liveObserver.id);
     await waitForRecord(project, liveObserver.id, ['cancelled']);
@@ -284,16 +306,18 @@ describe('真实 CLI 子进程适配器', () => {
     expect(incompatibleRecord.changedFiles).toEqual([]);
     expect((await calls(logPath)).filter((call) => call.prompt.includes('FAKE_NEWER_CLI_REQUIRED'))).toHaveLength(1);
 
-    const style = await hub.runTask({ adapterId: 'codex', role: 'memory-curator', objective: 'FAKE_FAIL_STYLE', scope: ['planning', 'canon'], completionCriteria: [] });
+    await expect(hub.runTask({ adapterId:'codex',role:'memory-curator',objective:'证据不足',scope:[],completionCriteria:[] })).rejects.toThrow('两处不同原文');
+    const style = await hub.runTask({ adapterId: 'codex', role: 'style-coach', objective: 'FAKE_FAIL_STYLE', scope: ['manuscript/第一章.md'], readPaths:['manuscript/第一章.md'], completionCriteria: [] });
     await waitForRecord(project, style.id, ['failed']);
     const styleCall = (await calls(logPath)).find((call) => call.prompt.includes('FAKE_FAIL_STYLE'));
     expect(styleCall?.args).toContain('--ignore-user-config');
     expect(styleCall?.args).not.toContain('--model');
     expect(styleCall?.args.join(' ')).toContain('model_reasoning_effort="low"');
 
+    await project.writeFile('manuscript/等待.md', '# 等待', undefined, true);
     const waiting = await hub.runTask({ adapterId: 'codex', role: 'writer', objective: 'FAKE_WAIT', scope: ['manuscript/等待.md'], completionCriteria: [] });
     const liveLog = path.join(appData, 'agents', project.activeManifest.projectId, waiting.id, 'events.jsonl');
-    await waitForText(liveLog, 'FAKE_WAIT_STARTED');
+    await waitForText(liveLog, '"event":"diagnostic"');
     await hub.cancel(waiting.id);
     const cancelled = await waitForRecord(project, waiting.id, ['cancelled']);
     expect(cancelled.error).toContain('作者停止');
@@ -306,25 +330,30 @@ describe('真实 CLI 子进程适配器', () => {
       whyNow: '正文已经部分落盘，需要从同一会话继续。', known: [], missingDecisions: [], aiPreAnalysis: '', authorDecision: '', agentWork: '', completionCriteria: [], links: [], dependencies: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
     };
     await project.eventStore.append('task.upsert', recoveryCreativeTask as never, 'navigator');
+    await project.writeFile('manuscript/中断.md', '恢复前', undefined, true);
     const recoverable = await hub.runTask({ adapterId: 'codex', role: 'writer', objective: 'FAKE_SESSION_WAIT', creativeTaskId: recoveryCreativeTask.id, scope: ['manuscript/中断.md'], completionCriteria: [] });
     const recoverableLog = path.join(appData, 'agents', project.activeManifest.projectId, recoverable.id, 'events.jsonl');
-    await waitForText(recoverableLog, 'fake-interrupted-session');
+    await waitForText(recoverableLog, '"event":"thread.started"');
     await hub.cancel(recoverable.id);
     const interrupted = await waitForRecord(project, recoverable.id, ['cancelled']);
     expect(interrupted.sessionId).toBe('fake-interrupted-session');
-    expect(interrupted.changedFiles).toContain('manuscript/中断.md');
-    expect(interrupted.verifiedTextFiles).toEqual([expect.objectContaining({ path: 'manuscript/中断.md', nonWhitespaceCharacters: 9 })]);
+    expect(interrupted.changedFiles).toEqual([]);
+    expect((await project.readFile('manuscript/中断.md')).content).toBe('恢复前');
     const blockedCreativeTask = (await project.state()).tasks.find((task) => task.id === recoveryCreativeTask.id);
     expect(blockedCreativeTask).toMatchObject({ status: 'blocked', whyNow: recoveryCreativeTask.whyNow });
     expect(blockedCreativeTask?.cancellationReason).toContain('作者停止');
-    await hub.sendMessage(recoverable.id, 'finish recovered task');
-    await waitForRecord(project, recoverable.id, ['completed']);
+    const restarted = await hub.sendMessage(recoverable.id, 'finish recovered task');
+    await hub.waitForTask(restarted.id);
+    const finished = (await project.state()).agentTasks.find(item => item.id === restarted.id);
+    expect(finished?.state, finished?.error).toBe('completed');
+    expect((await project.readFile('manuscript/中断.md')).content).toBe('恢复后');
     const completedCreativeTask = (await project.state()).tasks.find((task) => task.id === recoveryCreativeTask.id);
     expect(completedCreativeTask).toMatchObject({ status: 'now', whyNow: recoveryCreativeTask.whyNow });
     expect(completedCreativeTask?.agentWork).toContain('尚待文学审阅');
     expect(completedCreativeTask?.cancellationReason).toBeUndefined();
-    const recoveryCall = (await calls(logPath)).find((call) => call.prompt === 'finish recovered task');
-    expect(recoveryCall?.args).toContain('fake-interrupted-session');
+    const recoveryCall = (await calls(logPath)).find((call) => call.prompt.includes('finish recovered task'));
+    expect(recoveryCall?.args).not.toContain('fake-interrupted-session');
+    expect(restarted.parentRunId).toBe(recoverable.id);
   }, 20_000);
 });
 
@@ -353,3 +382,89 @@ it('Claude 已返回推理进度时不再误报启动超时，推理强度传入
  const result=await new ClaudeAdapter(command,false).run({taskId:'thinking',root,prompt:'FAKE_THINKING',reasoningEffort:'high',startupTimeoutMs:2500,readOnly:true,outputPath:path.join(root,'out'),emit:()=>{}}).completed;
  expect(result.exitCode).toBe(0);expect(result.finalMessage).toBe('finished');expect((await calls(logPath)).some(c=>c.args.includes('--effort')&&c.args.includes('high'))).toBe(true);
 }, 10_000);
+
+it.each(['codex','traex'] as const)('%s 纯文本任务只接收工作台选定的材料，不新建独立持久会话',async id=>{
+  const {command,logPath}=await fakeCli('codex');
+  const root=path.dirname(command);
+  const adapter=new CodexAdapter(command,false,undefined,id);
+  const result=adapter.run({root,taskId:'tools',readOnly:true,isolateTools:true,ignoreUserConfig:true,
+    outputPath:path.join(root,'result.txt'),prompt:'CHECK_TOOLS',emit:()=>{}});
+  await result.completed;
+  const args=(await calls(logPath)).at(-1)!.args;
+  expect(args).toEqual(expect.arrayContaining(['--ephemeral','--ignore-user-config','--skip-git-repo-check','read-only','web_search="disabled"','project_doc_max_bytes=0']));
+  for(const name of ['shell_tool','browser_use','computer_use','multi_agent_v2','memories','hooks','apps','plugins','chronicle','browser_use_external']){
+    expect(args[args.indexOf(name)-1],name).toBe('--disable');
+  }
+});
+
+it.each(['codex','claude'] as const)('%s 首条消息后失联也会结束，诊断噪音不续期，忽略停止信号也能回收',async kind=>{
+ const {command}=await fakeCli(kind),root=path.dirname(command);
+ const adapter=kind==='codex'?new CodexAdapter(command,false):new ClaudeAdapter(command,false);
+ for(const stage of ['AFTER','BEFORE']){
+   const events:AgentEvent[]=[];
+   const run=adapter.run({taskId:'hung',prompt:'FAKE_HUNG_'+stage+'_PROGRESS',root,readOnly:true,outputPath:path.join(root,'out'),
+     startupTimeoutMs:2200,activityTimeoutMs:320,terminationGraceMs:120,emit:event=>events.push(event)});
+   const result=await run.completed;
+   expect(result.exitCode).toBe(124);expect(result.finalMessage).toBe('');
+   expect(events.filter(event=>event.type==='error')).toHaveLength(1);
+   expect(events.find(event=>event.type==='error')?.payload).toMatch(stage==='AFTER'?/进展/:/启动/);
+   if(process.platform!=='win32')expect(run.process.signalCode).toBe('SIGKILL');
+ }
+},10000);
+it.each(['codex','claude'] as const)('%s 拒绝无换行异常大输出，无内容通过校验',async kind=>{
+ const {command}=await fakeCli(kind),root=path.dirname(command);
+ const adapter=kind==='codex'?new CodexAdapter(command,false):new ClaudeAdapter(command,false);
+ const run=adapter.run({taskId:'big',prompt:'FAKE_OVERSIZED_STREAM',root,readOnly:true,outputPath:path.join(root,'out'),
+   outputLimitBytes:1200,emit:()=>{}});
+ const result=await run.completed;
+ expect(result.exitCode).not.toBe(0);expect(result.finalMessage).toBe('');
+ expect(result.raw.join('')).toMatch(/过大/);
+ expect(result.raw.join('')).not.toContain('x'.repeat(100));
+});
+it('不从链接读取其他路径充当模型的回复',async()=>{
+ const {command}=await fakeCli('codex'),root=path.dirname(command);
+ await writeFile(path.join(root,'other-record'),'UNRELATED_RECORD');
+ const run=new CodexAdapter(command,false).run({taskId:'link',prompt:'FAKE_OUTPUT_LINK',root,readOnly:true,outputPath:path.join(root,'out'),emit:()=>{}});
+ const result=await run.completed;
+ expect(result.finalMessage).toBe('');
+ expect(result.exitCode).not.toBe(0);
+ expect(result.raw.join('')).not.toContain('UNRELATED_RECORD');
+});
+
+
+it('写作进程输出与工作台的进度、文件变动、诊断记录分离，任务目录只允许当前账号进入',async()=>{
+ const {command}=await fakeCli('codex'),root=path.dirname(command),base=path.join(root,'runtime');
+ const project=new ProjectService('anonymous-progress');
+ await project.create({root:path.join(root,'novel'),title:'诊断隔离',kind:'novel'});
+ const file='manuscript/第一章.md';
+ const hub=new AgentHub(base,project,[new CodexAdapter(command,false)]);
+ const events:AgentEvent[]=[];hub.subscribe(event=>events.push(event));
+ const run=await hub.runTask({role:'writer',adapterId:'codex',scope:[file],objective:'FAKE_WRITE PRIVATE_DIAGNOSTIC',completionCriteria:[]});
+ await hub.waitForTask(run.id);
+ const runtime=path.join(base,'agents',project.activeManifest.projectId,run.id);
+ expect((await hub.record(run.id))?.state).toBe('completed');
+ expect(events.filter(event=>event.type==='file-change')).toHaveLength(1);
+ expect(JSON.stringify(events)).not.toMatch(/fake-codex-session|PRIVATE_DIAGNOSTIC|FAKE_AGENT_WRITE/);
+ const trace=await readFile(path.join(runtime,'events.jsonl'),'utf8');
+ expect(trace).not.toMatch(/fake-codex-session|PRIVATE_DIAGNOSTIC|FAKE_AGENT_WRITE|第一章/);
+ expect(trace).toContain('thread.started');
+ const {stat}=await import('node:fs/promises');
+ if(process.platform!=='win32')expect((await stat(runtime)).mode&0o077).toBe(0);
+ await expect(readFile(path.join(runtime,'final.txt'))).rejects.toMatchObject({code:'ENOENT'});
+});
+
+it('隔离目录的上级被替换为链接时，不启动助手，也不落地任务文件',async()=>{
+ const {command}=await fakeCli('codex'),root=path.dirname(command),base=path.join(root,'runtime');
+ const project=new ProjectService('runtime-path');
+ await project.create({root:path.join(root,'novel'),title:'工作区保护',kind:'novel'});
+ const {symlink,readdir}=await import('node:fs/promises');
+ const destination=path.join(root,'elsewhere');
+ await mkdir(base);await mkdir(destination);await symlink(destination,path.join(base,'agents'));
+ const file='manuscript/第一章.md';
+ const hub=new AgentHub(base,project,[new CodexAdapter(command,false)]);
+ try{
+   await expect(hub.runTask({role:'writer',adapterId:'codex',scope:[file],objective:'FAKE_WRITE',completionCriteria:[]})).rejects.toThrow(/链接/);
+   expect(await readdir(destination)).toEqual([]);
+   expect((await project.state()).agentTasks).toHaveLength(0);
+ } finally {await hub.cancelAll();}
+});

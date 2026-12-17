@@ -36,7 +36,7 @@ describe('Observer 通用审查边界', () => {
     });
 
     expect(prompt).toContain('场次/胜负');
-    expect(prompt).toContain('只读仓库搜索');
+    expect(prompt).toContain('无法使用搜索或外部工具');
     expect(prompt).toContain('正文、正典、规划和结构化事实');
     expect(prompt).toContain('不得自行发明新口径补洞');
   });

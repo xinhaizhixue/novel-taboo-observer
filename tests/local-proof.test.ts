@@ -1,0 +1,49 @@
+import { expect, it } from 'vitest';
+import { proofHints } from '../src/shared/proofreading';
+import { cleanChapter } from '../src/shared/submission';
+
+it('写到一半不催补引号。交稿核对双引号和成组直角引号，正确换段、引号内引号与英文撇号不报', () => {
+  const text = '“第一行\r\n　“第二行「注记『子项』」。好。”\r\nDon’t';
+  expect(proofHints(text, 'submission')).toEqual([]);
+  for (const value of ['“进度未完', '𠮷。「示例', '『字段']) {
+    expect(proofHints(value)).toEqual([]);
+    const [hint] = proofHints(value, 'submission');
+    expect(hint.reason).toContain('未闭合');
+    expect(value.slice(hint.start, hint.end)).toBe(hint.quote);
+    expect(cleanChapter('第一章\n\n' + value).warnings.join('')).toContain('未闭合');
+  }
+  expect(proofHints('」」')).toHaveLength(1);
+  expect(proofHints('录入。”')[0].reason).toContain('后引号');
+});
+it('不检查注释或示例代码的引号，提示中的位置来自原稿。遇到生僻字或表情不截掉字的一半', () => {
+  const text = '<!-- “🚤 -->\r\n~~~\r\n『代码\r\n~~~\r\n𠮷' + '字'.repeat(19) + '”' + '例'.repeat(19) + '🍊';
+  const result = proofHints(text, 'submission');
+  expect(result).toHaveLength(1);
+  const [row] = result;
+  expect(row.quote).toBe('𠮷' + '字'.repeat(19) + '”' + '例'.repeat(19) + '🍊');
+  expect(row.quote).toBe(text.slice(row.start, row.end));
+  expect(proofHints('<!--\n“例\n-->', 'submission')).toEqual([]);
+});
+it('精确定位连续长句和相隔数段的复现，短对白和短重复不作批改，留住两处原句', () => {
+  const sentence = '以插件编号为准的示例检查文字'.repeat(2) + '。';
+  for (const text of ['案例。' + sentence + sentence, [sentence, '短句。', '短句。', sentence].join('\r\n')]) {
+    const result = proofHints(text);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      quote: sentence,
+      start: text.lastIndexOf(sentence),
+      previous: { quote: sentence, start: text.indexOf(sentence) },
+    });
+  }
+  expect(proofHints('快！快！\n“是。”\n“是。”\n“是。”')).toEqual([]);
+  expect(proofHints(sentence + '\n' + '小标题。\n'.repeat(7) + sentence)).toEqual([]);
+});
+it('畸形长稿只给有限条提醒。明显合并标记优先，不被成片重复埋掉', () => {
+  expect(proofHints('“'.repeat(10000) + '”'.repeat(10000), 'submission')).toEqual([]);
+  const lots = '“'.repeat(10000) + '”'.repeat(9998);
+  expect(proofHints(lots, 'submission')).toHaveLength(2);
+  const text = '重复原文用于校对检查重复原文用于校对检查。\n'.repeat(300) + '<<<<<<< HEAD';
+  const results = proofHints(text);
+  expect(results).toHaveLength(6);
+  expect(results.at(-1)?.reason).toContain('合并');
+});

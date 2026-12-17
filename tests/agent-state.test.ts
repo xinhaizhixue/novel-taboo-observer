@@ -1,9 +1,9 @@
+import {readingFixture} from './reading-fixture';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentHub, scopesOverlap } from '../electron/main/agents/hub.js';
-import { AuthorProfileStore } from '../electron/main/profile.js';
 import { ProjectService } from '../electron/main/project.js';
 import { hashText } from '../electron/main/utils.js';
 import type { AgentTaskRecord, ReviewReport } from '../src/shared/types.js';
@@ -20,13 +20,13 @@ describe('Agent 中断恢复', () => {
     const project = new ProjectService('outline-session');
     await project.create({ root, title: '路线测试', kind: 'novel' });
     const route = { title: '第一路线', pitch: '先救人，再建立长期安全区。', effect: '阶段回报明确', causalChain: ['救人', '扩建'], tradeoffs: ['需要补给'], risks: ['重复'], followUpImpact: '进入下一卷', requiredSetup: ['第一盏灯'], firstChapterGoal: '救回第一人' };
-    const finalMessage = JSON.stringify({ title: '全书路线候选', diagnosis: '尚无大纲', highImpactQuestions: ['终局是什么？'], recommendedGoal: '建议先审议路线', routes: [route, { ...route, title: '第二路线' }] });
+    const finalMessage = JSON.stringify({ title: '全书路线候选', diagnosis: '尚无大纲', highImpactQuestions: ['终局是什么？'], recommendedGoal: '建议先审议路线', routes: [route, { ...route, title: '第二路线', pitch:'先找补给，失去救人的时机。', causalChain:['补给','错过'], firstChapterGoal:'在分路口决定去向' }] });
     const adapter: AgentAdapter = {
       id: 'codex',
       info: async () => ({ id: 'codex', name: 'Fixture', command: 'fixture', available: true, capabilities: { persistentSession: false, resumeSession: false, appendMessage: false, cancel: true, structuredOutput: true, fileModification: false, interAgentMessaging: false, approvalEvents: false, usage: false } }),
       run: () => ({ process: { kill: () => true } as never, completed: Promise.resolve({ sessionId: 'outline-session', finalMessage, exitCode: 0, raw: [] }) })
     };
-    const hub = new AgentHub(appData, project, new AuthorProfileStore(appData), [adapter]);
+    const hub = new AgentHub(appData, project, [adapter]);
     const task = await hub.runTask({ adapterId: 'codex', role: 'architect', navigationScope: 'work', objective: '提出全书规划', scope: ['planning', 'canon'], completionCriteria: [] });
     await hub.waitForTask(task.id);
     const state = await project.state();
@@ -56,12 +56,27 @@ describe('Agent 中断恢复', () => {
         return { process: process as never, completed };
       }
     };
-    const hub = new AgentHub(appData, project, new AuthorProfileStore(appData), [fake]);
-    await hub.runTask({ adapterId: 'codex', role: 'writer', objective: '写第一卷', scope: ['manuscript/第一卷'], completionCriteria: [] });
+    const hub = new AgentHub(appData, project, [fake]);
+    await project.writeFile('manuscript/第一卷/第一章.md', 'A', undefined, true);
+    await project.writeFile('manuscript/第二卷/第一章.md', 'B', undefined, true);
+    await expect(hub.runTask({ adapterId: 'codex', role: 'writer', objective: '整目录', scope: ['manuscript/第一卷'], completionCriteria: [] })).rejects.toThrow('不可授权整个目录');
+    await hub.runTask({ adapterId: 'codex', role: 'writer', objective: '写第一卷', scope: ['manuscript/第一卷/第一章.md'], completionCriteria: [] });
     await expect(hub.runTask({ adapterId: 'codex', role: 'writer', objective: '重复写第一卷', scope: ['manuscript/第一卷/第一章.md'], completionCriteria: [] })).rejects.toThrow('重叠范围');
-    await expect(hub.runTask({ adapterId: 'codex', role: 'writer', objective: '写第二卷', scope: ['manuscript/第二卷'], completionCriteria: [] })).resolves.toMatchObject({ state: 'running' });
-    await hub.runTask({ adapterId: 'codex', role: 'memory-curator', objective: '提炼近期风格', scope: ['planning', 'canon'], completionCriteria: [] });
-    await expect(hub.runTask({ adapterId: 'codex', role: 'memory-curator', objective: '提炼近期风格', scope: ['planning', 'canon'], completionCriteria: [] })).rejects.toThrow('相同的 memory-curator 任务已经在运行');
+    await expect(hub.runTask({ adapterId: 'codex', role: 'writer', objective: '写第二卷', scope: ['manuscript/第二卷/第一章.md'], completionCriteria: [] })).resolves.toMatchObject({ state: 'running' });
+    const memory={ adapterId: 'codex' as const, role: 'memory-curator' as const, objective: '提炼近期风格', scope: ['planning', 'canon'], completionCriteria: [] };
+    await expect(hub.runTask(memory)).rejects.toThrow('两处不同原文');
+    for(const [index,quote] of ['A','B'].entries()){
+      const stamp=new Date().toISOString();
+      const file=index?'manuscript/第二卷/第一章.md':'manuscript/第一卷/第一章.md';
+      const source=await project.readFile(file);
+      await project.eventStore.append('comment.created',{id:'issue-'+index,status:'intentional',summary:'提议补全短句',createdAt:stamp,
+        updatedAt:stamp,anchor:{filePath:file,snapshotHash:source.hash,quote,start:0,end:1},messages:[
+          {id:'author-'+index,source:'author',body:'作者有意保留：人物说话习惯单字回答',createdAt:stamp},
+          {id:'operation-'+index,source:'author',body:'已交给助手修订：本轮合并修订',createdAt:stamp}
+        ]} as never,'author');
+    }
+    await hub.runTask(memory);
+    await expect(hub.runTask(memory)).rejects.toThrow('相同的“提炼长期偏好”任务已经在运行');
     await expect(hub.runTask({ adapterId: 'codex', role: 'researcher', objective: '越权研究', scope: ['manuscript'], completionCriteria: [] })).rejects.toThrow('只允许写入 research');
     await hub.cancelAll();
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -84,7 +99,7 @@ describe('Agent 中断恢复', () => {
 
     const reopened = new ProjectService('second-session');
     await reopened.open(root);
-    const hub = new AgentHub(appData, reopened, new AuthorProfileStore(appData));
+    const hub = new AgentHub(appData, reopened);
     await hub.reconcileInterrupted();
     const restored = (await reopened.state()).agentTasks.find((item) => item.id === record.id);
     expect(restored?.state).toBe('interrupted');
@@ -108,15 +123,22 @@ describe('Agent 中断恢复', () => {
     const state = await project.state();
     const task = state.tasks.find((item) => item.status === 'now')!;
     await project.eventStore.append('task.upsert', { ...task, requiresAuthorReadability: true } as never, 'author');
+    await project.writeFile('manuscript/第一章.md','她打开门，收了伞。');
     const file = await project.readFile('manuscript/第一章.md');
     const writer: AgentTaskRecord = { id: 'reader-writer', adapterId: 'codex', role: 'writer', state: 'completed', objective: '重写', creativeTaskId: task.id, scope: [file.path], completionCriteria: [], startedAt: new Date().toISOString(), startHashes: {}, changedFiles: [file.path] };
     await project.eventStore.append('agent.task', writer as never, 'agent');
-    const report: ReviewReport = { id: 'reader-report', taskId: 'reviewer', sourceWriterTaskId: writer.id, protocolVersion: 4, coldReading: { readings: [{ filePath: file.path, quote: file.content, understanding: '已逐段阅读。', sceneTrace: [], frictions: [] }] }, scope: 'chapter', status: 'clear', primaryFile: file.path, createdAt: new Date().toISOString(), summary: '模型未发现问题', sources: [{ filePath: file.path, hash: hashText(file.content) }], omittedPaths: [], gaps: [], taskAlignment: { status: 'met', finding: '要求已满足', evidence: [{ filePath: file.path, quote: file.content }] }, assessments: [], commentIds: [], unanchored: [] };
+    const report: ReviewReport = { ...readingFixture([file.path],hashText(file.content),file.content),id:'reader-report',taskId:'reviewer',sourceWriterTaskId:writer.id,createdAt:new Date().toISOString(),completedAt:new Date().toISOString(),summary:'模型未发现问题' };
     await project.eventStore.append('review.report', report as never, 'observer');
-    const hub = new AgentHub(path.join(root, 'data'), project, new AuthorProfileStore(path.join(root, 'data')));
+    const unproven=(await project.state()).reviews![0];
+    expect(unproven.status).toBe('incomplete');
+    expect(unproven.gaps.join('')).toContain('审阅任务');
+    const reader:AgentTaskRecord={...writer,id:'reviewer',role:'observer',checkedWriterId:writer.id,changedFiles:[],endedAt:report.completedAt};
+    await project.eventStore.append('agent.task', reader as never, 'observer');
+    expect((await project.state()).reviews![0].status).toBe('clear');
+    const hub = new AgentHub(path.join(root, 'data'), project);
     await (hub as any).settleWriterTask(writer.id);
     const blocked = (await project.state()).tasks.find((item) => item.id === task.id)!;
-    expect(blocked).toMatchObject({ status: 'blocked', requiresAuthorReadability: true });
+    expect(blocked).toMatchObject({ status: 'now', requiresAuthorReadability: true });
     expect(blocked.agentWork).toContain('作者顺读');
     await project.eventStore.append('task.upsert', { ...blocked, status: 'completed' } as never, 'author');
     await (hub as any).settleWriterTask(writer.id);

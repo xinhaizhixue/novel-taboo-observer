@@ -3,7 +3,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ProjectService } from '../electron/main/project.js';
-import { addReviewReferences, automaticReviewTargets, buildReviewBundle, finishReview, pendingReview, validateReviewQuotes, writerReviewOutcome } from '../electron/main/literary-review.js';
+import { deliveryGroups } from '../src/shared/review-plan.js';
+import { addReviewReferences, buildReviewBundle, finishReview, pendingReview, validateReviewQuotes, writerReviewOutcome } from '../electron/main/literary-review.js';
 import { hashText } from '../electron/main/utils.js';
 import { REVIEW_DIMENSIONS } from '../src/shared/constants.js';
 import type { ObserverRunRequest } from '../src/shared/types.js';
@@ -101,10 +102,10 @@ describe('有证据的文学审阅', () => {
   it('批量重写按窗口覆盖每个实际改动文件，单文件正常精读', () => {
     const files = Array.from({ length: 15 }, (_, index) => `manuscript/第${index + 1}章.md`);
     const changed = files.filter((_, index) => [0, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14].includes(index));
-    const targets = automaticReviewTargets(files, changed, false);
-    const covered = new Set(targets.flatMap((target) => files.slice(Math.max(0, files.indexOf(target.filePath) - 4), files.indexOf(target.filePath) + 1)));
-    expect(changed.every((file) => covered.has(file))).toBe(true);
-    expect(automaticReviewTargets(files, [files[0]], false)).toEqual([{ filePath: files[0], scope: 'chapter' }]);
+    const chapters=files.map(path=>({path,bodyCharacters:1000,category:'manuscript',textLength:1200} as import('../src/shared/types.js').ProjectFile));
+    const targets=deliveryGroups(chapters,changed,false);
+    expect(targets.groups.flat()).toEqual(changed);
+    expect(deliveryGroups(chapters,[files[0]],false).groups).toEqual([[files[0]]]);
   });
 });
 
@@ -138,14 +139,17 @@ it('手动复查和自动审阅共用完成条件，必须覆盖所有改动章�
   expect(writerReviewOutcome('different-writer', ['manuscript/第五章.md'], [report]).complete).toBe(false);
 });
 
-it('任务要求核对中的补充引文同样按启动哈希核验，不误报未覆盖', async () => {
+it('任务要求核对中的补充引文按启动哈希核验，不能单靠参考材料代替本章依据', async () => {
   const { project, input, bundle } = await fixture();
   const hashes = await project.hashFiles(['manuscript/第6章.md']);
   const parsed = { taskAlignment: { status: 'met', finding: '已核对补充章', evidence: [{ filePath: 'manuscript/第6章.md', quote: '另一段故事。' }] } };
-  await addReviewReferences(project, bundle, parsed, hashes);
+  await addReviewReferences(project, bundle, parsed, hashes,[{kind:'manuscript',included:true,source:'manuscript/第6章.md',
+    hash:hashes['manuscript/第6章.md'],content:'另一段故事。',truncated:true} as never]);
   expect(bundle.sources.find((source) => source.filePath === 'manuscript/第6章.md')?.referenceOnly).toBe(true);
   const report = finishReview(pendingReview({ ...input, bundle, sourceWriterTaskId: 'writer' }, 'task'), bundle, { ...parsed, assessments: completeAssessments(input), chapterReadings: chapterReadings(input) }, [], []);
-  expect(report.taskAlignment?.status).toBe('met');
+  expect(report.taskAlignment?.status).toBe('insufficient');
+  parsed.taskAlignment.evidence.push({ filePath:input.snapshot.filePath,quote:'门外的街道空了。' });
+  expect(finishReview(pendingReview({ ...input, bundle, sourceWriterTaskId:'writer' }, 'task'),bundle,{ ...parsed,assessments:completeAssessments(input),chapterReadings:chapterReadings(input) },[],[]).taskAlignment?.status).toBe('met');
 });
 
 it('未打开的章节改稿后，旧引文评论立即失效，历史事件仍保留', async () => {
@@ -166,12 +170,19 @@ it('新的任务上下文包含有效审阅观察，并排除改稿后过期的�
   const { project, input, bundle } = await fixture();
   const report = finishReview(pendingReview(input, 'task'), bundle, { assessments: completeAssessments(input), chapterReadings: chapterReadings(input), summary: '已经发生的场景变化' }, [], []);
   await project.eventStore.append('review.report', report as never, 'observer');
-  const pack = await new ContextAssembler(project).build({ task: '继续下一章', budget: 28000 });
+  const build = ()=>new ContextAssembler(project).build({ task:'继续下一章', budget:28000 });
+  const unverified=await build();
+  expect(unverified.items.filter(item=>item.kind==='workbench-state')).toEqual([]);
+  await project.eventStore.append('agent.task',{id:'task',role:'observer',state:'completed',adapterId:'codex',startedAt:report.createdAt,endedAt:report.completedAt,objective:'阅读',changedFiles:[],scope:bundle.requestedPaths} as never,'observer');
+  const pack = await build();
   const state = JSON.parse(pack.items.find((item) => item.kind === 'workbench-state')!.content);
   expect(state.literaryReviews[0]).toMatchObject({ sourceId: report.id, authority: 'review-observation' });
+  const earlier=bundle.sources[0];
+  const writing=await new ContextAssembler(project).build({task:'接着写',filePath:earlier.filePath,content:earlier.content,role:'writer',mode:'continue',writePaths:[earlier.filePath]});
+  expect(writing.items.filter(item=>item.kind==='workbench-state')).toEqual([]);
   await project.writeFile(input.snapshot.filePath, '改稿后的新场景');
   const next = await new ContextAssembler(project).build({ task: '继续下一章', budget: 28000 });
-  expect(JSON.parse(next.items.find((item) => item.kind === 'workbench-state')!.content).literaryReviews).toEqual([]);
+  expect(next.items.filter(item=>item.kind==='workbench-state')).toEqual([]);
 });
 
 it('首次阅读疑点不能被第二遍静默丢弃，保留须有评论，排除须给理由', async () => {
@@ -183,4 +194,270 @@ it('首次阅读疑点不能被第二遍静默丢弃，保留须有评论，排�
  const row={filePath:input.snapshot.filePath,quote:'门外的街道空了。',decision:'dismiss',reason:'前文已明确离开室内，没有缺少动作。'};
  expect(finishReview(report,bundle,{...parsed,coldResolutions:[row]},[],[]).status).toBe('clear');
  expect(finishReview(report,bundle,{...parsed,coldResolutions:[{...row,decision:'retain'}]},[],[]).status).toBe('incomplete');
+});
+
+function resolutionFixture(content = '“慢点！”她拉住同伴的袖口。\n“把包放下。”他指了指椅子。') {
+  const filePath = 'manuscript/第一章.md';
+  const snapshot = { filePath, content, id: 'draft', editorVersion: 1, hash: hashText(content), createdAt: new Date(0).toISOString() };
+  const bundle = {
+    sources: [snapshot], characters: content.length, budget: 8192, scope: 'chapter' as const,
+    omittedPaths: [], requestedPaths: [filePath], gaps: []
+  };
+  const stops = ['慢点！', '把包放下。'];
+  const evidence = [{ filePath, quote: content }];
+  const report = pendingReview({
+    snapshot, bundle, mode: 'manual', adapterId: 'codex', reportId: 'r1',
+    coldReading: { readings: [{
+      filePath, quote: content, understanding: '先叫同伴留步，又叫同伴把手里的包放下。',
+      frictions: stops.map(quote => ({ quote, difficulty: '动作依据够不够？', suggestion: '核对上下句。' })),
+      sceneTrace: [{ windowIndex: 1, quote: content, placeAndPeople: '同伴身边', immediateGoal: '叫停',
+        actionAndResult: '一句话让对方停下', bridge: '随即提出要求', clarity: 'clear', readerQuestion: '' }]
+    }] }
+  }, 'read-test');
+  const parsed = {
+    chapterReadings: [{ filePath, change: '由叫停到提出具体要求。', evidence }],
+    comments: [{ filePath, quote: '“把包放下。”' }],
+    assessments: Object.keys(REVIEW_DIMENSIONS).map(dimension => ({
+      dimension, status: 'clear', finding: '按本章原句核过。', evidence
+    })),
+    coldResolutions: [
+      { filePath, quote: '“慢点！”她拉住同伴的袖口。', decision: 'dismiss', reason: '拉住袖口能说明叫停的意图。' },
+      { filePath, quote: '“把包放下。”', decision: 'retain', reason: '没听出要放在哪里。' }
+    ]
+  };
+  return { parsed, report, bundle };
+}
+
+it('审阅不能借补充证据读取同系列另一部或作品协作指令',async()=>{
+  const {project,bundle}=await fixture();
+  const from='manuscript/work-2/第一章.md';
+  const saved=await project.writeFile(from,'隔离样品',undefined,true);
+  const manifest={...project.activeManifest,kind:'series' as const,activeWorkId:'work-1',
+    works:[{...project.activeManifest.works[0],id:'work-1',manuscriptRoot:'manuscript/work-1'}]};
+  let reads=0;
+  const scoped={activeManifest:manifest,readFile:async(path:string)=>{reads++;return project.readFile(path)}} as ProjectService;
+  await addReviewReferences(scoped,bundle,{comments:[{filePath:from},{filePath:'AGENTS.md'}]},{[from]:saved.hash,'AGENTS.md':'test'});
+  expect(reads).toBe(0);
+  expect(bundle.sources.some(item=>item.filePath===from)).toBe(false);
+  expect(bundle.gaps.join('')).toContain('可核对范围');
+});
+
+it('仓库里真实存在的原句，没送给审阅者也不能成为本次引文',async()=>{
+  const {project,bundle}=await fixture();
+  const filePath='manuscript/第6章.md';
+  const hashes=await project.hashFiles([filePath]);
+  await addReviewReferences(project,bundle,{comments:[{evidenceQuotes:[{filePath,quote:'另一段故事。'}]}]},hashes);
+  expect(bundle.sources.some(row=>row.filePath===filePath)).toBe(false);
+  expect(bundle.gaps.join('')).toContain('材料');
+});
+it('在已审范围中间新增一章实际正文，旧联合结论不再算作当前连读，只有章题时不受影响',async()=>{
+  const {project,input,bundle}=await fixture();
+  const report=finishReview(pendingReview(input,'test'),bundle,{assessments:completeAssessments(input),chapterReadings:chapterReadings(input)},[],[]);
+  await project.eventStore.append('review.report',report as never,'observer');
+  const extra='manuscript/第二章 续.md';
+  await project.writeFile(extra,'# 插入段落\n');
+  expect((await project.state()).reviews?.[0].stale).toBe(false);
+  await project.writeFile(extra,'# 插入段落\n这里的动作发生在两章之间。');
+  const changed=await project.state();
+  expect(changed.files.filter(f=>f.category==='manuscript').map(f=>f.path).indexOf(extra)).toBeLessThan(5);
+  expect(changed.reviews?.[0].stale).toBe(true);
+});
+
+it('风格文档可引用过滤后的多个生效段，不得用磁盘上候选段冒充已发证据',async()=>{
+ const {project,bundle}=await fixture();
+ const filePath='canon/作品风格.md';
+ const active='## 已确认规则\n保留方言。\n## 角色声音\n只叫小名。';
+ const saved=await project.writeFile(filePath,active.replace('## 角色声音','## 候选规则\n句尾押韵。\n## 角色声音'));
+ const accept=(content:string)=>addReviewReferences(project,bundle,{comments:[{filePath}]},{[filePath]:saved.hash},[{kind:'canon',included:true,source:filePath,hash:saved.hash,content}] as never);
+ await accept('句尾押韵。');
+ expect(bundle.sources.some(row=>row.filePath===filePath)).toBe(false);
+ await accept(active);
+ expect(bundle.sources.find(row=>row.filePath===filePath)?.content).toBe(active);
+});
+
+import {reviewResult} from '../electron/main/agents/review-result';
+import {EventChanges} from '../electron/main/events';
+
+it('跨章旁证可以在报告中随意见核对，同一条证据不重复，原件不写额外内容',async()=>{
+ const {project,input,bundle}=await fixture();
+ const filePath=input.snapshot.filePath;
+ const support={filePath:bundle.sources[3].filePath,quote:'她没有回答，推门走了。'};
+ const note={filePath,quote:'门外的街道空了。',evidenceQuotes:[support,support,{filePath,quote:'门外的街道空了。'}],
+   summary:'她在哪里停步',evidence:'未说明有没有走到门外',issueType:'衔接',suggestedAction:'确认需要交代的位置',severity:'suggestion'};
+ const changes=new EventChanges();
+ const {report}=await reviewResult(project,input,{summary:'这一处值得核对',comments:[note],
+   assessments:completeAssessments(input),chapterReadings:chapterReadings(input)},'read-again',{},changes);
+ expect(report?.status).toBe('findings');
+ expect(report?.commentSources).toEqual([{commentId:report!.commentIds[0],filePath,quote:note.quote,
+    start:input.snapshot.content.indexOf(note.quote),end:input.snapshot.content.indexOf(note.quote)+note.quote.length,evidence:[support]}]);
+ await changes.commit(project.eventStore);
+ expect((await project.state()).reviews.at(-1)?.commentSources).toEqual(report?.commentSources);
+ expect((await project.readFile(filePath)).content).toBe(input.snapshot.content);
+});
+
+it('批注里的句子不能冒充逐章、意见、维度、交付或复查依据，同一句出现在两处也须核对偏移',()=>{
+ const content='<!--她先离开。谁也没看见。-->她先离开。雨下了一夜。';
+ const {report,bundle,parsed}=resolutionFixture(content);
+ const filePath=report.primaryFile;
+ const hidden={filePath,quote:'谁也没看见。'};
+ const main={filePath,quote:'雨下了一夜。'};
+ const same={filePath,quote:'她先离开。',start:4,end:9};
+ expect(validateReviewQuotes(bundle,{...main,evidenceQuotes:[hidden]}).reason).toContain('辅助');
+ expect(validateReviewQuotes(bundle,same).reason).not.toBe('');
+ const start=content.lastIndexOf(same.quote);
+ expect(validateReviewQuotes(bundle,{...same,start,end:start+same.quote.length}).reason).toBe('');
+ const reading=report.coldReading!.readings[0];reading.quote=main.quote;reading.sceneTrace![0].quote=main.quote;reading.frictions=[];
+ const clean={...parsed,comments:[],coldResolutions:[],assessments:parsed.assessments.map(row=>({...row,evidence:[main]})),
+    chapterReadings:[{filePath,change:'她先行离开',evidence:[main]}]};
+ expect(finishReview(report,bundle,clean,[],[]).status).toBe('clear');
+ for(const patch of [
+   {chapterReadings:[{...clean.chapterReadings[0],evidence:[hidden]}]},
+   {assessments:clean.assessments.map((row,i)=>i?row:{...row,evidence:[hidden]})}
+ ])expect(finishReview(report,bundle,{...clean,...patch},[],[]).status).toBe('incomplete');
+ const writer={...report,sourceWriterTaskId:'writer'};
+ expect(finishReview(writer,bundle,{...clean,taskAlignment:{status:'met',finding:'已写清楚',evidence:[hidden]}},[],[]).status).toBe('incomplete');
+});
+
+it('初读因果疑点可凭当时已经可见的线索排除，后文解释、重复原句和空回应不能替代依据',()=>{
+ const content='她把伞递给小妹。小妹迎着雨跑了。半小时后才说伞没有撑开。';
+ const {report,bundle,parsed}=resolutionFixture(content);
+ const filePath=report.primaryFile;
+ const question={filePath,quote:'小妹迎着雨跑了。'};
+ const reading=report.coldReading!.readings[0];
+ reading.frictions=[{quote:question.quote,difficulty:'她手里怎么有了伞',suggestion:'回看递伞动作'}];
+ reading.sceneTrace![0]={...reading.sceneTrace![0],quote:question.quote,clarity:'unclear',readerQuestion:'伞从哪来？'};
+ const reply={...question,decision:'dismiss',reason:'前一句已经把伞交到小妹手中',evidence:[{filePath,quote:'她把伞递给小妹。'}]};
+ const resolve=(coldResolutions:unknown[])=>finishReview(report,bundle,{...parsed,comments:[],coldResolutions},[],[]);
+ const result=resolve([reply]);
+ expect(result.status).toBe('clear');
+ expect(result.coldResolutions).toEqual([reply]);
+ for(const evidence of [[],[question],[{filePath,quote:'伞没有撑开。'}],[{filePath,quote:'有人递了伞。'}]]){
+  expect(resolve([{...reply,evidence}]).status).toBe('incomplete');
+ }
+ expect(resolve([reply,{...reply,quote:'她把伞递给小妹。'}]).status).toBe('incomplete');
+});
+
+it('初读认出仍未解决的旧问题，直接引用旧意见本次复查的证据，不要求新建一条重复意见',()=>{
+  const { report, bundle, parsed }=resolutionFixture();
+  const {filePath,quote}=parsed.comments[0];
+  report.commentSources=[];
+  report.recheckTargets=[{commentId:'issue',filePath,quote,version:'1',summary:'放在哪里',suggestion:'标出位置'}];
+  const resolve=(result:string,q=quote)=>finishReview(report,bundle,{...parsed,comments:[],rechecks:[{commentId:'issue',filePath,quote:q,result,reason:'位置仍不明确'}]},[],[]);
+  expect(resolve('unresolved').status).toBe('findings');
+  expect(resolve('partial').status).toBe('findings');
+  expect(resolve('partial','慢点！').status).toBe('incomplete');
+  expect(resolve('resolved').status).toBe('incomplete');
+});
+
+it('只能靠下一句倒推的对白不能用改写建议或另一章的后果当排除依据',()=>{
+  const {report,bundle,parsed}=resolutionFixture();
+  const reading=report.coldReading!.readings[0];
+  const {filePath}=reading;
+  const quote=reading.frictions[1].quote;
+  reading.dialogueChecks=[{quote,basis:'later-text',priorEvidence:'',intendedAction:'把包放在椅子上'}];
+  const answer=(cue:string)=>finishReview(report,bundle,{...parsed,comments:[],coldResolutions:[
+    parsed.coldResolutions[0],{...parsed.coldResolutions[1],decision:'dismiss',evidence:[{filePath,quote:cue}]}
+  ]},[],[]);
+  expect(answer('他指了指椅子。').status).toBe('incomplete');
+});
+
+import { RecoveryStore } from '../electron/main/recovery';
+import { writerComparison } from '../electron/main/agents/writer-comparison';
+import { DEFAULT_SETTINGS } from '../src/shared/constants';
+import type { AgentTaskRecord } from '../src/shared/types';
+
+it('交付对照只发送新旧正文，首次填空章不在差异里重复整章，恢复副本保持原样',async()=>{
+  const {project,input,bundle}=await fixture();
+  const base=await mkdtemp(path.join(os.tmpdir(),'review-comparison-'));roots.push(base);
+  const store=new RecoveryStore(base,async()=>DEFAULT_SETTINGS);
+  const {projectId}=project.activeManifest;
+  const {filePath}=input.snapshot;
+  const after='# 第五章\n<!--本周的想法-->\n门外的街道空了。';
+  const diff=async (before:string)=>{
+    await store.create(projectId,filePath,before,'before-writer',false,project.localCopyId);
+    const writer={startHashes:{[filePath]:hashText(before)}} as AgentTaskRecord;
+    return writerComparison(base,project,writer,[{...input.snapshot,content:after,hash:hashText(after)}],bundle);
+  };
+  const before='# 第五章\n<!--私下的想法-->\n街上全是人。';
+  const revised=await diff(before);
+  expect(revised).not.toContain('想法');
+  expect(revised).toContain('-街上全是人。');
+  expect(revised).toContain('+门外的街道空了。');
+  const empty=await diff('# 第五章\n<!--不公开的备忘-->');
+  expect(empty).toContain('没有改前正文');
+  expect(empty).not.toMatch(/门外的街道空了|想法|备忘/);
+  expect(bundle.comparisonGaps).toBeUndefined();
+  expect(await (await store.comparisonReader(project))(filePath,hashText(before))).toBe(before);
+});
+
+import { projectReview as projectAuthorChoice } from '../electron/main/review-projection';
+import type { AgentTaskRecord as ChoiceReader, ObserverComment as AuthorNote, ContextItem as ChoiceItem } from '../src/shared/types';
+
+function decisionFixture(){
+ const {report,bundle,parsed}=resolutionFixture();
+ const current=parsed.coldResolutions[1];
+ const anchor={filePath:current.filePath,quote:'“把包放下。”'};
+ const latestAuthorFeedback={id:'choice',source:'author',hasReason:true,body:'拒绝建议：这里故意没让对方知道该放在哪。'};
+ const entry={id:'original',status:'rejected',anchor,summary:'说话者没有指明放包的位置',latestAuthorFeedback};
+ const comment={...entry,messages:[latestAuthorFeedback]} as unknown as AuthorNote;
+ const material={kind:'author-feedback',source:'.novel/events/',included:true,content:JSON.stringify({recentAuthorFeedback:[entry]})} as ChoiceItem;
+ const resolution={...current,decision:'author-choice',reason:'确有停顿，正是作者想保留的迟疑。',evidence:[anchor]};
+ const response={...parsed,comments:[],coldResolutions:[parsed.coldResolutions[0],resolution]};
+ return {report,bundle,response,material,comment,resolution};
+}
+it('只对本次实际给出的同一处作者取舍保留阅读分歧，不能消掉其他问题或在撤回后沿用',()=>{
+ const {report,bundle,response,material,comment}=decisionFixture();
+ const result=finishReview(report,bundle,response,[],[],{materials:[material],comments:[comment]});
+ expect(result.gaps).toEqual([]);
+ expect(result.status).toBe('clear');
+ const proof=result.coldResolutions![1].choice;
+ expect(proof).toMatchObject({commentId:'original',messageId:'choice'});
+ expect(JSON.stringify(proof)).not.toContain('拒绝建议');
+ const reader={id:result.taskId,role:'observer',state:'completed',endedAt:'4'} as ChoiceReader;
+ const page=bundle.sources[0];
+ const context={tasks:new Map([[reader.id,reader]]),comments:new Map([[comment.id,comment]]),texts:new Map([[page.filePath,page.content]]),
+   hashes:{[page.filePath]:page.hash},positions:new Map([[page.filePath,0]])};
+ expect(projectAuthorChoice(result,context).status).toBe('clear');
+ const change={...comment,messages:[{...comment.messages[0],body:'拒绝建议：我另有理由。'}]};
+ context.comments.set(change.id,change);
+ expect(projectAuthorChoice(result,context).status).toBe('incomplete');
+ context.comments.set(comment.id,{...comment,status:'open'});
+ expect(projectAuthorChoice(result,context).gaps.join()).toContain('取舍');
+ expect(result.status).toBe('clear');
+ const issues=structuredClone(response);issues.assessments[0].status='issues';
+ expect(finishReview(report,bundle,issues,[],[],{materials:[material],comments:[comment]}).status).toBe('incomplete');
+});
+it('未给出作者原话、同句多项、非本处、无理由、误引或助手自造凭据时不接受作者取舍',()=>{
+ const {report,bundle,response,material,comment,resolution}=decisionFixture();
+ const fake={commentId:comment.id,messageId:'choice',hash:'madeup'};
+ for(const [materials,comments] of [
+   [[],[comment]],[[{...material,included:false}],[comment]],[[material],[]],
+   [[material],[{...comment,status:'deferred'}]],[[material],[{...comment,anchor:{...comment.anchor,quote:'慢点！'}}]],
+   [[material],[{...comment,messages:[{...comment.messages[0],hasReason:false}]}]],
+   [[material],[{...comment,messages:[{...comment.messages[0],body:'拒绝建议：别改语气。'}]}]],
+   [[{...material,content:'bad'}],[comment]]
+ ] as [ChoiceItem[],AuthorNote[]][]){
+   const result=finishReview(report,bundle,{...response,coldResolutions:[response.coldResolutions[0],{...resolution,choice:fake}]},[],[],{materials,comments});
+   expect(result.status).toBe('incomplete');
+   expect(result.coldResolutions![1].choice).toBeUndefined();
+ }
+ for(const patch of [{evidence:[]},{evidence:[{...comment.anchor,quote:'慢点！'}]},{reason:''},{quote:'慢点！'}]){
+   const parsed={...response,coldResolutions:[response.coldResolutions[0],{...resolution,...patch}]};
+   expect(finishReview(report,bundle,parsed,[],[],{materials:[material],comments:[comment]}).status).toBe('incomplete');
+ }
+});
+
+it('作者取舍只能回答其直接指向的疑点，不能把邻句取舍和另附的正文依据拼成证明',()=>{
+ const {report,bundle,response,material,comment,resolution}=decisionFixture();
+ const [row]=JSON.parse(material.content).recentAuthorFeedback;
+ const checked=(notes:AuthorNote[],answer=resolution)=>finishReview(report,bundle,
+   {...response,coldResolutions:[response.coldResolutions[0],answer]},[],[],
+   {materials:[{...material,content:JSON.stringify({recentAuthorFeedback:notes.map(n=>({...row,id:n.id,anchor:n.anchor}))})}],comments:notes});
+ expect(checked([comment,{...comment,id:'second'}]).status).toBe('incomplete');
+ const next={...comment.anchor,quote:'他指了指椅子。'};
+ const expanded={...resolution,quote:resolution.quote+next.quote,evidence:[next,comment.anchor]};
+ expect(checked([{...comment,anchor:next}],expanded).status).toBe('incomplete');
+ const accepted=checked([comment],expanded);
+ expect(accepted.status).toBe('clear');
+ expect(accepted.coldResolutions![1].choice).toMatchObject({evidenceIndex:1});
 });

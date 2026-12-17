@@ -1,3 +1,4 @@
+import { initialReplyTimeout, progressForAuthor } from '../electron/main/agents/run-files.js';
 import { describe, expect, it } from 'vitest';
 import { agentEventText } from '../src/lib/agent-progress.js';
 import type { AgentEvent } from '../src/shared/types.js';
@@ -22,4 +23,27 @@ describe('会话面板中的真实 Agent 进度', () => {
     expect(agentEventText([command, event('message', '第一遍正文阅读已保存，开始第二遍上下文审查。')])).toBe('第一遍正文阅读已保存，开始第二遍上下文审查。');
     expect(agentEventText([command, event('error', { error: '连接失败' })])).toBe('连接失败');
   });
+});
+
+it('首次等待按实际推理强度设置。作者看到的是本轮上限，重连时不泄漏服务原话', () => {
+  const ms = initialReplyTimeout({ role: 'canon-keeper', reasoningEffort: 'high' });
+  expect(ms).toBe(300000);
+  expect(initialReplyTimeout({ role: 'writer', reasoningEffort: 'low' })).toBe(ms);
+  expect(initialReplyTimeout({ role: 'style-coach', reasoningEffort: 'low' })).toBe(180000);
+  const log: AgentEvent[] = [];
+  const trace = progressForAuthor('my', (e) => log.push(e), ms);
+  trace(event('raw', { type: 'turn.started' }));
+  expect(log.at(-1)?.payload).toContain('5 分钟');
+  const reconnect = event('error', { type: 'error', message: 'Reconnecting... 1/5 private-provider' });
+  trace(reconnect);
+  trace(reconnect);
+  expect(log).toHaveLength(2);
+  expect(log.at(-1)?.payload).toContain('重连');
+  expect(log.at(-1)?.payload).toContain('5 分钟');
+  trace(event('message', { type: 'item.completed', item: { type: 'agent_message', text: 'private-body' } }));
+  trace(reconnect);
+  expect(log.at(-1)?.payload).not.toContain('5 分钟');
+  trace(event('error', { type: 'turn.failed' }));
+  expect(log.at(-1)?.payload).toContain('中断');
+  expect(JSON.stringify(log)).not.toContain('private');
 });

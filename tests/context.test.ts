@@ -70,7 +70,7 @@ describe('任务上下文中的研究资料', () => {
     const reason = '本章保留安静收束；仅适用于这次场景，不是全书通用规则。';
     await project.eventStore.append('comment.updated', { ...first, messages: [...first.messages, { id: 'supplement', source: 'author', body: reason, createdAt: '2026-08-31T00:00:00.000Z' }, { id: 'review-1', source: 'observer', body: '解释一', createdAt: '2026-08-31T00:00:01.000Z' }, { id: 'review-2', source: 'observer', body: '解释二', createdAt: '2026-08-31T00:00:02.000Z' }] } as never, 'author');
     const pack = await new ContextAssembler(project).build({ task: '继续下一场景', budget: 12_000 });
-    const item = pack.items.find((candidate) => candidate.kind === 'workbench-state');
+    const item = pack.items.find(({ kind, included }) => kind === 'author-feedback' && included);
     expect(item?.included).toBe(true);
     const state = JSON.parse(item!.content);
     expect(state.recentAuthorFeedback.map((comment: { id: string }) => comment.id)).toEqual(['feedback-0', 'feedback-4', 'feedback-3']);
@@ -98,6 +98,7 @@ describe('任务上下文中的研究资料', () => {
     roots.push(root);
     const project = new ProjectService('context-essential');
     await project.create({ root, title: '长篇上下文', kind: 'novel', idea: '冷点群与回程节点' });
+    await project.writeFile('canon/故事正典.md', '回程节点只能供一人使用。');
     for (let index = 0; index < 18; index += 1) await project.writeFile(`research/冷点研究-${index}.md`, `# 冷点研究\n\n冷点群 回程节点 多目标谱 ${'相关研究'.repeat(220)}`);
     const pack = await new ContextAssembler(project).build({ task: '核对冷点群与回程节点多目标谱', budget: 4_000 });
     expect(pack.items.some((item) => item.included && item.kind === 'canon')).toBe(true);
@@ -126,4 +127,147 @@ describe('任务上下文中的研究资料', () => {
     expect(pack.items.find((item) => item.source === 'manuscript/第三卷/第152章.md')?.included ?? false).toBe(false);
     expect(pack.characters).toBeLessThanOrEqual(pack.budget);
   });
+});
+
+it('分卷重编号时接写按目录先后取材，后卷正文和证据卡须由作者明确带入',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'novel-order-')); roots.push(root);
+ const project=new ProjectService('order-test');
+ await project.create({root,title:'顺序夹具',kind:'novel'});
+ const prior='manuscript/第一卷/第十九章.md';
+ const current='manuscript/第一卷/第二十章.md';
+ const future='manuscript/第二卷/第一章.md';
+ const quote='章青终于读到倒戳的日期。';
+ await project.writeFile(prior,'章青还没收到样单。');
+ await project.writeFile(current,'章青在等邮差。');
+ await project.writeFile(future,quote);
+ const file=await project.readFile(current);
+ await project.eventStore.append('fact.upsert',{id:'later',category:'knowledge',subject:'章青',statement:'章青已经看出邮戳造假。',status:'text-explicit',evidence:[{filePath:future,quote}],updatedAt:'2026-01-02'} as never,'author');
+ const input={role:'writer' as const,mode:'continue' as const,task:'接着写章青等信，先别揭晓。',filePath:current,content:file.content,writePaths:[current]};
+ const assembler=new ContextAssembler(project);
+ const pack=await assembler.build(input);
+ const data=pack.items.filter(item=>item.included).map(item=>item.content).join('\n');
+ expect(data).toContain('还没收到样单');
+ expect(data).not.toContain('倒戳');
+ expect(data).not.toContain('邮戳造假');
+ const aware=await assembler.build({...input,readPaths:[future]});
+ expect(aware.items.find(item=>item.source===future)?.included).toBe(true);
+ expect(aware.items.find(item=>item.source===future)?.title).toContain('后文');
+ expect(aware.items.find(item=>item.kind==='workbench-state')?.content).toContain('邮戳造假');
+ expect(aware.items.find(item=>item.kind==='workbench-state')?.content).toContain('后文');
+ const option=aware.items.find(item=>item.source===future)!;
+ option.manual=true;option.included=false;
+ const removed=await assembler.build({...input,readPaths:[future]},aware);
+ expect(removed.items.find(item=>item.source===future)?.included).toBe(false);
+ expect(removed.items.filter(item=>item.included).map(item=>item.content).join('')).not.toMatch(/倒戳|邮戳造假/);
+});
+
+
+it('风格文档只使用生效段，停用、候选标题下的子段和行内候选不传给写作或审阅，磁盘原件保持可追溯',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'xuzhou-effective-style-'));roots.push(root);
+ const project=new ProjectService('effective-style');
+ await project.create({root,title:'测试',kind:'novel'});
+ const source='canon/作品风格.md';
+ const text=['# 风格','## 已确认规则','保留南方口音','## 候选规则（需作者确认）','第一人称','### 子段','戏谑',
+  '## 角色声音','姐姐只叫小名','- [候选] 只说反话','  连带内容','- 奶奶说慢些','## 已拒绝','世界观碎片','## 临时例外','只有下雨时会说完整句。'].join('\r\n');
+ const original=await project.writeFile(source,text);
+ for(const role of ['writer','observer','editor'] as const){
+   const pack=await new ContextAssembler(project).build({role,task:'检查风格',readPaths:[source],budget:28000});
+   const item=pack.items.find(row=>row.source===source);
+   expect(item).toMatchObject({included:true,hash:original.hash,reason:expect.stringContaining('生效部分')});
+   expect(item!.content).toContain('保留南方口音');
+   expect(item!.content).toContain('姐姐只叫小名');
+   expect(item!.content).toContain('奶奶说慢些');
+   expect(item!.content).toContain('只有下雨时');
+   expect(item!.content).not.toMatch(/第一人称|戏谑|反话|连带内容|世界观碎片/);
+   expect(item!.characters).toBe(item!.content.length);
+ }
+ expect((await project.readFile(source)).content).toBe(text);
+});
+
+it('不识别的作者档案不能把原文或内部字段作为风格指令发出，材料提示缺口',async()=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'style-invalid-'));
+  roots.push(root);
+  const project=new ProjectService('invalid-guidance');
+  await project.create({root,kind:'novel',title:'档案兼容性'});
+  await project.linkAuthorProfile({schemaVersion:12,id:'later',name:'旧版作者',
+    updatedAt:'2026',rules:[{id:'x',category:'voice',text:'不应带出此段',status:'confirmed',
+      evidence:['正文痕迹'],createdAt:'2026',updatedAt:'2026'}]});
+  const pack=await new ContextAssembler(project).build({task:'续写',role:'writer'});
+  expect(pack.items.some(row=>row.kind==='author-profile')).toBe(false);
+  expect(JSON.stringify(pack)).not.toMatch(/不应带出此段|正文痕迹/);
+  expect(pack.gaps.join('')).toContain('作者档案无法读取');
+});
+
+it('修在前句后，旧引文还在也不会把已解决、已失效或未选的问题再发给写手。保留反对和留白',async()=>{
+ const projectRoot = await mkdtemp(path.join(os.tmpdir(), 'novel-context-closed-'));
+ roots.push(projectRoot);
+ const project = new ProjectService('closed-feedback');
+ await project.create({root:projectRoot,title:'取舍与旧意见',kind:'novel'});
+ const filePath='manuscript/第五章.md',quote='她把它关上。',content='# 第五章\n叔叔推开窗。\n'+quote;
+ await project.writeFile(filePath,content);
+ const source=await project.readFile(filePath);
+ const stamp='2026-10-04T01:05:00.000Z';
+ const statuses=['resolved','obsolete','accepted','partial','unresolved','deferred','intentional','rejected'] as const;
+ for(const [i,status] of statuses.entries()){
+   const createdAt=stamp.replace(':00.',':0'+(8-i)+'.');
+   const comment:ObserverComment={
+    id:'note-'+i,status,summary:'曾有意见'+i,issueType:'动作',evidence:quote,suggestedAction:'交代位置',severity:'suggestion',
+    anchor:{filePath,start:content.indexOf(quote),end:content.length,quote,prefix:'',suffix:'',snapshotId:'shot',snapshotHash:source.hash},
+    reviewCount:0,createdAt,updatedAt:createdAt,messages:[{id:'entry-'+i,source:'author',intent:'decision',body:'取舍理由'+i,decisionQuote:quote,hasReason:true,createdAt}]
+   };
+   await project.eventStore.append('comment.created',comment as never,'author');
+ }
+ const assembler=new ContextAssembler(project);
+ const choices=async(role:'observer'|'writer',mode?:'revise'|'continue',commentIds?:string[])=>{
+    const pack=await assembler.build({role,mode,task:'理顺指代',filePath,content,writePaths:role==='writer'?[filePath]:[],intent:{adapterId:'codex',completionCriteria:[],commentIds}});
+    return pack.items.filter(r=>r.included && r.kind==='author-feedback').flatMap(r=>JSON.parse(r.content).recentAuthorFeedback.map((f:{id:string})=>f.id));
+ };
+ for (const mode of ['revise','continue'] as const)expect(await choices('writer',mode)).toEqual(['note-6','note-7']);
+ expect(await choices('writer','revise',['note-3'])).toEqual(['note-3','note-6','note-7']);
+ const observed=await choices('observer');
+ expect(observed).not.toContain('note-0');
+ expect(observed).not.toContain('note-1');
+ const delayed='叔叔回过头。\n'+content;
+ await project.writeFile(filePath,delayed);
+ const next=await assembler.build({role:'observer',task:'复查',content:delayed,filePath});
+ const feedback=next.items.find(row=>row.kind==='author-feedback')!;
+ expect(feedback.content).not.toMatch(/曾有意见[0-5]/);
+ expect(feedback.content).toContain('取舍理由7');
+});
+
+it('准备材料就区分缺失的指定参考、只有章题的参考和可续写的空章', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'xuzhou-explicit-sources-'));
+  roots.push(root);
+  const project = new ProjectService('explicit-sources');
+  await project.create({ root, title: '选章测试', kind: 'novel' }, [
+    { path: '第一章.md', content: '# 第一章\n\n测试内容。' },
+    { path: '第二章.md', content: '# 第二章 标题\n\n<!-- 仅有备注 -->' },
+  ]);
+  const filePath = 'manuscript/第一章.md',
+    blank = 'manuscript/第二章.md';
+  const assembler = new ContextAssembler(project);
+  const input = {
+    role: 'writer' as const,
+    task: '只写本章',
+    writePaths: [filePath],
+    filePath,
+    content: (await project.readFile(filePath)).content,
+  };
+  const missing = 'manuscript/第三章.md';
+  await expect(assembler.build({ ...input, readPaths: [missing] })).rejects.toThrow(/找不到.*第三章/);
+  await expect(
+    assembler.build({ ...input, writePaths: [missing], filePath: missing, sourceKeys: { [missing]: missing } })
+  ).rejects.toThrow(/找不到.*第三章/);
+  await expect(assembler.build({ ...input, writePaths: [filePath, missing] })).rejects.toThrow(
+    /找不到.*第三章/
+  );
+  await expect(assembler.build({ ...input, readPaths: [blank] })).rejects.toThrow(/第二章.*没有正文/);
+  await expect(
+    assembler.build({
+      ...input,
+      writePaths: [blank],
+      filePath: blank,
+      content: (await project.readFile(blank)).content,
+    })
+  ).resolves.toMatchObject({ writePaths: [blank] });
 });

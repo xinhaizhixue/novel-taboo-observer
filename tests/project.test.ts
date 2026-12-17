@@ -24,10 +24,11 @@ describe('可迁移作品仓库', () => {
     expect(state.manifest.title).toBe('雾城来信');
     expect(state.manifest.gitPolicy).toBe('author-checkpoints');
     expect(state.continueCard.next.length).toBeGreaterThan(0);
-    expect(state.manuscriptStats).toMatchObject({ targetCharacters: 1_000_000, chapterCount: 1, draftedChapterCount: 0, totalCharacters: 0 });
+    expect(state.manuscriptStats).toMatchObject({ targetCharacters: 0, progress:0, chapterCount: 1, draftedChapterCount: 0, totalCharacters: 0 });
     expect(state.planningAudit.attention).toHaveLength(6);
-    expect(await readFile(path.join(root, 'planning', '全书路线.md'), 'utf8')).toContain('待定：主角会在哪些方面变强');
-    expect(await readFile(path.join(root, 'manuscript', '第一章.md'), 'utf8')).toContain('创作灵感');
+    expect(await readFile(path.join(root, 'planning', '全书路线.md'), 'utf8')).toContain('待定：谁在改变，又有谁不肯改变');
+    expect(await readFile(path.join(root, 'manuscript', '第一章.md'), 'utf8')).not.toContain('创作灵感');
+    expect(await readFile(path.join(root, 'planning', '滚动规划.md'), 'utf8')).toContain('死者会在雨夜寄回一封信。');
     expect(await readFile(path.join(root, 'research', 'README.md'), 'utf8')).toContain('不会自动升级为作品正典');
     const events = await readFile(path.join(root, '.novel', 'events', new Date().toISOString().slice(0, 7), 'session-test-session.jsonl'), 'utf8');
     expect(events).toContain('goal.upsert');
@@ -41,7 +42,7 @@ describe('可迁移作品仓库', () => {
     const project = new ProjectService('new-root');
     const created = await project.create({ root: novelRoot, title: '新书', kind: 'novel' });
     expect(created.root).toBe(novelRoot);
-    expect((await readFile(path.join(novelRoot, 'planning', '全书路线.md'), 'utf8'))).toContain('主角成长');
+    expect((await readFile(path.join(novelRoot, 'planning', '全书路线.md'), 'utf8'))).toContain('人物变化与选择');
 
     const existing = path.join(base, '已有内容');
     await exec('git', ['init', existing], base);
@@ -72,8 +73,8 @@ describe('可迁移作品仓库', () => {
     const state = await project.state();
     expect(state.manifest.targetCharacters).toBe(1_100_000);
     expect(state.manuscriptStats.chapterCount).toBe(2);
-    expect(state.manuscriptStats.draftedChapterCount).toBe(0);
-    expect(state.manuscriptStats.totalCharacters).toBe(0);
+    expect(state.manuscriptStats.draftedChapterCount).toBe(1);
+    expect(state.manuscriptStats.totalCharacters).toBe(5);
   });
 
   it('刷新期间正文被移走时用同一份新快照重建目录和字数', async () => {
@@ -186,7 +187,8 @@ describe('可迁移作品仓库', () => {
     const { project } = await fixture();
     await expect(project.writeFile('manuscript/第一章.md', '不应覆盖', undefined, true)).rejects.toThrow('已经存在');
     const results = await project.search('死者会在雨夜');
-    expect(results[0]).toMatchObject({ path: 'manuscript/第一章.md', line: 3 });
+    expect(results[0]).toMatchObject({ path: 'planning/滚动规划.md', line: 5 });
+    expect(results.some(item => item.path.startsWith('manuscript/'))).toBe(false);
     expect((await project.readFile('manuscript/第一章.md')).content).not.toBe('不应覆盖');
   });
 
@@ -267,4 +269,108 @@ describe('可迁移作品仓库', () => {
     await project.create({ root: inner, title: '独立作品', kind: 'novel' });
     expect(await realpath((await exec('git', ['rev-parse', '--show-toplevel'], inner)).stdout.trim())).toBe(await realpath(inner));
   });
+});
+
+describe('写作计划和停笔便签',()=>{
+  it('兼容旧稿，作者标记的完结只对当时内容有效，后续改动回到修订阶段',async()=>{
+    const {project,state}=await fixture();
+    const file=state.continueCard.lastFile!;
+    const input={projectRoot:state.root,workId:'work-1',expectedPlan:state.manuscriptStats.planVersion!,
+      manuscriptVersion:state.manuscriptStats.version!,status:'completed' as const,nextNote:'别忘了车票。',targetCharacters:73800};
+    await expect(project.updateWritingPlan(input)).rejects.toThrow('正文');
+    const v1=await project.writeFile(file,'# 第一章\n\n测试段');
+    await expect(project.updateWritingPlan(input)).rejects.toThrow('正文已变化');
+    const version = (await project.state()).manuscriptStats.version!;
+    const complete=await project.updateWritingPlan({...input,manuscriptVersion:version});
+    expect(complete.manuscriptStats).toMatchObject({phase:'completed',targetCharacters:73800});
+    expect(complete.continueCard.stage).toContain('交稿');
+    expect(complete.tasks.some(t=>t.authorAcceptedAt)).toBe(false);
+    await expect(project.updateWritingPlan({...input,status:'serializing'})).rejects.toThrow('已更新');
+    await project.writeFile(file,'# 第一章\n\n改动',v1.hash);
+    const reopened=await new ProjectService('return').open(state.root);
+    expect(reopened.manuscriptStats.phase).toBe('revision');
+    expect(reopened.manifest.works[0].nextNote).toBe(input.nextNote);
+  });
+  it('便签和字数计划独立，不可用上一部的旧窗口更新本部',async()=>{
+    const root=await mkdtemp(path.join(os.tmpdir(),'novel-plan-'));roots.push(root);
+    const project=new ProjectService('plan-series');
+    const state=await project.create({root,title:'上下',kind:'series',targetCharacters:40327});
+    const plan={projectRoot:state.root,workId:'work-1',expectedPlan:state.manuscriptStats.planVersion!,
+      manuscriptVersion:state.manuscriptStats.version!,status:'planning' as const,nextNote:'停在站台上。',targetCharacters:36000};
+    await project.updateWritingPlan(plan);
+    const other=await project.addWork('下');
+    expect(other.manuscriptStats.targetCharacters).toBe(0);
+    expect(other.manifest.works[1].nextNote).toBeUndefined();
+    await expect(project.updateWritingPlan(plan)).rejects.toThrow('作品已切换');
+    const original=await project.activateWork('work-1');
+    expect(original.manuscriptStats.targetCharacters).toBe(36000);
+    expect(original.manifest.works[0].nextNote).toBe(plan.nextNote);
+  });
+});
+
+it('工作台记住实际保存版本。查看引文和打开资料不改停笔章，切换后原书可恢复，同名替代物不沿用',async()=>{
+ const {project,root}=await fixture();
+ const first='manuscript/第一章.md',next='manuscript/第二章.md';
+ await project.writeFile(first,'已完成的第一章');
+ await project.writeFile(next,'续写在这里');
+ const {hash}=await project.readFile(next);
+ await project.eventStore.append('file.changed',{path:next,hash,origin:'author'},'author');
+ await project.eventStore.append('project.position',{filePath:first},'system');
+ await project.eventStore.append('project.position',{filePath:'research/README.md'},'system');
+ const reopened=new ProjectService('reopened');
+ await reopened.open(root);
+ expect((await reopened.state()).continueCard).toMatchObject({lastWritten:next,lastViewed:first});
+ await reopened.writeFile(next,'另一个版本');
+ expect((await reopened.state()).continueCard.lastWritten).toBeUndefined();
+});
+
+it('写完便签与撤销都只动本部便签，不重新确认旧稿完结，也不覆盖新便签', async () => {
+  const { project, state } = await fixture();
+  const projectRoot = state.root,
+    workId = 'work-1',
+    file = state.continueCard.lastFile!;
+  const v1 = await project.writeFile(file, '# 第一章\n\n夹具文字。');
+  const plan = {
+    projectRoot,
+    workId,
+    expectedPlan: state.manuscriptStats.planVersion!,
+    manuscriptVersion: (await project.state()).manuscriptStats.version!,
+    status: 'completed' as const,
+    nextNote: '下一次先问门房。',
+    targetCharacters: 57753,
+  };
+  const complete = await project.updateWritingPlan(plan);
+  const old = complete.manifest.works[0];
+  const finish = {
+    projectRoot,
+    workId,
+    expectedPlan: complete.manuscriptStats.planVersion!,
+    action: 'finish-note' as const,
+    nextNote: plan.nextNote,
+  };
+  await project.writeFile(file, '# 第一章\n\n夹具修订。', v1.hash);
+  await expect(project.updateWritingPlan({ ...finish, nextNote: '另一张便签' })).rejects.toThrow('便签已变化');
+  await expect(project.updateWritingPlan({ ...finish, action: 'restore-note' })).rejects.toThrow('已有新便签');
+  const done = await project.updateWritingPlan(finish);
+  expect(done.manuscriptStats).toMatchObject({ phase: 'revision', targetCharacters: 57753 });
+  expect(done.manifest.works[0].nextNote).toBeUndefined();
+  expect(done.manifest.works[0].completedVersion).toBe(old.completedVersion);
+  await expect(project.updateWritingPlan(finish)).rejects.toThrow('已更新');
+  const restore = {
+    ...finish,
+    action: 'restore-note' as const,
+    expectedPlan: done.manuscriptStats.planVersion!,
+  };
+  const back = await project.updateWritingPlan(restore);
+  expect(back.manifest.works[0]).toEqual(old);
+  expect(back.manuscriptStats.phase).toBe('revision');
+  const cleared = await project.updateWritingPlan(finish);
+  await project.updateWritingPlan({
+    ...plan,
+    expectedPlan: cleared.manuscriptStats.planVersion!,
+    nextNote: '新便签',
+    status: 'revision',
+  });
+  await expect(project.updateWritingPlan(restore)).rejects.toThrow('已更新');
+  expect((await project.state()).manifest.works[0].nextNote).toBe('新便签');
 });

@@ -1,66 +1,213 @@
 import { describe, expect, it } from 'vitest';
-import { currentTaskForAgent, suggestedObjectiveForAgent, suggestedWriterScope, taskObjectiveForAgent } from '../src/lib/agent-task.js';
-import type { CreativeTask } from '../src/shared/types.js';
+import { prepareTaskAction } from '../src/lib/agent-task';
+import { defaultRole } from '../src/shared/creative-actions';
+import { authorInstruction, taskDetails, taskProgress } from '../src/shared/task-progress';
+import { attemptIndex } from '../src/shared/attempts';
+import { EventChanges } from '../electron/main/events';
+import { recordTask } from '../electron/main/decisions';
+import { followupPlan } from '../src/lib/agent-followup';
+import type { AgentTaskRecord, CreativeTask, ProjectState } from '../src/shared/types';
 
-const base: CreativeTask = {
-  id: 'task-chapter-7', title: '完成第7章《右手还剩四成》', description: '', level: 'chapter', status: 'now', kind: 'writing', assignee: 'writer', source: 'author', priority: 'high', whyNow: '', known: [], missingDecisions: [], aiPreAnalysis: '', authorDecision: '', agentWork: '', completionCriteria: ['2800—3300个非空白字符', '保持医疗权限边界'], links: ['manuscript/第7章.md'], dependencies: [], createdAt: '2026-08-30T00:00:00.000Z', updatedAt: '2026-08-30T00:00:00.000Z'
-};
-
-describe('Agent复用正式创作任务', () => {
-  it('标题复用任务时把详细说明加入实际目标，作者补充保留在最后', () => {
-    const task = { ...base, description: '先读第4—6章。只改第7章，保留已经解决的供水成果。' };
-    const draft = `${task.title}\n\n这次重点检查动作和对话。`;
-    expect(currentTaskForAgent([task], 'writer', draft)?.id).toBe(task.id);
-    const resolved = taskObjectiveForAgent([task], 'writer', draft);
-    expect(resolved).toBe(`${task.title}\n\n${task.description}\n\n这次重点检查动作和对话。`);
-    expect(taskObjectiveForAgent([task], 'writer', resolved)).toBe(resolved);
-    expect(taskObjectiveForAgent([task], 'writer', task.title)).toContain(task.description);
+const first = 'manuscript/第一章.md',
+  second = 'manuscript/第二章.md',
+  third = 'manuscript/第三章.md',
+  plan = 'planning/走向.md';
+const base = {
+  id: 'task',
+  title: '把结尾往前收',
+  description: '把结尾往前收\n\n在进门前停笔。',
+  kind: 'revision',
+  assignee: 'writer',
+  status: 'now',
+  level: 'chapter',
+  authorDecision: '保留两次停顿。',
+  completionCriteria: ['称呼不变'],
+  links: [first, second],
+  readPaths: [first],
+  writePaths: [second],
+  updatedAt: '2026-12-14T09:00:00.000Z',
+} as CreativeTask;
+const failed = {
+  id: 'a1',
+  creativeTaskId: 'task',
+  role: 'writer',
+  objective: base.description,
+  state: 'failed',
+  scope: [second],
+  startHashes: {},
+  writePaths: [second],
+  startedAt: '1',
+} as AgentTaskRecord;
+function project(task = base): ProjectState {
+  return {
+    manifest: { activeWorkId: 'book' },
+    files: [first, second, third, plan].map((path) => ({
+      path,
+      category: path === plan ? 'planning' : 'manuscript',
+    })),
+    continueCard: { lastFile: first },
+    tasks: [task],
+    agentTasks: task.latestRunId ? [failed] : [],
+    comments: [],
+    reviews: [],
+    proposals: [],
+  } as unknown as ProjectState;
+}
+function prepare(task: CreativeTask, book = project(task)) {
+  const result = prepareTaskAction(book, task);
+  if (result.action !== 'assistant') throw Error('expected assistant');
+  return result;
+}
+describe('只从作者选中的任务进入准备界面', () => {
+  it('同名任务互不借用目标、完成条件、读写权限或版本', () => {
+    const other = {
+      ...base,
+      id: 'later',
+      description: '另一个场景',
+      writePaths: [third],
+      readPaths: [second],
+      completionCriteria: ['落笔在窗前'],
+    };
+    const book = project();
+    book.tasks.unshift(other);
+    const { preset, path } = prepare(base, book);
+    expect(path).toBe(second);
+    expect(preset).toMatchObject({
+      creativeTaskId: base.id,
+      taskVersion: base.updatedAt,
+      mode: 'revise',
+      readPaths: [first],
+      writePaths: [second],
+    });
+    expect(preset.objective).toBe('把结尾往前收\n在进门前停笔。\n保留两次停顿。');
+    expect(preset.objective).not.toContain(other.description);
+    expect(book.tasks.find((row) => row.id === preset.creativeTaskId)?.completionCriteria).toEqual([
+      '称呼不变',
+    ]);
   });
-
-  it('不会把其他任务说明混入新指令，也不会重复自动任务描述里的标题', () => {
-    const task = { ...base, description: `${base.title}\n\n完整说明。` };
-    expect(taskObjectiveForAgent([task], 'writer', base.title)).toBe(task.description);
-    expect(taskObjectiveForAgent([task], 'writer', '写第8章')).toBe('写第8章');
-    expect(taskObjectiveForAgent([{ ...task, status: 'completed' }], 'writer', base.title)).toBe(base.title);
+  it('描述中的重复标题只出现一次，作者决定与描述都保留', () => {
+    expect(taskDetails(base)).toBe('在进门前停笔。');
+    expect(authorInstruction({ ...base, description: base.title })).toBe(
+      base.title + '\n' + base.authorDecision
+    );
+    expect(authorInstruction({ ...base, description: '保留两次停顿。' })).toBe(
+      base.title + '\n' + base.authorDecision
+    );
   });
-
-  it('三章任务标题能匹配其实际章节，但参考范围不会变成修改目标', () => {
-    const task = { ...base, title: '第27—29章：新的航程', links: ['manuscript/第26章.md', 'manuscript/第27章.md', 'manuscript/第28章.md', 'manuscript/第29章.md'] };
-    expect(suggestedObjectiveForAgent([task], '', 'writer', 'manuscript/第27章.md')).toBe(task.title);
-    expect(suggestedObjectiveForAgent([task], '', 'writer', 'manuscript/第29章.md')).toBe(task.title);
-    expect(suggestedObjectiveForAgent([task], '', 'writer', 'manuscript/第26章.md')).toBe('继续完善第26章');
-    expect(suggestedObjectiveForAgent([{ ...task, title: '参考第27—29章，续写第30章' }], '', 'writer', 'manuscript/第27章.md')).toBe('继续完善第27章');
-    expect(suggestedWriterScope([task], task.title, task.links)).toEqual(['manuscript/第27章.md', 'manuscript/第28章.md', 'manuscript/第29章.md']);
-    expect(suggestedWriterScope([{ ...task, status: 'completed' }], task.title, task.links)).toEqual([]);
-    expect(suggestedWriterScope([task], '自由填写的其他任务', task.links)).toEqual([]);
+  it('标题带章号、范围和关联文件也不会赋予可写权限', () => {
+    const step = prepare({
+      ...base,
+      title: '重写第1—3章',
+      writePaths: undefined,
+      links: [first, second, third],
+    });
+    expect(step.preset.writePaths).toEqual([]);
+    expect(step.preset.readPaths).toEqual([first]);
+    expect(step.path).toBe(first);
   });
-
-  it('Writer目标与当前写作任务同名时复用原任务和完整完成条件', () => {
-    expect(currentTaskForAgent([base], 'writer', ` ${base.title} `)).toBe(base);
+  it('三章目标和上一章参考分别带入，预选缺一章时整组授权清空', () => {
+    const task = { ...base, writePaths: [first, second, third], readPaths: [plan] };
+    const book = project(task);
+    expect(prepare(task, book).preset).toMatchObject({ writePaths: [first, second, third], readPaths: [plan] });
+    book.files[2].unreadable = true;
+    expect(prepare(task, book).preset.writePaths).toEqual([]);
+    expect(prepare(task, book).notice).toContain('重新核对');
   });
-
-  it('不同角色、不同标题或非now任务不会误复用', () => {
-    expect(currentTaskForAgent([base], 'observer', base.title)).toBeUndefined();
-    expect(currentTaskForAgent([base], 'writer', '写另一章')).toBeUndefined();
-    expect(currentTaskForAgent([{ ...base, status: 'next' }], 'writer', base.title)).toBeUndefined();
+  it('原目标与只读用途冲突时不可提升权限，缺失资料也需要核对', () => {
+    const overlap = prepare({ ...base, readPaths: [second] });
+    expect(overlap.preset).toMatchObject({ writePaths: [], readPaths: [second] });
+    expect(prepare({ ...base, readPaths: ['planning/已删除.md'] }).preset.writePaths).toEqual([]);
   });
-
-  it('切换正文后不把上一章目标残留到当前Writer范围', () => {
-    expect(suggestedObjectiveForAgent([{ ...base, status: 'completed' }], '审查第7章并推进下一章', 'writer', 'manuscript/第8章.md')).toBe('继续完善第8章');
+  it('修订时规划文件只供参考，要求只改大纲时回到资料', () => {
+    const task = { ...base, assignee: 'author' as const, links: [plan, second] };
+    expect(prepare(task).path).toBe(second);
+    expect(prepareTaskAction(project(), { ...task, writePaths: [], links: [plan] }).action).toBe('plan');
   });
-
-  it('当前任务确实指向所选正文时使用正式任务标题', () => {
-    expect(suggestedObjectiveForAgent([base], '审查第6章并推进下一章', 'writer', 'manuscript/第7章.md')).toBe(base.title);
+  it('审阅直接定位关联章，交稿走本机清点', () => {
+    expect(prepareTaskAction(project(), { ...base, assignee: 'observer', links: [plan, third] })).toEqual({
+      action: 'review',
+      path: third,
+    });
+    expect(prepareTaskAction(project(), { ...base, kind: 'release', assignee: 'author' })).toEqual({
+      action: 'submission',
+    });
   });
-
-  it('下一章任务只引用当前章作为上下文时不会误导Writer修改当前章', () => {
-    const chapterEight = { ...base, id: 'task-chapter-8', title: '完成第8章《谁替你签了名》', links: ['manuscript/第7章.md', 'planning/滚动规划.md'] };
-    expect(suggestedObjectiveForAgent([chapterEight], '完成第8章《谁替你签了名》', 'writer', 'manuscript/第7章.md')).toBe('继续完善第7章');
+  it('切换文件时仅提供对应入口，不根据停笔提示推断上一次任务', () => {
+    expect(defaultRole(second)).toBe('writer');
+    expect(defaultRole('research/典故.md')).toBe('researcher');
+    expect(defaultRole(plan)).toBe('navigator');
+    expect(defaultRole('canon/人物.md')).toBe('canon-keeper');
   });
-
-  it('按资料类型给出与当前文件一致的默认目标', () => {
-    expect(suggestedObjectiveForAgent([], '', 'researcher', 'research/武器考据.md')).toBe('继续整理武器考据');
-    expect(suggestedObjectiveForAgent([], '', 'navigator', 'planning/滚动规划.md')).toBe('检查并完善滚动规划');
-    expect(suggestedObjectiveForAgent([], '', 'canon-keeper', 'canon/人物档案.md')).toBe('核查人物档案与当前正文的一致性');
+  it('编辑失败任务后，旧运行只作历史。新要求重新选章，不会误用旧材料', () => {
+    const book = project({ ...base, latestRunId: failed.id });
+    const task = recordTask(new EventChanges(), book, {
+      id: base.id,
+      title: '改写第三章',
+      description: '保留对白',
+      links: [third],
+      expectedUpdatedAt: base.updatedAt,
+    });
+    book.tasks = [task];
+    expect(task).toMatchObject({ revisedAfterRunId: failed.id, writePaths: [], readPaths: [] });
+    expect(attemptIndex(book.agentTasks, book.tasks).current(failed)).toBe(false);
+    expect(taskProgress(book, task).action).toBe('prepare');
+    expect(() => followupPlan(book, failed, true)).toThrow(/重新准备/);
+    expect(prepare(task, book)).toMatchObject({
+      path: third,
+      preset: { creativeTaskId: base.id, taskVersion: task.updatedAt, writePaths: [], readPaths: [] },
+    });
+    expect(() =>
+      recordTask(new EventChanges(), book, {
+        id: base.id,
+        expectedUpdatedAt: base.updatedAt,
+        status: 'cancelled',
+      })
+    ).toThrow(/变化/);
+    const next = recordTask(
+      new EventChanges(),
+      book,
+      { id: base.id, writePaths: [third] },
+      { ...failed, id: 'a2' }
+    );
+    expect(next.latestRunId).toBe('a2');
+    expect(next.revisedAfterRunId).toBeUndefined();
   });
+  it('只改优先级不打断重试，删掉重复标题也不算作者改了写作计划', () => {
+    const book = project({ ...base, latestRunId: failed.id });
+    const task = recordTask(new EventChanges(), book, {
+      id: base.id,
+      description: taskDetails(base),
+      priority: 'high',
+    });
+    expect(task.revisedAfterRunId).toBeUndefined();
+    expect(taskProgress(book, task).action).toBe('retry');
+    expect(followupPlan(book, failed, true).preset.parentRunId).toBe(failed.id);
+  });
+});
+
+it('新计划不会复用尚未执行的旧选章，作者明确指定的新范围保留', () => {
+  const task = recordTask(new EventChanges(), project(), { id: base.id, title: '写第三章', links: [third] });
+  expect(prepare(task).preset).toMatchObject({ writePaths: [], readPaths: [] });
+  const explicit = recordTask(new EventChanges(), project(), {
+    id: base.id,
+    title: '写第三章',
+    writePaths: [third],
+  });
+  expect(prepare(explicit).preset.writePaths).toEqual([third]);
+});
+it('早期任务没有角色，或使用陌生角色，一律从只读建议开始。提炼偏好不带书稿', () => {
+  for (const assignee of [undefined, '__proto__', 'retired'] as never[]) {
+    expect(prepare({ ...base, assignee }).preset).toMatchObject({ role: 'navigator', writePaths: [] });
+  }
+  const memory = prepare({ ...base, assignee: 'memory-curator' });
+  expect(memory.path).toBeUndefined();
+  expect(memory.preset).toMatchObject({ role: 'memory-curator', readPaths: [], writePaths: [] });
+});
+it('重设失败任务后允许作者自行完成，旧错误不再阻塞', () => {
+  const book = project({ ...base, status: 'blocked', latestRunId: failed.id });
+  const task = recordTask(new EventChanges(), book, { id: base.id, title: '自己处理尾声' });
+  expect(task.status).toBe('next');
+  book.tasks = [task];
+  const done = recordTask(new EventChanges(), book, { id: base.id, status: 'completed' });
+  expect(taskProgress(book, done)).toMatchObject({ group: 'closed', label: '已完成' });
 });
