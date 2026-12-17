@@ -117,6 +117,9 @@ export class WorkbenchController {
       this.checkScope(input);
       if(this.closing||this.switching) throw new Error('作品正在切换，未发起任务。');
     };
+    this.hub.preserveCandidate = async edit => {
+      await this.recovery.create(this.project.activeManifest.projectId, edit.path, edit.after, 'revision-candidate',false,this.project.localCopyId);
+    };
     this.hub.afterPublish = async edits => {
       for (const edit of edits) {
         await this.recovery.create(this.project.activeManifest.projectId, edit.path, edit.after, 'after-writer',false,this.project.localCopyId);

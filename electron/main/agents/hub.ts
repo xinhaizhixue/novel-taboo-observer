@@ -1,3 +1,4 @@
+import { checkRevisionRequest, revisionGuard, describeRevision } from './revision-guard.js';
 import { authorisedDesk, historySchema, logHistory } from './history-desk.js';
 import { linkedExclusions } from '../../../src/shared/linked-materials.js';
 import {checkKeptLines} from '../../../src/shared/kept-lines.js';
@@ -72,6 +73,7 @@ export function scopesOverlap(left: string[], right: string[]) {
 }
 
 export class AgentHub {
+  preserveCandidate?: (edit: import('./delivery.js').FileDelivery) => Promise<void>;
   afterPublish?: (edits: import('./delivery.js').FileDelivery[]) => Promise<void>;
   draftFor?: (path:string)=>string|undefined;
   beforePublish?: (paths: string[]) => void;
@@ -370,6 +372,7 @@ export class AgentHub {
     const info = await adapter.info();
     launch.check();
     if (!info.available) throw new Error(info.reason || `${info.name} 当前不可用`);
+    checkRevisionRequest(input);
     const desk=await authorisedDesk(this.project,input);
     if (switched()) throw new Error(interrupted);
     launch.check();
@@ -509,8 +512,40 @@ export class AgentHub {
       if (targets && result.exitCode === 0 && record.state === 'running') {
         await checkMaterials?.();
         const prepared = prepareWriting(input, targets, result.finalMessage);
-        if(prepared.advice){
-          advice=prepared.advice;
+        if(input.compareRevision && !prepared.advice){
+          const [edit]=prepared.edits;
+          const comparison=revisionGuard(input,edit);
+          const confirmCurrent=()=>{
+            if(switched()||this.active.get(id)?.record.state!=='running')throw new Error('已停止两稿比较，保留原稿。');
+            this.beforePublish?.(input.scope);
+          };
+          confirmCurrent();
+          if(this.preserveCandidate)await this.preserveCandidate(edit);
+          const comparePaths=await runtime.prepare(comparison.schema,true);
+          await checkMaterials?.();
+          await basis?.verify();
+          if((await this.project.readFile(edit.path)).hash!==edit.hash)throw new Error('原稿已变，已停止两稿比较。');
+          this.emit({taskId:id,type:'message',at:now(),payload:'试改未写入正文。正在独立比较两稿。'});
+          confirmCurrent();
+          const reader=measuredRun(adapter,{
+            ...runOptions,...comparePaths,prompt:comparison.prompt,pureText:true,onSessionId:undefined
+          },record,'匿名比较');
+          activeTask!.process=reader.process;
+          const assessment=await reader.completed;
+          confirmCurrent();
+          await runtime.check();
+          if(assessment.exitCode!==0)throw new Error('独立比较未完成，已保留原稿。');
+          const verdict=comparison.finish(assessment.finalMessage,!!this.preserveCandidate);
+          await checkMaterials?.();
+          await basis?.verify();
+          if((await this.project.readFile(edit.path)).hash!==edit.hash)throw new Error('原稿已变，未采用旧稿上的比较结果。');
+          confirmCurrent();
+          record.revisionVerdict=verdict;
+          prepared.summary=describeRevision(verdict);
+          if(!verdict.adopt)advice='kept';
+        }
+        if(prepared.advice||advice){
+          advice=prepared.advice||advice;
           record.finalMessage=prepared.summary;
         }else{
           const confirm = () => {

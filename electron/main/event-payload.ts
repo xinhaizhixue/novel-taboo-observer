@@ -153,6 +153,11 @@ function run(value: Fields, row: NovelEvent) {
   records(value,'factBasis',label,['id','hash']);
   records(value,'goalBasis',label,['id','hash']);
   records(value, 'verifiedTextFiles', label, ['path']);
+  if (value.revisionVerdict !== undefined) {
+    const choice = value.revisionVerdict;
+    if(!object(choice)||!['choice','leftQuote','rightQuote','reason','risk','originalHash','candidateHash','requestHash'].every(k=>text(choice[k]))||
+      !['left','right'].includes(String(choice.contender))||typeof choice.adopt!=='boolean'||typeof choice.stored!=='boolean') invalid(label);
+  }
   if (value.historyReading !== undefined) {
     const history = value.historyReading;
     if (!object(history) || !texts(history.terms) || !Array.isArray(history.chapters) ||

@@ -32,6 +32,7 @@ export function RunInformation({ record, active }: { record: AgentTaskRecord; ac
 function RunDetails({ record, active }: { record: AgentTaskRecord; active: boolean }) {
   const { chapterLabel, fileTitle } = useFileNames();
   const receipt = completeUsage(record);
+  const verdict = record.revisionVerdict;
   const independent = record.role === 'observer' && record.calls?.some((call) => call.phase === '独立阅读');
   const contextual = independent && record.calls?.some((call) => call.phase === '依据复核');
   return (
@@ -80,6 +81,16 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
         <p>可改动 · {record.writePaths?.map(chapterLabel).join('、') || '无'}</p>
       )}
       <p>{record.allowNetwork ? '本轮允许查找公开资料' : '未启用外部检索'} · 本地保留运行记录</p>
+      {verdict && (
+        <Disclosure label={'独立比较 · ' + (verdict.adopt ? '试改获选' : '原稿优先')}>
+          <p>原稿 {verdict.originalHash.slice(0,8)} · 试改 {verdict.candidateHash.slice(0,8)}</p>
+          <blockquote>原稿　{verdict.contender === 'left' ? verdict.rightQuote : verdict.leftQuote}</blockquote>
+          <blockquote>试改　{verdict.contender === 'left' ? verdict.leftQuote : verdict.rightQuote}</blockquote>
+          <p>{verdict.reason}</p>
+          {verdict.risk && <p>尚需核对 · {verdict.risk}</p>}
+          {verdict.stored && <p>试改另存于本地历史，按备份设置保留。</p>}
+        </Disclosure>
+      )}
       {record.historyReading && (
         <p>按需补读 · 另查 {record.historyReading.pages.length} 处
           {record.historyReading.terms.length > 0 && ' · 查找“' + record.historyReading.terms.join('”“') + '”'}

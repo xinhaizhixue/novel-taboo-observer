@@ -141,6 +141,7 @@ export function AssistPanel(props: Props) {
   const [writeResearch, setWriteResearch] = useState(false);
   const [showScope, setShowScope] = useState(false);
   const [extraReading, setExtraReading] = useState('');
+  const [compareScope, setCompareScope] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState<ModelRequest | null>(null);
@@ -314,6 +315,7 @@ export function AssistPanel(props: Props) {
   };
   const resetGrant = () => {
     setExtraReading('');
+    setCompareScope('');
     setSwitchedToAdvice(false);
     setConfirmWrite(false);
     if (preset) detach(preset.nonce);
@@ -379,6 +381,13 @@ export function AssistPanel(props: Props) {
     contextPack.plan?.intent.chapterReplyId === chapterReplyId &&
     !editedReferences.length &&
     samePaths(contextPack.readPaths, reads);
+  const compareKey = canKeep && writes.length===1 && writes[0]?.startsWith('manuscript/')
+    ? JSON.stringify([viewScope(project), preset?.nonce, mode, writes[0], passage?.start, passage?.end, passage?.hash])
+    : '';
+  const compareRevision = !!compareKey && compareScope === compareKey;
+  useEffect(() => {
+    if (compareScope && compareScope !== compareKey) setCompareScope('');
+  }, [compareScope, compareKey]);
   const historyOptions = useMemo(
     () => writer && mode === 'continue' && !fixedSource && !taskId && writes.length === 1
       ? earlierFiles(project.files, primary, sameTarget ? contextPack : undefined)
@@ -559,6 +568,7 @@ export function AssistPanel(props: Props) {
     reads,
     editedReferences,
     historyEnabled ? historyKey : '',
+    compareRevision,
     allowNetwork,
     passage?.hash,
     keepPassages,
@@ -767,6 +777,7 @@ export function AssistPanel(props: Props) {
           readPaths: reads,
           passage,
           contextPack: pack,
+          compareRevision: compareRevision || undefined,
           historyGrant: historyEnabled ? historyOptions.map(({filePath,hash})=>({filePath,hash})) : undefined,
           commentVersions: writer ? preset?.commentVersions : undefined,
           publicRetryId: external ? publicLookup?.id : undefined,
@@ -1198,6 +1209,13 @@ export function AssistPanel(props: Props) {
               )}
             </div>
           )}
+          {!!compareKey && (
+            <label className="check-line">
+              <input type="checkbox" checked={compareRevision} disabled={busy}
+                onChange={e=>setCompareScope(e.target.checked ? compareKey : '')} />
+              本次先匿名比较两稿。试改明确更好才替换，没采用的稿可到本地历史查看。
+            </label>
+          )}
           {historyOptions.length > 0 && (
             <label className="check-line">
               <input type="checkbox" checked={historyEnabled} disabled={busy}
@@ -1220,7 +1238,9 @@ export function AssistPanel(props: Props) {
                 </Select>
               </div>
               <small>
-                {reviewCost(checkAfter, writes.length)}
+                {compareRevision && checkAfter==='manual' ? '写作 1 次，不另行审阅' : reviewCost(checkAfter, writes.length)}
+                {compareRevision && ' · 有试改时另用 1 次比较'}
+                {historyEnabled && ' · 另用 1 次补读'}
                 {checkAfter !== 'manual' && (
                   <>
                     {' '}

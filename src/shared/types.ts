@@ -416,6 +416,11 @@ export interface ReadingRef {
 }
 
 export interface AgentTaskRecord {
+  revisionVerdict?:{
+    leftQuote:string;rightQuote:string;reason:string;risk:string;stored:boolean;
+    choice:import('./reading-votes.js').ReadingChoice;contender:'left'|'right';adopt:boolean;
+    originalHash:string;candidateHash:string;requestHash:string;
+  };
   historyReading?: {
     requestHash: string; terms: string[]; chapters: number[]; order:'first'|'last'|'both';
     pages: Array<{source:string;hash:string;start:number;end:number}>;
@@ -656,6 +661,7 @@ export interface FileWriteResult extends FileReadResult { warning?:string; confl
 export type WritingMode = 'continue' | 'polish' | 'rewrite' | 'expand' | 'compress' | 'dialogue' | 'revise' | 'baseline';
 export interface Passage { filePath: string; start: number; end: number; quote: string; hash: string }
 export interface AgentRunRequest {
+  compareRevision?:boolean;
   historyGrant?:import('./history-grant.js').HistoryGrant[];
   onlyChapter?: boolean;
   readingRef?: ReadingRef;
