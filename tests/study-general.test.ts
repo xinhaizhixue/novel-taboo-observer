@@ -456,3 +456,39 @@ it('原句不匹配不能判胜或重抽，修改过的投票记录不能读取'
   await writeFile(path.join(base, id + '.json'), JSON.stringify(book));
   await expect(service.state(id)).rejects.toThrow('原始答复');
 });
+
+it('核对组合计划与上限后逐项试写，偏好独立换序评阅，已完成的项目不能重抽', async () => {
+  const env = await fixture((n, prompt) =>
+    n <= 4 ? ['另文。', '{"revise":false,"reading":"读完了"}', firstDraft, report()][n - 1] : decision(prompt)
+  );
+  const { service, id, calls } = env;
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const preview = async (name: 'core' | 'primary') => {
+    const { maximum, manifest } = batchPlan((await service.state(id)).book!, name, 'mock', 'medium');
+    return { name, id, model: 'mock', effort: 'medium' as const, observer: true, maximum, manifest };
+  };
+  const write = await preview('core');
+  expect(write.maximum).toBe(8);
+  await expect(service.combine({ ...write, maximum: 7 })).rejects.toThrow('重新预览');
+  await expect(service.combine({ ...write, observer: false })).rejects.toThrow('上限');
+  await expect(service.combine({ ...write, manifest: write.manifest.slice(1) })).rejects.toThrow('重新预览');
+  expect(calls.length).toBe(0);
+  await service.combine(write);
+  await expect(service.combine(write)).rejects.toThrow();
+  await service.idle();
+  expect(calls.length).toBe(4);
+  await expect(service.combine(write)).rejects.toThrow();
+  const read = await preview('primary');
+  expect(read.maximum).toBe(3);
+  await service.combine(read);
+  await service.idle();
+  expect(calls).toHaveLength(7);
+  const row = (await service.state(id)).book!.items[0];
+  expect(row.judgments?.map((x) => [x.pairing, x.readings.length])).toEqual([
+    ['main', 2],
+    ['initial', 1],
+    ['edit', 0],
+  ]);
+  expect((await preview('core')).manifest).toHaveLength(0);
+  expect((await preview('primary')).manifest).toHaveLength(0);
+});

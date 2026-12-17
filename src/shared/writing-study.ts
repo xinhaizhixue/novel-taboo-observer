@@ -228,7 +228,7 @@ export interface StudyStatus {
   books: { id: string; title: string; created: string }[];
   book?: StudyNotebook;
   available: Method[];
-  work?: { id: string; remaining: number; stopping: boolean; judging?:string };
+  work?: { id: string; remaining: number; stopping: boolean; judging?: string; method?: Method };
   warning?: string;
 }
 export interface StudyOrder {
@@ -244,7 +244,8 @@ export interface StudyApi {
   state(id?: string): Promise<StudyStatus>;
   register(title: string, source: string): Promise<StudyStatus>;
   start(order: StudyOrder): Promise<StudyStatus>;
-  judge(order:import('./study-reading.js').ReadingOrder):Promise<StudyStatus>;
+  judge(order: import('./study-reading.js').ReadingOrder): Promise<StudyStatus>;
+  combine(order: import('./study-batches.js').BatchOrder): Promise<StudyStatus>;
   attach(id: string, receipts: string): Promise<StudyStatus>;
   stop(finishCurrent: boolean): Promise<void>;
 }

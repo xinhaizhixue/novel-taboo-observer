@@ -75,3 +75,49 @@ it('本篇后停，完成稿不可重抽，未开始的题可继续', async () =
   await service.idle();
   await service.prepareClose();
 });
+
+it('多法对照的额度故障停止后续题，暂停只处理已开始的项目，恢复时重算余量', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  let resume!: () => void;
+  const pending = new Promise<void>((r) => (resume = r));
+  const run = vi.fn(async (ctx: StudyContext) => {
+    if (ctx.attempt.method !== 'A') throw Error('额度已用完');
+    await pending;
+    deliver(ctx);
+  });
+  const { service, order } = await setup(run);
+  const preview = async () => {
+    const { maximum, manifest } = batchPlan(
+      (await service.state(order.id)).book!,
+      'full',
+      order.model,
+      order.effort
+    );
+    return {
+      id: order.id,
+      model: order.model,
+      effort: order.effort,
+      observer: true,
+      name: 'full' as const,
+      maximum,
+      manifest,
+    };
+  };
+  const p = await preview();
+  expect(p.maximum).toBe(18);
+  expect(p.manifest.map((s) => s.split('/').at(-1))).toEqual(['A', 'B', 'D', 'E', 'A', 'D', 'E', 'B']);
+  await service.combine(p);
+  await service.stop(true);
+  resume();
+  await service.idle();
+  expect(run).toHaveBeenCalledTimes(1);
+  const next = await preview();
+  expect(next.maximum).toBe(17);
+  await service.combine(next);
+  await service.idle();
+  const state = await service.state(order.id);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(state.warning).toContain('额度已用完');
+  expect(state.book?.items[1].attempts).toHaveLength(0);
+  await expect(preview()).rejects.toThrow('单独核对');
+});

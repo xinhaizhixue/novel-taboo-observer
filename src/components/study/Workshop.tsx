@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { ReadingRoom } from '../blind/ReadingRoom';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
+import { BatchPreview } from './BatchPreview';
 import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
 import './workshop.css';
@@ -217,10 +218,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : work ? (
                     <div className="study-row" role="status">
                       <strong>
-                        {work.judging || [current?.brief.title,current?.attempts.at(-1)?.stage].filter(Boolean).join(' · ')} · 另有 {work.remaining} 篇
+                        {work.judging || [current?.brief.title,work.method&&methodLabels[work.method],current?.attempts.at(-1)?.stage].filter(Boolean).join(' · ')} · 另有 {work.remaining} 项
                       </strong>
                       <button disabled={work.stopping} onClick={() => stop(true)}>
-                        {work.stopping ? '正在收尾' : '本篇后暂停'}
+                        {work.stopping ? '正在收尾' : '本项后暂停'}
                       </button>
                       <button onClick={() => stop(false)}>立即停止</button>
                     </div>
@@ -259,6 +260,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   )}
                 </section>
                 <div className="study-scroll" key={book.id + item.brief.number}>
+                  {!work && <BatchPreview book={book} model={model} effort={effort} disabled={busy||!observer} run={plan=>void receive(()=>api.combine(plan))}/>}
                   {!work && <JudgeControls book={book} item={item} model={model} effort={effort} disabled={busy||!observer} onRead={key=>{
                     try{setPages(makeBook(book,key));}catch(e){setProblem((e as Error).message);}
                   }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}

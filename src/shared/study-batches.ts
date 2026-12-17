@@ -1,0 +1,105 @@
+import { pairOf, type Pairing } from './study-reading.js';
+import {
+  type Method,
+  type StudyNotebook,
+  type StudyItem,
+  type StudyOrder,
+  reuseDraft,
+  seriesEligible,
+  studyReading,
+} from './writing-study.js';
+
+// The operator sees the same finite list and upper bound the main process checks.
+export const batchTitles = {
+  full: '普通直写、通用深写、助手初稿、审改',
+  core: '通用深写、助手初稿、审改',
+  enhanced: '助手初稿、审改',
+  developer: '通用深写、助手初稿、审改、关技法、原交付、先构思',
+  memory: '助手初稿、关偏好、关原句记录',
+  common: '仅生成共同前史，不另查前文',
+  primary: '盲读 · 定稿换序两读、初稿、审改前后',
+  original: '盲读 · 通用直写与深写初稿、原版与新初稿、原版与审改',
+  technique: '盲读 · 技法、交付、构思开关',
+  knowledge: '盲读 · 偏好和原句记录开关',
+};
+export type BatchName = keyof typeof batchTitles;
+export const batchNames = Object.keys(batchTitles) as BatchName[];
+const writings: Partial<Record<BatchName, Method[]>> = {
+  full: ['A', 'B', 'D', 'E'],
+  core: ['B', 'D', 'E'],
+  enhanced: ['D', 'E'],
+  developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
+  memory: ['D', 'noPreference', 'noMemory'],
+  common: ['noLookup'],
+};
+const readings: Partial<Record<BatchName, Pairing[]>> = {
+  primary: ['main', 'initial', 'edit'],
+  original: ['direct', 'version', 'whole'],
+  technique: ['craft', 'format', 'routes'],
+  knowledge: ['preference', 'memory'],
+};
+export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
+export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
+  name: BatchName;
+  manifest: string[];
+  maximum: number;
+};
+
+function writingCalls(row: StudyItem, m: Method) {
+  const b = row.brief;
+  if (m === 'A' || m === 'noLookup') return 1;
+  if (m === 'E' && reuseDraft(b)) return 3;
+  const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
+  return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
+}
+export function batchPlan(book: StudyNotebook, name: BatchName, model: string, effort: StudyOrder['effort']) {
+  const jobs: Assignment[] = [];
+  let maximum = 0;
+  const series = book.items[0].brief.series;
+  if (name === 'common' && !series?.common) throw Error('本组没有共同前史。');
+  const rows = book.items.filter((row) => {
+    const s = row.brief.series;
+    return s ? (name === 'common' ? s.chapter <= s.common : s.chapter > s.common) : true;
+  });
+  const error = (item: StudyItem) =>
+    Error('请先单独核对第 ' + item.brief.number + ' 篇。运行条件不一致、缺稿或有中断时不能整批重试。');
+  for (const [i, item] of rows.entries()) {
+    const { brief } = item;
+    if (name === 'memory' && (!brief.preference || !brief.memories?.length))
+      throw Error('写法和原句记录需同时提供。');
+    const methods = writings[name] ?? [];
+    // Counterbalance which side writes first. The edit still follows its own draft.
+    const ordered =
+      i % 2 === 1 && methods.includes('B') ? [...methods.filter((m) => m !== 'B'), 'B' as const] : methods;
+    for (const method of ordered) {
+      if (!seriesEligible(brief, method)) throw Error('本组连载不适用这种组合。');
+      const prior = item.attempts.filter((x) => x.method === method);
+      if (prior.length) {
+        if (!prior.some((x) => x.state === 'completed' && x.model === model && x.effort === effort))
+          throw error(item);
+        continue;
+      }
+      jobs.push({ item, method });
+      maximum += writingCalls(item, method);
+    }
+  }
+  // Finish all primary votes before starting secondary comparisons.
+  for (const pairing of readings[name] ?? []) {
+    for (const item of rows) {
+      const pair = pairOf(item, pairing);
+      if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
+      const prior = item.judgments?.filter((x) => x.pairing === pairing);
+      if (prior?.length) {
+        if (!prior.some((x) => x.state === 'completed')) throw error(item);
+        continue;
+      }
+      jobs.push({ item, pairing });
+      if (pair[0].text !== pair[1].text) maximum += pairing === 'main' ? 2 : 1;
+    }
+  }
+  if (maximum > 128) throw Error('这一组合超过 128 次请求，请分开执行。');
+  const manifest = jobs.map(
+    (job) => job.item.hash + ('/' + ('method' in job ? 'write/' + job.method : 'read/' + job.pairing))
+  );
+  return { jobs, manifest, maximum, rows };
+}

@@ -1,0 +1,82 @@
+import { useState } from 'react';
+import {
+  batchNames,
+  batchTitles,
+  batchPlan,
+  type BatchName,
+  type BatchOrder,
+} from '../../shared/study-batches';
+import type { StudyNotebook } from '../../shared/writing-study';
+
+export function BatchPreview({
+  book,
+  model,
+  effort,
+  disabled,
+  run,
+}: {
+  book: StudyNotebook;
+  model: string;
+  effort: BatchOrder['effort'];
+  disabled: boolean;
+  run(input: BatchOrder): void;
+}) {
+  const [name, setName] = useState<BatchName>('core');
+  let plan: ReturnType<typeof batchPlan> | undefined;
+  let issue = '';
+  try {
+    plan = batchPlan(book, name, model, effort);
+  } catch (e) {
+    issue = (e as Error).message;
+  }
+  const numbers = plan && Array.from(new Set(plan.jobs.map((j) => j.item.brief.number)));
+  const start = () => {
+    if (plan)
+      run({
+        id: book.id,
+        model,
+        effort,
+        observer: true,
+        name,
+        manifest: plan.manifest,
+        maximum: plan.maximum,
+      });
+  };
+  return (
+    <details>
+      <summary>多组对照与请求预算</summary>
+      <div className="study-row">
+        <select aria-label="本次对照组合" value={name} onChange={(e) => setName(e.target.value as BatchName)}>
+          {batchNames.map((k) => (
+            <option key={k} value={k}>
+              {batchTitles[k]}
+            </option>
+          ))}
+        </select>
+        <button disabled={disabled || !plan?.jobs.length} onClick={start}>
+          按预览执行本批
+        </button>
+      </div>
+      <p role="status">
+        {issue ||
+          (plan?.jobs.length
+            ? numbers?.length +
+              ' 篇 · ' +
+              plan.jobs.length +
+              ' 项 · 最多 ' +
+              plan.maximum +
+              ' 次请求。题号 ' +
+              numbers?.join('、')
+            : '已完成所选组合。')}
+      </p>
+      {!!plan?.jobs.length && (
+        <p>
+          仅用上方模型和力度。已完成的步骤跳过，失败或停止后不自动重试。
+          {'method' in plan.jobs[0]
+            ? '各篇在独立副本写作，连载按本组前文接写。通用深写和审改允许通读、试改一次、匿名复核。长篇可补读本题既有前文。'
+            : '发送两稿全文与本题资料，主对照换序两读，其余一次。'}
+        </p>
+      )}
+    </details>
+  );
+}

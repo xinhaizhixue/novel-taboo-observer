@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import {
+  methodLabels,
   studyMethods,
   reuseDraft,
   type Method,
   type StudyApi,
   type StudyAttempt,
-  type StudyItem,
   type StudyNotebook,
   type StudyOrder,
   type StudyStatus,
@@ -17,6 +17,13 @@ import { type StudyContext, runStudioWriter } from './copies.js';
 import { editDraft, sourceDraft } from './edited.js';
 import { generalWriting } from './general.js';
 import { checkOrder, editSeries, withHistory } from './series.js';
+import {
+  batchNames,
+  batchPlan,
+  type Assignment,
+  type BatchOrder,
+  type BatchName,
+} from '../../../src/shared/study-batches.js';
 import type { ReadingOrder } from '../../../src/shared/study-reading.js';
 import { judgePair, prepareJudging, readingOrder } from './judgment.js';
 import { attachSources } from './native-source.js';
@@ -25,9 +32,10 @@ import { Notebooks } from './notebooks.js';
 interface Batch {
   book: StudyNotebook;
   abort: AbortController;
-  queue: StudyItem[];
+  queue: Assignment[];
   stopping: boolean;
   judging?: string;
+  method?: Method;
 }
 const orderSchema = z
   .object({
@@ -38,6 +46,14 @@ const orderSchema = z
     model: z.string().regex(/^[\w.][\w.-]{0,79}$/),
     effort: z.enum(['medium', 'high']),
     retry: z.boolean().optional(),
+  })
+  .strict();
+const batchSchema = orderSchema
+  .pick({ id: true, model: true, effort: true, observer: true })
+  .extend({
+    name: z.enum(batchNames as [BatchName, ...BatchName[]]),
+    maximum: z.number().int().min(0).max(128),
+    manifest: z.array(z.string().max(100)).min(1).max(192),
   })
   .strict();
 export const availableMethods: Method[] = [
@@ -92,6 +108,7 @@ export class WritingWorkshop implements StudyApi {
         remaining: batch.queue.length,
         stopping: batch.stopping,
         judging: batch.judging,
+        method: batch.method,
       },
       warning: this.warning || (invalid ? invalid + ' 份记录无法核实，已保留原件。' : undefined),
     });
@@ -144,7 +161,11 @@ export class WritingWorkshop implements StudyApi {
         )
           throw new Error('已交稿不能重抽。重试须单独选择失败项，并沿用原模型与推理力度。');
       }
-      return this.launch(book, rows, (batch) => this.run(batch, order));
+      return this.launch(
+        book,
+        rows.map((item) => ({ item, method: order.method })),
+        order
+      );
     });
   }
 
@@ -156,36 +177,38 @@ export class WritingWorkshop implements StudyApi {
       const order = parsed.data;
       const book = await this.store.get(order.id);
       const rows = prepareJudging(book, order);
-      return this.launch(book, rows, async (batch) => {
-        while (batch.queue.length && !batch.stopping) {
-          const item = batch.queue.shift()!;
-          const result = await judgePair({
-            book,
-            item,
-            order,
-            base: this.store.base,
-            signal: batch.abort.signal,
-            adapter: this.adapter,
-            save: async (message) => {
-              batch.judging = item.brief.number + ' · ' + message;
-              await this.store.save(book);
-            },
-          });
-          if (result.state !== 'completed') {
-            batch.stopping = true;
-            this.warning = item.brief.number + ' · ' + result.problem;
-          }
-        }
-      });
+      return this.launch(
+        book,
+        rows.map((item) => ({ item, pairing: order.pairing })),
+        order
+      );
+    });
+  }
+  combine(input: BatchOrder) {
+    return this.actions.run(async () => {
+      if (this.busy || this.closing) throw Error('已在执行，未重复发起。');
+      const checked = batchSchema.safeParse(input);
+      if (!checked.success) throw Error('请核对组合和请求上限。');
+      const order = checked.data;
+      const book = await this.store.get(order.id);
+      const { jobs, manifest, maximum } = batchPlan(book, order.name, order.model, order.effort);
+      if (maximum !== order.maximum || JSON.stringify(order.manifest) !== JSON.stringify(manifest))
+        throw Error('计划或存稿已变，请重新预览。');
+      for (const method of new Set(jobs.flatMap((job) => ('method' in job ? [job.method] : [])))) {
+        const rows = jobs.filter((job) => 'method' in job && job.method === method).map((job) => job.item);
+        if (!availableMethods.includes(method)) throw Error('当前版本不能执行此组合。');
+        checkOrder(book, rows, { ...order, method, numbers: rows.map((row) => row.brief.number) });
+      }
+      return this.launch(book, jobs, order);
     });
   }
 
-  private launch(book: StudyNotebook, rows: StudyItem[], run: (batch: Batch) => Promise<void>) {
+  private launch(book: StudyNotebook, rows: Assignment[], order: Pick<StudyOrder, 'model' | 'effort'>) {
     if (this.closing) throw new Error('窗口正在关闭。');
     const batch: Batch = { book, abort: new AbortController(), queue: rows, stopping: false };
     this.active = batch;
     this.warning = undefined;
-    this.pending = run(batch)
+    this.pending = this.run(batch, order)
       .catch(() => {
         this.warning = '记录保存失败。已停止后续调用，请核对本机副本。';
       })
@@ -196,10 +219,34 @@ export class WritingWorkshop implements StudyApi {
     return this.state(book.id);
   }
 
-  private async run(batch: Batch, order: StudyOrder) {
+  private async run(batch: Batch, order: Pick<StudyOrder, 'model' | 'effort'>) {
+    const { model, effort } = order;
     while (batch.queue.length && !batch.stopping) {
-      const item = batch.queue.shift()!;
-      const { model, effort, method } = order;
+      const job = batch.queue.shift()!;
+      const item = job.item;
+      batch.judging = undefined;
+      batch.method = undefined;
+      if ('pairing' in job) {
+        const result = await judgePair({
+          book: batch.book,
+          item,
+          order: { id: batch.book.id, numbers: [item.brief.number], pairing: job.pairing, model, effort },
+          base: this.store.base,
+          signal: batch.abort.signal,
+          adapter: this.adapter,
+          save: async (message) => {
+            batch.judging = item.brief.number + ' · ' + message;
+            await this.store.save(batch.book);
+          },
+        });
+        if (result.state !== 'completed') {
+          batch.stopping = true;
+          this.warning = item.brief.number + ' · ' + result.problem;
+        }
+        continue;
+      }
+      const { method } = job;
+      batch.method = method;
       const attempt: StudyAttempt = {
         id: uid('try'),
         method,
@@ -245,6 +292,7 @@ export class WritingWorkshop implements StudyApi {
           : error instanceof Error
             ? error.message.slice(0, 400)
             : '试写中断。';
+        this.warning = item.brief.number + ' · ' + methodLabels[method] + ' · ' + attempt.problem;
         // A failing adapter, limited quota or broken receipt must not waste the rest of the batch.
         batch.stopping = true;
       }
