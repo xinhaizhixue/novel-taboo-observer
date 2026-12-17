@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { memoryNotes } from '../../../src/shared/study-memory.js';
 import { decideStory } from '../story.js';
 import { AuthorProfileStore } from '../profile.js';
@@ -193,6 +194,7 @@ export async function runStudioWriter(ctx: StudyContext) {
     step.text = saved.content;
     step.hash = saved.hash;
     step.copy = project.activeManifest.projectId;
+    step.copyFolder = basename(project.activeRoot);
     step.localHints = proofHints(saved.content, 'submission').map((row) => row.reason + ' · ' + row.quote);
     await ctx.update('已核对初稿与保存版本');
     return step;

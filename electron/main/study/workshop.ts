@@ -13,6 +13,7 @@ import { now, SerialQueue, uid } from '../utils.js';
 import { CodexAdapter } from '../agents/codex.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import { type StudyContext, runStudioWriter } from './copies.js';
+import { editDraft, sourceDraft } from './edited.js';
 import { generalWriting } from './general.js';
 import { Notebooks } from './notebooks.js';
 
@@ -35,6 +36,7 @@ const orderSchema = z
   .strict();
 export const availableMethods: Method[] = [
   'D',
+  'E',
   'A',
   'B',
   'noSkills',
@@ -47,6 +49,7 @@ export const availableMethods: Method[] = [
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
+  if (context.attempt.method === 'E') return editDraft(context);
   if (['A', 'B'].includes(context.attempt.method)) return generalWriting(context);
   const initial = await runStudioWriter(context);
   context.attempt.finalHash = initial.hash;
@@ -102,6 +105,7 @@ export class WritingWorkshop implements StudyApi {
       const rows = book.items.filter((row) => order.numbers.includes(row.brief.number));
       if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
       for (const row of rows) {
+        if (order.method === 'E') sourceDraft(row, order.model, order.effort);
         if (
           (order.method === 'noPreference' && !row.brief.preference) ||
           (order.method === 'noMemory' && !row.brief.memories?.length)
@@ -159,6 +163,12 @@ export class WritingWorkshop implements StudyApi {
         signal.throwIfAborted();
         await this.execute({ base: this.store.base, adapter: this.adapter, item, attempt, signal, update });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
+        if (
+          ['B', 'E'].includes(method) &&
+          (!attempt.finalHash ||
+            !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
+        )
+          throw Error('没有与当前版本一致的审读结果。');
         attempt.state = 'completed';
       } catch (error) {
         attempt.state = signal.aborted ? 'cancelled' : 'failed';

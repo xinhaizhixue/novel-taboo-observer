@@ -151,6 +151,8 @@ export interface StudyStep {
   hash?: string;
   explanation?: string;
   copy?: string;
+  copyFolder?: string;
+  issues?: { accepted: number; total: number };
   localHints?: string[];
   reviewedHash?: string;
   answer?: string;

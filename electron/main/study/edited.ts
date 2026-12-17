@@ -1,0 +1,126 @@
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { StudyItem, StudyStep } from '../../../src/shared/writing-study.js';
+import { quickRead } from '../agents/quick-read.js';
+import { craft } from '../agents/writer-craft.js';
+import { readLimitedText } from '../limited-text.js';
+import { checkedPath, hashText, uid } from '../utils.js';
+import { studyChapter, studyCopy, type StudyContext } from './copies.js';
+import { compareTrial } from './general.js';
+import { permittedWindow, proseOnly, rawMaterials } from './manuscript.js';
+import { studyTurn } from './turn.js';
+
+export function sourceDraft(row: StudyItem, model: string, effort: string) {
+  const match = row.attempts.find(
+    (a) =>
+      a.method === 'D' &&
+      a.state === 'completed' &&
+      a.briefHash === row.hash &&
+      a.model === model &&
+      a.effort === effort
+  );
+  const step = match?.steps.find((s) => s.stage === '初稿');
+  if (
+    !match ||
+    !step ||
+    !step.text ||
+    !step.copy ||
+    !step.copyFolder ||
+    !/^book-[0-9a-f-]{36}$/.test(step.copyFolder) ||
+    step.hash !== match.finalHash ||
+    hashText(step.text) !== step.hash ||
+    !['completed', 'kept'].includes(step.task.state)
+  )
+    throw Error('请先用相同模型和推理力度完成本题的写作助手初稿，核对存稿后再审改。');
+  return { step, text: step.text };
+}
+
+export async function checkedDraft(base: string, row: StudyItem, model: string, effort: string) {
+  const draft = sourceDraft(row, model, effort);
+  const issue = '与写作助手交稿的本机副本不符，停止审改。';
+  const root = join(await checkedPath(base, 'copies'), draft.step.copyFolder!);
+  if (!(await lstat(root)).isDirectory()) throw Error(issue);
+  const read = async (path: string) =>
+    readLimitedText(await checkedPath(root, path), {
+      limit: 2 * 1024 * 1024,
+      invalid: issue,
+      tooLarge: issue,
+      singleLink: true,
+    });
+  if (
+    JSON.parse(await read('.novel/manifest.json')).projectId !== draft.step.copy ||
+    (await read(studyChapter(row.brief).path)) !== draft.text
+  )
+    throw Error(issue);
+  return draft;
+}
+
+/** Keep the Writer delivery immutable even if a revision wins. The decision is a current-version recheck, never a research vote. */
+export async function editDraft(ctx: StudyContext) {
+  const { item, attempt, base, signal } = ctx;
+  const { brief } = item;
+  const { step, text } = await checkedDraft(base, item, attempt.model, attempt.effort);
+  const { project, target: draft } = await studyCopy(base, { ...brief, selection: undefined }, text);
+  const initial: StudyStep = {
+    stage: '初稿',
+    text,
+    hash: draft.hash,
+    copy: project.activeManifest.projectId,
+    inherited: step.task.id,
+    task: { ...step.task, id: uid('reuse'), usage: undefined, calls: [], promptCharacters: 0 },
+    explanation: '逐字沿用本题写作助手的首次交稿。写作费用计在初稿。',
+  };
+  attempt.steps.push(initial);
+  attempt.finalHash = draft.hash;
+  await ctx.update('已核对初稿与独立副本');
+  const editable = permittedWindow(brief, draft).quote;
+  const materials = rawMaterials(brief);
+  const cold = !brief.history.length && !brief.references && !brief.manuscript && !brief.preference;
+  const check = quickRead({
+    content: text,
+    editable,
+    notes: cold ? undefined : materials,
+    sources: [...brief.history, brief.references, brief.manuscript].filter(
+      (x) => !!x && materials.includes(x)
+    ),
+  });
+  const reading = await studyTurn(
+    ctx,
+    {
+      role: 'observer',
+      stage: cold ? '本章试读' : '编辑与前文核对',
+      version: 'quick-read-1',
+      schema: check.schema,
+      prompt: check.prompt,
+    },
+    check.parse
+  );
+  if ((await project.readFile(draft.path)).hash !== draft.hash) throw Error('试读时原稿已变化，请重新核对。');
+  const { request, explanation, accepted, total } = reading.value;
+  reading.step.explanation = explanation;
+  reading.step.issues = { accepted, total };
+  reading.step.reviewedHash = draft.hash;
+  if (!request) {
+    await ctx.update('已读现稿，没有送改的意见');
+    return;
+  }
+  const second = await studyTurn(
+    ctx,
+    {
+      role: 'writer',
+      stage: '试改',
+      version: 'edit-once-1',
+      prompt: [
+        '你正在修订自己的中文小说。下列材料只供阅读，按作者要求和原作的语气判断意见是否值得采纳。不适合就交还原文。',
+        craft.revise,
+        materials,
+        '本章交稿全文\n' + text,
+        '读者或编辑的意见\n' + request,
+        '只交还下面这部分的完整正文，不带标题、说明、代码框，其他文字将保持不变。\n' + editable,
+      ].join('\n\n'),
+    },
+    proseOnly
+  );
+  signal.throwIfAborted();
+  await compareTrial(ctx, project, draft, materials, second);
+}

@@ -203,6 +203,7 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
             {chosen.hash && <p>保存摘要 {chosen.hash}</p>}
           </details>
           {chosen.inherited && <p>沿用已保存结果 · {chosen.inherited}</p>}
+          {chosen.issues && <p>共 {chosen.issues.total} 处意见 · 送改 {chosen.issues.accepted} 处</p>}
           {chosen.reviewedHash && <p>审阅版本 {chosen.reviewedHash.slice(0, 12)}</p>}
           <button aria-expanded={show} onClick={() => setShow(!show)}>
             {show ? '收起全文与意见' : '阅读全文与意见'}

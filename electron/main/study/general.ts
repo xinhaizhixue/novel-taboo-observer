@@ -116,6 +116,23 @@ export async function generalWriting(ctx: StudyContext) {
     },
     proseOnly
   );
+  await compareTrial(ctx, project, draft, materials, second);
+}
+
+/** Both full workflows have the same candidate allowance and the same blind publication gate. */
+export async function compareTrial(
+  ctx: StudyContext,
+  project: import('../project.js').ProjectService,
+  draft: import('../../../src/shared/types.js').FileReadResult,
+  materials: string,
+  second: { value: string; step: import('../../../src/shared/writing-study.js').StudyStep }
+) {
+  const {
+    base,
+    attempt,
+    item: { brief },
+    signal,
+  } = ctx;
   const trial = await studyCopy(base, { ...brief, selection: undefined }, draft.content);
   const candidate = await publishProse(trial.project, brief, trial.target, second.value, second.step, signal);
   if (candidate.hash === draft.hash) {

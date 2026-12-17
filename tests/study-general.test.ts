@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { it, expect, afterEach } from 'vitest';
@@ -43,7 +43,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
   const service = new WritingWorkshop(new Notebooks(base), adapter);
   const { book } = await service.register('测试', source);
   const launch = async (
-    method: 'A' | 'B' | 'D' | 'noLookup' | 'noMemory' | 'noPreference',
+    method: 'A' | 'B' | 'D' | 'E' | 'noLookup' | 'noMemory' | 'noPreference',
     retry = false
   ) => {
     await service.start({
@@ -58,7 +58,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
     await service.idle();
     return (await service.state()).book!.items[0].attempts.at(-1)!;
   };
-  return { calls, launch };
+  return { calls, launch, base };
 }
 const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
@@ -206,4 +206,84 @@ it('两组共享确认过的写法和原句。删除一项记忆的对照仍保�
   expect(d.calls[2].prompt).toContain('动作带出人物的迟疑');
   expect(d.calls[2].prompt).not.toContain('只告诉了一个人');
   for (const c of d.calls) expect(c.prompt).toContain('钥匙落在小仓库了。');
+});
+
+const firstDraft = JSON.stringify({ action: 'write', text: '改句。' });
+const opinion = {
+  kind: 'reading',
+  quote: '改句。',
+  evidence: '',
+  impact: '卡顿',
+  cause: '用词不当',
+  direction: '调整',
+};
+const report = (issues: unknown[] = [], keep = '改句。') =>
+  JSON.stringify({ reading: '阅读体验', keep, why: '原因', issues });
+it('审改复用同条件首次交稿，独立副本上试改并核对判断与最新保存版本', async () => {
+  const { calls, launch } = await fixture((n, prompt) => {
+    if (n === 1) return firstDraft;
+    if (n === 2) return report([opinion]);
+    if (n === 3) return '复句。';
+    return prompt.indexOf('改句。') < prompt.indexOf('复句。')
+      ? vote('改句。', '复句。', 'right')
+      : vote('复句。', '改句。');
+  });
+  await expect(launch('E')).rejects.toThrow('相同模型');
+  const draft = await launch('D');
+  const done = await launch('E');
+  expect(draft.state, draft.problem).toBe('completed');
+  expect(done.state, done.problem).toBe('completed');
+  expect(calls).toHaveLength(4);
+  expect(done.steps[0]).toMatchObject({ hash: draft.finalHash, inherited: draft.steps[0].task.id });
+  expect(done.steps[0].copy).not.toBe(draft.steps[0].copy);
+  expect(done.steps[1]).toMatchObject({ reviewedHash: draft.finalHash, issues: { accepted: 1, total: 1 } });
+  expect(done.steps[3]).toMatchObject({
+    hash: done.finalHash,
+    reviewedHash: done.finalHash,
+    text: '# 第2章\n\n前缀复句。后缀',
+  });
+  expect(calls[1].prompt).toContain('外部资料甲');
+  expect(calls[2].prompt).toContain('用词不当');
+  expect(calls[3].prompt).not.toContain('用词不当');
+});
+it('新开篇只发送正文，不把作者的剧情计划交给试读者', async () => {
+  const { calls, launch } = await fixture(
+    (n) => (n === 1 ? firstDraft : report()),
+    '【试写】X 题\n【要求】尚未公开的创作意图'
+  );
+  await launch('D');
+  const done = await launch('E');
+  expect(done.state, done.problem).toBe('completed');
+  expect(calls[1].prompt).not.toContain('尚未公开');
+  expect(calls).toHaveLength(2);
+  expect(done.steps[1].reviewedHash).toBe(done.finalHash);
+});
+it.each([{ kind: 'uncertain' }, { kind: 'continuity' }, { evidence: '别的资料' }, { quote: '后缀' }])(
+  '拿不准、没有旁证、范围外只留给作者 %o',
+  async (modifier) => {
+    const { calls, launch } = await fixture((n) =>
+      n === 1 ? firstDraft : report([{ ...opinion, ...modifier }])
+    );
+    await launch('D');
+    const result = await launch('E');
+    expect(result.state, result.problem).toBe('completed');
+    expect(result.steps[1].explanation).toContain('留给作者');
+    expect(calls).toHaveLength(2);
+  }
+);
+it('没有核实到原句不能算已审阅', async () => {
+  const { launch } = await fixture((n) => (n === 1 ? firstDraft : report([], '缺少')));
+  await launch('D');
+  const result = await launch('E');
+  expect(result.state).toBe('failed');
+  expect(result.steps[1].reviewedHash).toBeUndefined();
+});
+it('现场核对原稿，被外部修改时不发送旧版本', async () => {
+  const { calls, launch, base } = await fixture(() => firstDraft);
+  const d = await launch('D');
+  await writeFile(path.join(base, 'copies', d.steps[0].copyFolder!, 'manuscript', '第2章.md'), '已更新');
+  const result = await launch('E');
+  expect(result.state).toBe('failed');
+  expect(result.problem).toContain('副本不符');
+  expect(calls).toHaveLength(1);
 });

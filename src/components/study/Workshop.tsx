@@ -209,13 +209,15 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {chosen === 'B'
+                        {chosen === 'E'
+                          ? '核对同条件初稿，另存副本试读。开篇只读正文，有资料时兼查衔接。允许把有依据的意见送改一次，再匿名复核两稿。新增 1 至 3 次请求。'
+                          : chosen === 'B'
                           ? '通用模型读完整资料、写作、自查。必要时试改一次，匿名复核后取舍。每篇 2 至 4 次请求。'
                           : chosen === 'A'
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
                         随写提醒在本机执行，模型调用可能消耗额度。
-                        {chosen !== 'A' && chosen !== 'noLookup' && book.items.some(x=>studyReading(x.brief).ask) &&
+                        {chosen !== 'A' && chosen !== 'E' && chosen !== 'noLookup' && book.items.some(x=>studyReading(x.brief).ask) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">
