@@ -743,3 +743,30 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
     expect(call.prompt.includes('未选中区域乙。')).toBe(false);
   }
 });
+
+it.each(['A', 'B', 'D'] as const)(
+  '模型控制标记在编辑前拒收 %s，保留独立失败、用量与原始答复',
+  async (method) => {
+    const text = '测试内容。[im_end] 停顿 [im_sep]';
+    const reply = method === 'D' ? JSON.stringify({ action: 'write', text }) : text;
+    const { launch, calls } = await fixture(() => reply);
+    const task = await launch(method);
+    expect(task.state).toBe('failed');
+    expect(task.problem).toContain('控制标记');
+    expect(task.problem).not.toContain('测试内容');
+    expect(calls).toHaveLength(1);
+    expect(task.finalHash).toBeUndefined();
+    expect(task.steps[0].task.usage?.outputTokens).toBe(5);
+    expect(task.steps[0].rejected?.hash).toBe(hashText(reply));
+    expect(task.steps[0].text).toBeUndefined();
+  }
+);
+it('试改夹带模型标记时仍保留经通读的初稿，不送污染稿去匿名取舍', async () => {
+  const { launch, calls } = await fixture((n) => ['修改', review, '二次[im_start]'][n - 1]);
+  const run = await launch('B');
+  expect(run.state).toBe('failed');
+  expect(run.finalHash).toEqual(run.steps[0].hash);
+  expect(run.steps[1].reviewedHash).toEqual(run.finalHash);
+  expect(run.steps[2].rejected?.text).toBe('二次[im_start]');
+  expect(calls).toHaveLength(3);
+});

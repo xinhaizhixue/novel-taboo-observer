@@ -128,6 +128,22 @@ export async function captureTargets(project: ProjectService, input: AgentRunReq
 
 export type FileDelivery = { path: string; before: string; after: string; hash: string };
 
+// Check only model deliveries. An author may already have quoted protocol
+// tokens in a story. Do not alter or reject that text when editing elsewhere.
+const controlToken =
+  /<\|(?:im_(?:start|end|sep)|endoftext|(?:start|end)_header_id|eo[tm]_id|(?:begin|end)_of_text|channel|message|return|constrain|call)\|>|\[im_(?:start|end|sep)\]/gi;
+export function checkModelMarkers(before: string, after: string) {
+  const tokens = after.match(controlToken);
+  if (!tokens) return;
+  const counts = new Map<string, number>();
+  for (const mark of before.match(controlToken) ?? []) counts.set(mark, (counts.get(mark) ?? 0) + 1);
+  for (const mark of tokens) {
+    const remaining = counts.get(mark);
+    if (!remaining) throw Error('交稿中混入模型控制标记，本次未写入。请核对原稿后重试。');
+    counts.set(mark, remaining - 1);
+  }
+}
+
 function applyChanges(input: AgentRunRequest, source: FileReadResult, changes: z.infer<typeof change>[]) {
   const edits = changes
     .map(({ kind, original, replacement }) => {
@@ -179,6 +195,7 @@ function applyChanges(input: AgentRunRequest, source: FileReadResult, changes: z
     )
       throw new Error('改动会与选段外的文字合成新字符，已保留原稿。');
   }
+  if (input.role === 'writer') checkModelMarkers(source.content, result);
   confirmKeptLines(input.keepPassages, source.path, edits, result);
   if (!hasDraftedChapter(result)) throw new Error('交付后将只剩空章，已保留原稿。');
   if (hashText(result) === source.hash) throw new Error('本轮没有实际修改。');

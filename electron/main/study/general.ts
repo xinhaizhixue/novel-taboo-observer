@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { parseObject } from '../agents/structured-result.js';
 import { revisionChoice } from '../agents/revision-choice.js';
 import { type StudyContext, studyCopy } from './copies.js';
-import { assignment, permittedWindow, proseOnly, publishProse, rawMaterials } from './manuscript.js';
+import { assignment, permittedWindow, publishProse, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
 
 const version = 'general-1';
@@ -67,7 +67,7 @@ export async function generalWriting(ctx: StudyContext) {
         '\n\n'
       ),
     },
-    proseOnly
+    trialProse(brief.mode === 'continue' ? '' : (brief.selection ?? brief.manuscript))
   );
   const draft = await publishProse(project, brief, target, first.value, first.step, signal);
   attempt.finalHash = draft.hash;
@@ -114,7 +114,7 @@ export async function generalWriting(ctx: StudyContext) {
         format,
       ].join('\n\n'),
     },
-    proseOnly
+    trialProse(segment)
   );
   await compareTrial(ctx, project, draft, materials, second);
 }

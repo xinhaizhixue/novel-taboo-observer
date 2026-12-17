@@ -89,3 +89,25 @@ it('多章、整章非定点改稿和资料员保留逐条编辑校验', () => {
     expect(outputSchema(request).required).toContain('files');
   }
 });
+
+it.each(['[im_end]', '<|im_start|>', '<|endoftext|>', '[IM_SEP]', '<|start_header_id|>', '<|eot_id|>'])(
+  '写入前核对新出现的模型控制标记 %s，结构合法也不能静默截掉或直接写入',
+  (marker) => {
+    const text = '测试片段。' + marker + '后续。';
+    for (const request of [input, { ...input, mode: 'revise' as const, passage }])
+      expect(() => prepareWriting(request, targets, write(text))).toThrow(/控制标记/);
+    const edits = JSON.stringify({
+      summary: '调整',
+      files: [{ path, changes: [{ kind: 'replace', original: '后面。', replacement: text }] }],
+    });
+    expect(() => prepareWriting({ ...input, mode: 'polish' }, targets, edits)).toThrow(/控制标记/);
+  }
+);
+it('已有文字中的标记不阻断其他编辑，普通英文或括号不受影响', () => {
+  const before = content + '[im_end]';
+  const file = { ...targets.get(path)!, content: before, hash: hashText(before) };
+  const existing = new Map([[path, file]]);
+  const next = '“Final [end]，还是 [START]？”';
+  expect(prepareWriting(input, existing, write(next)).edits[0].after).toBe(before + '\r\n\r\n' + next);
+  expect(() => prepareWriting(input, existing, write(next + '[im_end]'))).toThrow(/控制标记/);
+});

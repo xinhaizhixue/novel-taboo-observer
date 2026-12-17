@@ -4,7 +4,7 @@ import type { AgentRunRequest, FileReadResult, Passage } from '../../../src/shar
 import type { StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
 import { proofHints } from '../../../src/shared/proofreading.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
-import { prepareDelivery } from '../agents/delivery.js';
+import { checkModelMarkers, prepareDelivery } from '../agents/delivery.js';
 import { hashText } from '../utils.js';
 import type { ProjectService } from '../project.js';
 import { studyChapter } from './copies.js';
@@ -17,6 +17,15 @@ export function proseOnly(message: string) {
   )
     throw new Error('未收到可直接阅读的正文，已保留原稿。');
   return prose;
+}
+
+/** Reject before marking a writing turn successful, including a proposed revision. */
+export function trialProse(existing: string) {
+  return (message: string) => {
+    const prose = proseOnly(message);
+    checkModelMarkers(existing, prose);
+    return prose;
+  };
 }
 
 export function assignment(brief: WritingBrief) {

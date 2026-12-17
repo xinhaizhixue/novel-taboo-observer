@@ -15,7 +15,7 @@ import { readLimitedText } from '../limited-text.js';
 import { checkedPath, hashText, uid } from '../utils.js';
 import { studyChapter, studyCopy, type StudyContext } from './copies.js';
 import { compareTrial } from './general.js';
-import { firstIncludedPage, permittedWindow, proseOnly, rawMaterials } from './manuscript.js';
+import { firstIncludedPage, permittedWindow, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
 
 export function sourceDraft(row: StudyItem, model: string, effort: string) {
@@ -189,7 +189,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
         '只交还下面这部分的完整正文，不带标题、说明、代码框，其他文字将保持不变。\n' + editable,
       ].join('\n\n'),
     },
-    proseOnly
+    trialProse(editable)
   );
   signal.throwIfAborted();
   await compareTrial(ctx, project, draft, materials, second);
