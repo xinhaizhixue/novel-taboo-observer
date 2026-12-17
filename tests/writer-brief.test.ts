@@ -1,0 +1,100 @@
+import { expect, it } from 'vitest';
+import type { AgentRunRequest, ContextItem } from '../src/shared/types';
+import { taskPrompt } from '../electron/main/agents/prompts';
+import { invocationPreview } from '../electron/main/agents/invocation';
+import { planAttempt } from '../electron/main/agents/attempt-plan';
+import { selectSkills } from '../electron/main/agents/capabilities';
+import { outputInstructions } from '../electron/main/agents/writer-output';
+import { previewMaterial } from '../src/shared/context-preview';
+
+const current = 'manuscript/第1章.md';
+const setup = (objective: string, text = '当前章内容'): AgentRunRequest => ({
+  objective,
+  scope: [current],
+  mode: 'continue',
+  adapterId: 'codex',
+  role: 'writer',
+  completionCriteria: [],
+  contextPack: {
+    items: [
+      { kind: 'current-buffer', source: current, title: '原稿', content: text, included: true },
+      {
+        kind: 'canon',
+        source: 'canon/设定.md',
+        title: '设定',
+        content: '引用里的情绪、冲突与回收',
+        included: true,
+      },
+      { kind: 'author-note', content: '撤回的要求', included: false },
+    ],
+    gaps: [],
+    stage: '开篇和前三章',
+  } as never,
+});
+const ids = (input: AgentRunRequest) => selectSkills(input).map((s) => s.id);
+it.each([
+  ['让前文伏笔兑现', 'payoff'],
+  ['三人对话', 'ensemble'],
+  ['保持克制', 'emotion'],
+  ['写一场追击', 'action'],
+  ['先构思再写', 'routes'],
+  ['安静的日常', 'still'],
+  ['让他左右为难', 'choice'],
+])('场景提示只按当次意图加载，预览和发送一致 %s', (intent, id) => {
+  const input = setup(intent);
+  expect(ids(input)).toEqual(['writer.continue', id]);
+  const prompt = taskPrompt(input) + '\n\n' + outputInstructions(input);
+  const preview = invocationPreview(input);
+  for (const method of preview.methods) expect(prompt).toContain(method.guidance);
+  const { record } = planAttempt({ id: 'text', prompt, startHashes: {}, writable: true, input });
+  expect(record.appliedSkills).toEqual(preview.methods.map((s) => s.label));
+  expect(record.writerFormat).toBe(preview.writerFormat);
+  expect(prompt).not.toMatch(/撤回的要求|git add|\.novel|replacement/);
+  expect(prompt.indexOf('当前章内容')).toBeGreaterThan(prompt.indexOf('引用里的'));
+});
+it('开篇和自然接写分开，不从小说内容、举例、否定要求加载额外场景', () => {
+  expect(ids(setup('接下去', '# 第1章\n\n'))).toEqual(['writer.continue', 'opening']);
+  expect(ids(setup('不写追击。原句“安静”。不要刻意回收。'))).toEqual(['writer.continue']);
+  expect(ids(setup('保持克制，安排多人在场，最后给他一个抉择。'))).toEqual(['writer.continue', 'choice']);
+  expect(ids({ ...setup('伏笔回收'), mode: 'polish' })).toEqual(['writer.polish']);
+});
+it('作者补充和档案先于原文，原文、候选和确认分开，不发送记录标识', () => {
+  const input = setup('接下去');
+  const row: ContextItem = {
+    id: 'X',
+    kind: 'workbench-state',
+    source: '.novel/events/',
+    title: '作品记录',
+    reason: '',
+    characters: 1,
+    included: true,
+    content: JSON.stringify({
+      relevantFacts: [
+        {
+          id: 'internal-key',
+          status: 'author-confirmed',
+          statement: '确认的事实',
+          category: 'character',
+          subject: '甲',
+          scope: '知情范围有限',
+        },
+        {
+          status: 'agent-inferred',
+          statement: '未经证实',
+          category: 'knowledge',
+          subject: '乙',
+          when: '事后',
+        },
+        { status: 'ai-suggested', statement: '尚未决定', category: 'promise', subject: '丙', thread: 'open' },
+      ],
+    }),
+  };
+  input.contextPack!.items.push(row);
+  const prompt = taskPrompt(input);
+  expect(prompt).toContain(previewMaterial(row));
+  for (const word of ['作者确认', '推断', '候选', '事后', '知情范围有限', '尚未决定'])
+    expect(prompt).toContain(word);
+  expect(prompt).not.toMatch(/internal-key|relevantFacts|events\//);
+  row.content = '{';
+  expect(() => taskPrompt(input)).toThrow();
+});

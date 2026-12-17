@@ -7,7 +7,7 @@ import type { PendingText, UnsentText } from '../lib/unsent-text';
 import { reviewCost, previewSettingsChanged } from '../shared/review-policy';
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronRight, CircleAlert } from 'lucide-react';
-import { previewMaterial, decisionLabel } from '../lib/context-preview';
+import { previewMaterial, decisionLabel } from '../shared/context-preview';
 import type { ContextPack, ContextItem, Settings } from '../shared/types';
 import { addAuthorContextNote, setContextItemIncluded } from '../lib/context-pack';
 import { chapterQuery } from '../shared/natural-sort';

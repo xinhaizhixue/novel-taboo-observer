@@ -1,10 +1,12 @@
 import { readsManuscript, readingDepthFor } from '../../../src/shared/reading-ref.js';
 import { writingHints } from './style-context.js';
-import type { AgentRole, AgentRunRequest, ObserverRunRequest, WritingMode } from '../../../src/shared/types.js';
+import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
+import { craft, sceneFocus } from './writer-craft.js';
+import type { AgentRole, AgentRunRequest, ObserverRunRequest } from '../../../src/shared/types.js';
 import { ASSISTANTS, WRITING_ACTIONS } from '../../../src/shared/creative-actions.js';
 
 /** Only selected modules go on the wire. Permissions, version checks and evidence validation live outside prompts. */
-export const CAPABILITY_VERSION = '2026.12.17.40';
+export const CAPABILITY_VERSION = '2026.12.17.41';
 export const EXPLANATION_VERSION = '2026.12.16.6';
 // A different follow-up or revision instruction should not by itself
 // invalidate a paid reading with the same inputs and no rechecks.
@@ -29,24 +31,6 @@ export function readingVersion(
   return '2026.12.17.' + (20 + variant);
 }
 export type Skill = { id: string; label: string; text: string };
-
-const craft: Record<WritingMode, string> = {
-  continue:
-    '顺着停笔前最后一个尚未结束的动作、念头或选择往下走。人物当下想要什么，为什么会在此刻这么做？用他能看到的细节写出变化的分量。已有冲突可以有一次小的兑现，章末推进故事也可以只改变两个人的关系。无需预告下一章、补齐套路或强造悬念。',
-  revise:
-    '改动范围限于作者指出的问题。补入动作后，连读上一句、改句和下一句，听得出是谁在做、谁在说吗？保住刻意的回环。若仍像罗列步骤，试着省去显然的一步，或让对方的反应接住动作。比较哪种更合人物此刻的心思，别只换近义词、堆修饰。保留有意留白。要求互斥或会损失原有口气时，保留原文并说明。',
-  polish:
-    '先听原句的停顿，再理顺读第二遍才能懂的指代、语序和衔接。保留原有用词的锋芒和有意重复，不加剧情，不为书面化抹掉口气。能靠语序解决就别再加一句解释。',
-  rewrite:
-    '按本次要求重组场景的起因、视点与结果，允许改变叙述次序、压低或推迟信息。重写需要改变读者实际经历的过程。保住被点名的细节和下一场赖以成立的事实，不做逐句同义替换。',
-  expand:
-    '从作者指定的瞬间向内展开。选出人物此刻会留意的细节、错过的反应或被阻住的动作，让读者体验选择的迟疑与后果。保持原本时长感和事实边界，不以概括、背景说明或堆形容词拉长。',
-  compress:
-    '优先删掉重复交代、动作后多余的解释和不改变局势的往复。合并意思相近的句子后，复核时间、空间、视点和对白的接缝。保住呼吸、关键意象和让下一步成立的因果，不把场景缩成梗概。',
-  dialogue:
-    '先分清双方各想从对方那里得到或瞒过什么。让话轮接住前一句的压力，允许有依据的岔开与沉默。通过人物常用的称呼、用词和不肯说的内容区分声音，保留潜台词，避免靠口头禅和旁白翻译情绪。',
-  baseline: '',
-};
 
 const specialists: Record<Exclude<AgentRole, 'writer' | 'observer'>, string> = {
   navigator:
@@ -140,12 +124,15 @@ function writingFocus(input: AgentRunRequest): Skill[] {
     })
     .sort((a, b) => a.source - b.source || a.clause - b.clause || a.offset - b.offset);
   skills.push(...selected.slice(0, input.passage ? 1 : 2).map((row) => row.skill));
+  const focus=sceneFocus(input,hints);
+  if(focus)skills.push(focus);
   if (input.passage) return skills;
-  if ((input.mode ?? 'continue') === 'continue' && /灵感|开书|起步|开篇/.test(input.contextPack?.stage ?? ''))
+  if ((input.mode ?? 'continue') === 'continue' && /灵感|开书|起步|开篇/.test(input.contextPack?.stage ?? '') &&
+      !input.contextPack?.items.some(row=>row.included&&row.kind==='current-buffer'&&hasDraftedChapter(row.content)))
     add(
       'opening',
       '试写开篇',
-      '用能让人跟住某个人的具体处境进入作品。先让读者产生好奇，留待决定的远期走向保持开放。'
+      '从这个人过日子、办事或看世界的独特方式里找入口。先让读者愿意跟他待在一起，不必急着交代身世、预告命运。'
     );
   return skills;
 }

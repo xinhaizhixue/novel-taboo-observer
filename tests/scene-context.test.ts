@@ -139,7 +139,7 @@ it('尚未采纳的意见和暂缓事项不劫持接写，作者明确保留的�
 import { EventChanges } from '../electron/main/events';
 import { recordGoal, recordProposal } from '../electron/main/decisions';
 import { prepareAuthorMaterials } from '../electron/main/agents/author-materials';
-import { previewMaterial } from '../src/lib/context-preview';
+import { previewMaterial } from '../src/shared/context-preview';
 import { goalsAt } from '../src/shared/creative-goals';
 import type { WorkbenchApi } from '../src/shared/types';
 

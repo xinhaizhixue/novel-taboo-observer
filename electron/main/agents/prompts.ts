@@ -1,4 +1,5 @@
 import { feedbackKeys, feedbackForPrompt } from './author-memory.js';
+import {writerBrief} from './writer-brief.js';
 import {criteriaFor} from './invocation.js';
 import {readsManuscript,readingInstructions} from './reading.js';
 import { selectSkills } from './capabilities.js';
@@ -49,10 +50,9 @@ export function taskPrompt(input: AgentRunRequest) {
     const current = input.contextPack?.items.find(item=>item.included && item.kind==='current-buffer');
     return [input.objective, '当前章 '+(current?.source??paths[0]??'')+(current?.truncated?'（节选）':''),current?.content??''].join('\n');
   }
-  const writer=input.role==='writer';
+  if(input.role==='writer')return writerBrief(input,criteriaFor(input));
   const research=input.role==='researcher';
-  const permission=writer ? '只交付这些正文文件的改动 '+paths.join('、') :
-    research && paths.length ? '工作台只能写入以下研究资料范围：'+paths.join('、')+'。新文档用 append，已有资料增补或订正用 replace。' :
+  const permission=research && paths.length ? '工作台只能写入以下研究资料范围：'+paths.join('、')+'。新文档用 append，已有资料增补或订正用 replace。' :
     '只读。把结论和候选交给作者，不能改动文件或确认设定。';
   const criteria=criteriaFor(input);
   const notes=input.contextPack?.items.filter(item=>item.included&&item.kind==='author-note').map(item=>item.content)??[];
@@ -67,7 +67,6 @@ export function taskPrompt(input: AgentRunRequest) {
       '未授权联网或使用外部工具。',
     ...selectSkills(input).map(skill=>skill.text),
     ...(readsManuscript(input.role)?[readingInstructions(input.role)]:[]),
-    ...(writer?['保持人物各自的口气和叙述距离。交付前把改动与两侧原文连读，听清谁在接谁的话，顺着动作看物件落在谁手里，人物凭什么在此刻改变主意。只修读者确实会卡住的接缝。保留有意留白、顿挫与歧义，少用清单、重复的小动作或总结句代替场景。']:[]),
     context(input.contextPack,true)
   ].join('\n\n');
 }

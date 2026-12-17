@@ -101,9 +101,9 @@ export function writingHints(input: AgentRunRequest) {
       .filter((row) => row.kind === 'canon' && styleFile(row.source))
       .map((row) => activeStyleText(row.content)),
   ].map(directions);
-  function rank(pattern: RegExp) {
+  function rank(pattern: RegExp, currentOnly = false) {
     // A selection can request a genre, but it does not inherit the book's genre checklist.
-    const sources = input.passage ? signals.slice(0, current.length) : signals;
+    const sources = input.passage || currentOnly ? signals.slice(0, current.length) : signals;
     for (let i = 0; i < sources.length; i++) {
       const parts = sources[i];
       for (let j = parts.length - 1; j >= 0; j--) {

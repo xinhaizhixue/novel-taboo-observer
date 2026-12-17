@@ -1,0 +1,75 @@
+import type { AgentRunRequest, WritingMode } from '../../../src/shared/types.js';
+import type { Skill } from './capabilities.js';
+import type { writingHints } from './style-context.js';
+
+export const craft: Record<WritingMode, string> = {
+  continue:
+    '有前文时先接住它的语气和未尽的事。人物当下想要什么，习惯怎样去要，哪些话到了这个人面前反而说不出？从他会留心的地方写。顺着上一句的余意起下一句，读者已经尝到的滋味，不妨让它留着。章末推进故事或只留一段日常，随作品本身的呼吸。',
+  revise:
+    '按作者指出的问题确定改动范围。连着上一句和下一句读，哪里真会绊住？补信息时可以换个落脚处，试着用对方的反应接住上句，别把新修饰都挂在一个名词前。辨别机械罗列步骤和刻意的回环，原句更好就保留。',
+  polish:
+    '按原来的声音把前后几句念一遍。只动会让人倒回去读的地方，必要时挪动词序、换主语或停顿。照顾方言、语病里的口气和有意重复，原句更好就留下。',
+  rewrite:
+    '找出作者想改变的阅读感受。可以换进场时机、信息先后或人物追求目的的办法，让他在新的过程中自己做出选择。复核必须留下的细节和下场戏的起因。',
+  expand:
+    '在指定的一瞬多待一会儿。这个人有心看什么，又错过什么？让动作遇到具体的人和物，写出当时的迟疑或兴味。保住原来的时长感、声音和事实。',
+  compress:
+    '先找最舍不得丢的一句。删减重说、预告和事后解释，保住动作缘由、对白停顿和情绪落脚。连读删口两边，仍能跟着人走过去吗？',
+  dialogue:
+    '让每句话都能听出在对谁说。两个人未必想谈同一件事。谁会抢着替谁说完，谁只肯答其中半句？沿用各自熟悉的说法和称呼，给读者听出话外音的余地。',
+  baseline: '',
+};
+const scenes: Array<Skill & { pattern: RegExp }> = [
+  {
+    id: 'payoff',
+    label: '回收与回报',
+    pattern: /伏笔|兑现|回收|揭晓|高潮|阶段回报|真相大白/gu,
+    text: '顺着读者记得的旧细节，让它在眼下的选择中起作用。分清谁当时就知道，谁到现在才懂。让得到或失去的东西改变下一步，留给读者认出来的乐趣。',
+  },
+  {
+    id: 'action',
+    label: '行动与方位',
+    pattern: /追逐|追击|交手|逃脱|突围|打斗|动作戏|混战|巷战|行动场面/gu,
+    text: '跟住视点人物此刻能听见、够到和来不及做的事。复杂处先让读者摸清彼此的位置，再从前一招的后果长出下一招。',
+  },
+  {
+    id: 'ensemble',
+    label: '多人对话',
+    pattern: /多人|群像|三人对话|众人|群戏|轮番|七嘴八舌/gu,
+    text: '让在场的人各有要办的事和不便说的话。谁听岔了，谁装作没听见，谁一开口就让别人换了说法？不必依次发言。',
+  },
+  {
+    id: 'emotion',
+    label: '情绪延续',
+    pattern: /情绪|伤心|难过|克制|动人|情感积累|感动|激动|压抑|委屈|心疼/gu,
+    text: '给感情一点来路。留意人物照旧想做却做不下去，或者出乎意料做得很在行的事。让刚受的那一下影响后来怎么看人、怎么说话，点到多深听原作的。',
+  },
+  {
+    id: 'still',
+    label: '日常与留白',
+    pattern: /安静|日常|平静|松弛|闲笔|慢下来|舒缓/gu,
+    text: '允许一件日常小事按自己的时间发生。兴趣可以落在人物独有的讲究、彼此的默契、周遭的声音和空闲里。无需额外安排冲突或转折。',
+  },
+  {
+    id: 'choice',
+    label: '关键选择',
+    pattern: /关键选择|抉择|左右为难|两难|背叛|决裂/gu,
+    text: '让另一条路也真的走得通。读者能从这个人过去做过的事，看出他为什么偏偏舍不下这点东西，也能看到他为此放掉了什么。',
+  },
+  {
+    id: 'routes',
+    label: '构思后试写',
+    pattern: /先构思|想几种|多想几种|不同走法|不同方向|几种可能/gu,
+    text: '可以先在心里试两种后果不同的走法，挑更贴近作者本意、更像这些人会做的一种写下去。只交完整的那一稿。',
+  },
+];
+export function sceneFocus(input: AgentRunRequest, hints: ReturnType<typeof writingHints>) {
+  if (input.mode === 'polish' || input.mode === 'compress' || input.mode === 'revise') return;
+  const best = scenes
+    .flatMap(({ pattern, ...skill }) => {
+      const rank = hints.rank(pattern, true);
+      return rank ? [{ skill, ...rank }] : [];
+    })
+    .sort((a, b) => a.source - b.source || b.clause - a.clause || a.offset - b.offset)[0];
+  return best?.skill;
+}

@@ -1,8 +1,7 @@
-import { decisionTitle } from '../shared/work-scope';
-import { STORY_GROUPS, FACT_STATUS, threadLabel } from '../shared/story';
-import type { ContextItem, StoryFact, ReviewDimension, ReviewEvidence } from '../shared/types';
-import { REVIEW_DIMENSIONS } from '../shared/constants';
-import { chapterLabel } from './format';
+import { chapterLabel, decisionTitle } from './work-scope.js';
+import { STORY_GROUPS, FACT_STATUS, threadLabel } from './story.js';
+import type { ContextItem, StoryFact, ReviewDimension, ReviewEvidence } from './types.js';
+import { REVIEW_DIMENSIONS } from './constants.js';
 
 export function decisionLabel(row: ContextItem) {
   if (row.kind !== 'author-feedback' || row.unmatched) return;
@@ -71,7 +70,7 @@ function factPreview(fact: StoryFact & { scope?: string }) {
 }
 // Keep the same words as the request. Summarizing a task by its title alone
 // hides its assumptions and decisions, which can make a spoiler hard to detect.
-export function previewMaterial(row: ContextItem) {
+export function previewMaterial(row: ContextItem, strict = false) {
   if (!['author-feedback', 'workbench-state', 'author-profile'].includes(row.kind)) return row.content;
   try {
     const data = JSON.parse(row.content);
@@ -126,6 +125,7 @@ export function previewMaterial(row: ContextItem) {
       );
     return lines.join('\n\n') || '没有相关记录。';
   } catch {
+    if(strict) throw new Error('记录格式有误，请重新准备材料。');
     return '记录格式有误，请重新准备材料。';
   }
 }
