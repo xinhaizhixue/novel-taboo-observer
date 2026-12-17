@@ -1,48 +1,64 @@
+import { linkedExclusions } from '../../../src/shared/linked-materials.js';
+import {checkKeptLines} from '../../../src/shared/kept-lines.js';
+import {writingBasis} from './writing-basis.js';
+import {ReviewInput} from './review-input.js';
+import {type EditorialAdvice, adviceLabel,revisedPlan} from '../../../src/shared/attempts.js';
+import {checkIntent,pinIntent,stageIntent} from './intent.js';
+import { authorGuidance } from '../author-guidance.js';
+import { previousSummary, invocationPreview } from './invocation.js';
+import {classifyOutcome} from './outcome.js';
+import {ASSISTANTS, editingPaths} from '../../../src/shared/creative-actions.js';
+import {failAttempt, interruptedAttempt, stoppedReport, UnrecordedAttempts} from './attempt-recovery.js';
+import {editedPassages} from './edited-passages.js';
+import {Launches,LaunchStopped,type Launch} from './launches.js';
+import {readsManuscript,ensureReading,readFindings} from './reading.js';
+import {reviewResult} from './review-result.js';
+import {EventChanges, type EventStore} from '../events.js';
+import {currentLocations} from '../relocation.js';
+import {acceptNavigationResult,acceptStyleResult,parseObject} from './structured-result.js';
+import { spotName } from './spot-check.js';
+import { measuredRun } from './usage.js';
+import { includedFeedback, selectedRuleEvidence } from './author-memory.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { appendFile, chmod, mkdir, readFile } from 'node:fs/promises';
+import {RunFiles,progressForAuthor,initialReplyTimeout} from './run-files.js';
+import {planAttempt,type StructuredResult} from './attempt-plan.js';
 import path from 'node:path';
-import { gunzip } from 'node:zlib';
-import { promisify } from 'node:util';
-import { createPatch } from 'diff';
-import type { AgentAdapterInfo, AgentEvent, AgentRunRequest, AgentTaskRecord, NavigationProposal, ObserverComment, ObserverRunRequest, StoryRoute } from '../../../src/shared/types.js';
+import type { AgentAdapterInfo, AgentEvent, AgentRunRequest, AgentTaskRecord, ObserverRunRequest } from '../../../src/shared/types.js';
 import { ProjectService } from '../project.js';
-import { AuthorProfileStore } from '../profile.js';
-import { makeAnchor } from '../observer.js';
-import { atomicWrite, exec, hashText, now, uid, writeJson } from '../utils.js';
+import { editableFile, requireEditableFile, validateWritePaths } from '../../../src/shared/work-scope.js';
+import { captureTargets, deliveryInstructions, prepareDelivery } from './delivery.js';
+import { SerialQueue, hashText, now, writeJson } from '../utils.js';
 import type { AdapterRunOptions, AgentAdapter } from './adapter.js';
 import { ClaudeAdapter } from './claude.js';
 import { CodexAdapter } from './codex.js';
-import { COLD_READING_SCHEMA, coldReadingPrompt, NAVIGATION_SCHEMA, OBSERVER_SCHEMA, STYLE_SCHEMA, observerPrompt, taskPrompt } from './prompts.js';
+import { COLD_READING_SCHEMA, coldReadingPrompt, observerPrompt, taskPrompt } from './prompts.js';
 
 import { compareNaturalPath } from '../../../src/shared/natural-sort.js';
-import { ContextAssembler } from '../context.js';
-import { addReviewReferences, buildReviewBundle, coldReadingGaps, finishReview, pendingReview, validateReviewQuotes, writerReviewOutcome } from '../literary-review.js';
+import { SelectedSourceError } from '../context.js';
+import { prepareAuthorMaterials, type CheckAuthorMaterials } from './author-materials.js';
+import { coldReadingGaps, pendingReview, writerReviewOutcome } from '../literary-review.js';
 import type { ReviewReport } from '../../../src/shared/types.js';
 import { signalAgent } from './terminate.js';
 import { withDeadline } from '../shutdown.js';
 import { normalizeReviewQuotes } from '../review-quotes.js';
 
+type Intent=Pick<AgentRunRequest,'role'|'objective'|'scope'|'allowNetwork'>;
+function matchingIntent(first:Intent,second:Intent){
+  if(first.role!==second.role||!!first.allowNetwork!==!!second.allowNetwork)return false;
+  if(first.role!=='observer' && first.objective.trim()!==second.objective.trim())return false;
+  return first.role==='memory-curator'||(!first.scope.length&&!second.scope.length)||scopesOverlap(first.scope,second.scope);
+}
+function alreadyRunning(input:Intent){
+  return new Error('相同的“'+ASSISTANTS[input.role].name+'”任务已经在运行。请等待结果或先停止，避免重复消耗。');
+}
+
 interface ActiveTask {
+  requestId?:string;
   cancellation?: Promise<void>;
   process: ChildProcessWithoutNullStreams;
   record: AgentTaskRecord;
   adapter: AgentAdapter;
   settled: Promise<void>;
-  sessionPersistence: Promise<void>;
-}
-
-function parseObject(value: string) {
-  const trimmed = value.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try { return JSON.parse(trimmed) as Record<string, unknown>; } catch {
-    const start = trimmed.indexOf('{');
-    const end = trimmed.lastIndexOf('}');
-    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
-    throw new Error('Agent 未返回可解析的结构化结果');
-  }
-}
-
-function allowedPath(file: string, scope: string[]) {
-  return scope.some((item) => file === item || file.startsWith(`${item.replace(/\/$/, '')}/`));
 }
 
 export function scopesOverlap(left: string[], right: string[]) {
@@ -53,76 +69,99 @@ export function scopesOverlap(left: string[], right: string[]) {
   }));
 }
 
-function strings(value: unknown) {
-  return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
-}
-
-function adapterFailure(exitCode: number, raw: string[]) {
-  const output = raw.join('\n');
-  if (/model requires a newer version of Codex/i.test(output)) return '当前 Codex CLI 版本过旧，无法运行已配置的模型。请升级 CLI，或通过 NOVEL_OBSERVER_CODEX_PATH 指定已安装的新版 Codex；工作台未自动切换模型。';
-  if (/failed to refresh available models:\s*timeout waiting for child process to exit|Codex 启动时刷新可用模型失败/i.test(output)) return 'Codex 启动时刷新可用模型失败；本次任务尚未执行。请确认 Codex 客户端的网络和模型可用后重试。';
-  if (/Agent 启动超过 \d+ 秒仍没有模型输出/i.test(output) || exitCode === 124) return 'Agent 启动后长时间没有模型输出，工作台已停止本次任务；正文没有被自动重跑，请检查 Agent 状态后重试。';
-  if (/readonly database|attempt to write a readonly database/i.test(output)) return 'Codex 的运行状态目录不可写；请检查 Agent 自己的安装目录权限。';
-  if (/not logged in|authentication|unauthorized|login required/i.test(output)) return 'Agent 尚未登录或登录已失效，请先在 Agent 自己的客户端重新登录。';
-  if (/operation not permitted/i.test(output)) return '系统拒绝 Agent 初始化或创建子进程；请检查 macOS 权限与运行环境。';
-  return `Agent 退出码 ${exitCode}`;
-}
-
-function reasoningEffortFor(role: AgentTaskRecord['role']): 'low' | 'medium' | 'high' {
-  if (['observer', 'memory-curator', 'style-coach'].includes(role)) return 'low';
-  if (['writer', 'researcher', 'release-assistant'].includes(role)) return 'medium';
-  return 'high';
-}
-
 export class AgentHub {
+  afterPublish?: (edits: import('./delivery.js').FileDelivery[]) => Promise<void>;
+  draftFor?: (path:string)=>string|undefined;
+  beforePublish?: (paths: string[]) => void;
+  validateStart?: (input:AgentRunRequest)=>void;
   onWriterCompleted?: (record: AgentTaskRecord) => void;
 
   async waitForTask(taskId: string) { await this.active.get(taskId)?.settled; }
   async waitForReviews() { await Promise.all([...this.active.values()].filter((task) => task.record.role === 'observer').map((task) => task.settled.catch(() => {}))); }
   private readonly adapters: Map<AgentAdapterInfo['id'], AgentAdapter>;
   private readonly active = new Map<string, ActiveTask>();
+  private readonly reading:ReviewInput;
+  private startingReview = false;
+  readonly launches=new Launches();
+  private readonly preparingIntents=new Set<AgentRunRequest>();
   private readonly startingWriters = new Map<string, string[]>();
+  private readonly unrecorded = new UnrecordedAttempts();
   private readonly records = new Map<string, AgentTaskRecord>();
+  private recordsFor = '';
+  private recordKey() {
+    if(!this.project.isActive)return '';
+    const {projectId, activeWorkId} = this.project.activeManifest;
+    return JSON.stringify([this.project.activeRoot, projectId, activeWorkId,this.project.localCopyId]);
+  }
   private readonly listeners = new Set<(event: AgentEvent) => void>();
 
-  constructor(private readonly appData: string, private readonly project: ProjectService, private readonly profile: AuthorProfileStore, adapters: AgentAdapter[] = [new CodexAdapter(), new ClaudeAdapter(), new CodexAdapter(process.env.NOVEL_OBSERVER_TRAEX_PATH || 'traex', false, undefined, 'traex')]) {
+  constructor(private readonly appData: string, private readonly project: ProjectService, adapters: AgentAdapter[] = [new CodexAdapter(), new ClaudeAdapter(), new CodexAdapter(process.env.NOVEL_OBSERVER_TRAEX_PATH || 'traex', false, undefined, 'traex')], private readonly decisions=new SerialQueue()) {
+    this.reading=new ReviewInput(appData,project,file=>this.draftFor?.(file));
     this.adapters = new Map(adapters.map((adapter) => [adapter.id, adapter]));
   }
 
   subscribe(listener: (event: AgentEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
-  get hasActiveTasks() { return this.active.size > 0 || this.startingWriters.size > 0; }
+  get hasActiveTasks() { return this.launches.busy || this.active.size>0; }
+  resetRecords() { this.records.clear(); this.recordsFor = this.recordKey(); }
+  invalidateRecord(taskId:string) {
+    if (!this.active.has(taskId)) this.records.delete(taskId);
+  }
   async record(taskId: string) {
+    if (this.recordsFor !== this.recordKey()) this.resetRecords();
     const cached = this.records.get(taskId);
     if (cached) return cached;
     const restored = (await this.project.state()).agentTasks.find((item) => item.id === taskId);
     if (restored) this.records.set(taskId, restored);
     return restored;
   }
+  async workspaceState() {
+    const store=this.project.eventStore;
+    if(!this.unrecorded.has(store))return this.project.state();
+    return this.decisions.run(async()=>{
+      const state=await this.project.state();
+      if(store!==this.project.eventStore)return state;
+      return this.unrecorded.reconcile(store,state,async(record,report)=>{
+        const changes=new EventChanges();
+        if(report)changes.add('review.report',report,'observer');
+        await this.finishAttempt(record,undefined,changes,store);
+      });
+    });
+  }
+
   async reconcileInterrupted() {
+    const changes=new EventChanges();
     const state = await this.project.state();
+    const versions=new Map(state.files.flatMap(file=>file.hash?[[file.path,file.hash] as const]:[]));
     for (const record of state.agentTasks.filter((item) => item.state === 'running' || item.state === 'queued')) {
       if (this.active.has(record.id)) continue;
-      const interrupted: AgentTaskRecord = { ...record, state: 'interrupted', endedAt: now(), error: '应用或 Agent 会话在任务完成前中断；工作台不会自动重跑，请先检查现有 diff。' };
+      const interrupted=interruptedAttempt(record,versions);
+      if(interrupted.state==='awaiting-author')interrupted.verifiedTextFiles=await this.verifiedTextFiles(interrupted.changedFiles);
       this.records.set(interrupted.id, interrupted);
-      await this.project.eventStore.append('agent.task', interrupted as never, 'system');
-      await this.syncCreativeTask(interrupted);
+      changes.add('agent.task',interrupted,'system');
+      await this.syncCreativeTask(interrupted,changes);
     }
     for (const report of (state.reviews ?? []).filter((item) => item.status === 'running')) {
       if (this.active.has(report.taskId)) continue;
-      const summary = '上次审阅在形成完整结论前中断；本次未自动重跑，请按当前版本重新审阅。';
+      const summary = '上次审阅在形成完整结论前中断。本次未自动重跑，请按当前版本重新审阅。';
       const interrupted: ReviewReport = {
         ...report, status: 'failed', completedAt: now(), summary,
         gaps: [...new Set([...report.gaps, '审阅没有存活的执行任务，未获得完整结论。'])]
       };
-      await this.project.eventStore.append('review.report', interrupted as never, 'system');
+      changes.add('review.report',interrupted,'system');
+    }
+    await changes.commit(this.project.eventStore);
+  }
+  private emit(event: AgentEvent) {
+    for (const listener of this.listeners) {
+      try { listener(event); } catch { console.warn('任务通知没有送到窗口。'); }
     }
   }
-  private emit(event: AgentEvent) { for (const listener of this.listeners) listener(event); }
   async list() { return Promise.all([...this.adapters.values()].map((adapter) => adapter.info())); }
 
   private async verifiedTextFiles(files: string[]) {
     const verified = [];
     for (const file of [...new Set(files)]) {
+      if(!editableFile(this.project.activeManifest,file))continue;
       try {
         const read = await this.project.readFile(file);
         verified.push({
@@ -137,154 +176,295 @@ export class AgentHub {
   }
 
   private reserveWriter(taskId: string, scope: string[], ignoreTaskId?: string) {
-    const activeCollision = [...this.active.entries()].find(([id, item]) => id !== ignoreTaskId && item.record.role === 'writer' && scopesOverlap(scope, item.record.scope));
+    const activeCollision = [...this.active.entries()].find(([id, item]) => id !== ignoreTaskId && scopesOverlap(scope, editingPaths(item.record)));
     const startingCollision = [...this.startingWriters.entries()].find(([id, item]) => id !== ignoreTaskId && scopesOverlap(scope, item));
-    const collision = activeCollision?.[1].record ?? (startingCollision ? { id: startingCollision[0], objective: '正在启动的 Writer' } : undefined);
-    if (collision) throw new Error(`Writer 已在重叠范围工作（${collision.objective}）。请等待完成或先停止任务，避免两个 Agent 同时改写正文。`);
+    const collision = activeCollision?.[1].record ?? (startingCollision ? { id: startingCollision[0], objective: '正在准备改稿' } : undefined);
+    if (collision) throw new Error(`已有助手在重叠范围工作（${collision.objective}）。请等待完成或先停止任务，避免同时改动这份稿件。`);
     this.startingWriters.set(taskId, scope);
   }
 
-  private async guardedEnvironment() {
-    if (process.platform === 'win32') return { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-    const directory = path.join(this.appData, 'agent-guard', 'bin');
-    await mkdir(directory, { recursive: true });
-    const target = path.join(directory, 'git');
-    const realGit = (await exec('/usr/bin/which', ['git'])).stdout.trim() || '/usr/bin/git';
-    const quoted = realGit.replaceAll("'", "'\\''");
-    const script = `#!/bin/sh\ncommand_name=""\nexpect_value=0\nfor arg in "$@"; do\n  if [ "$expect_value" = "1" ]; then expect_value=0; continue; fi\n  case "$arg" in\n    -C|-c|--git-dir|--work-tree|--namespace) expect_value=1 ;;\n    -*) ;;\n    *) command_name="$arg"; break ;;\n  esac\ndone\ncase "$command_name" in\n  status|diff|log|show|rev-parse|ls-files|ls-tree|cat-file|blame|grep|describe|name-rev|merge-base|for-each-ref|show-ref) exec '${quoted}' "$@" ;;\n  *)\n    echo "禁忌观察者：Agent 只允许 Git 只读查询；写操作须由作者在工作台明确授权。" >&2\n    exit 77\n    ;;\nesac\n`;
-    await atomicWrite(target, script);
-    await chmod(target, 0o755);
-    return { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH || ''}`, GIT_TERMINAL_PROMPT: '0' };
+  async runTask(input: AgentRunRequest, launch?:Launch):Promise<AgentTaskRecord> {
+    if(!launch)return this.launches.run(input.requestId,item=>this.runTask(input,item));
+    launch.check();
+    const key=input.creativeTaskId;
+    if (key && ([...this.preparingIntents].some(task=>task.creativeTaskId===key) ||
+      [...this.active.values()].some(task=>task.record.creativeTaskId===key)))
+      throw new Error('这项任务已经开始，请等待结果或停止本轮。');
+    if([...this.preparingIntents].some(task=>matchingIntent(task,input)))throw alreadyRunning(input);
+    this.preparingIntents.add(input);
+    try { return await this.prepareTask(input,launch); }
+    finally { this.preparingIntents.delete(input); }
   }
 
-  async runTask(input: AgentRunRequest) {
-    if (input.role === 'researcher' && input.scope.some((item) => item !== 'research' && !item.startsWith('research/'))) throw new Error('Researcher 只允许写入 research/ 范围');
-    const structured = ['navigator', 'architect'].includes(input.role) ? 'navigation' : ['memory-curator', 'style-coach'].includes(input.role) ? 'style' : undefined;
-    return this.start(input, taskPrompt(input), !['writer', 'researcher'].includes(input.role), undefined, structured);
+  private async prepareTask(input: AgentRunRequest,launch:Launch) {
+    const manifest = this.project.activeManifest;
+    if ((input.workId && input.workId !== manifest.activeWorkId) || (input.projectRoot && input.projectRoot !== this.project.activeRoot))
+      throw new Error('作品已切换，请重新指定写作目标。');
+    checkKeptLines(input,input.writePaths??input.scope);
+    if (input.allowNetwork && input.role !== 'researcher') throw new Error('只有作者单独开启的资料研究可以联网。');
+    if (!input.objective.trim()) throw new Error('请描述这次要做的事。');
+    if (input.chapterReplyId && (!input.onlyChapter || !input.parentRunId || !readsManuscript(input.role)))
+      throw new Error('上轮摘要仅限同章追问，请重新选择。');
+    if(input.publicRetryId&&!input.allowNetwork)throw new Error('公开问题须单独选择本轮是否联网。');
+    if(input.allowNetwork){
+      if(input.objective.length>1500||input.contextPack||input.writePaths?.length||input.readPaths?.length||
+        input.scope.length||input.parentRunId||input.creativeTaskId||input.passage||input.authorReviewId!==undefined||input.commentIds?.length)
+        throw new Error('公开资料检索只接受独立问题。请移除作品材料、改动范围和历史关联。');
+      // Separate request, no history or caller-controlled criteria. Never call the book assembler.
+      const request:AgentRunRequest={role:'researcher',adapterId:input.adapterId,objective:input.objective.trim(),
+        workId:manifest.activeWorkId,projectRoot:this.project.activeRoot,allowNetwork:true,trackIntent:input.trackIntent,
+        model:input.model,reasoningEffort:input.reasoningEffort,readPaths:[],writePaths:[],scope:[],completionCriteria:[]};
+      if(input.publicRetryId){
+        const state=await this.project.state();
+        const parent=state.agentTasks.find(row=>row.id===input.publicRetryId);
+        const task=state.tasks.find(row=>row.id===parent?.creativeTaskId);
+        if(!parent?.allowNetwork || parent.role!=='researcher'||parent.workId!==manifest.activeWorkId ||
+          !['failed','cancelled','interrupted'].includes(parent.state)|| !task || task.latestRunId!==parent.id ||
+          task.status==='cancelled'||task.authorAcceptedAt||revisedPlan(task))throw new Error('原公开问题已结束或不属于本书，请单独提出新问题。');
+        request.creativeTaskId=task.id;
+        request.taskVersion=task.updatedAt;
+        request.parentRunId=parent.id;
+      }
+      return this.start(launch,request,taskPrompt(request),true);
+    }
+    if (!!input.onlyChapter !== !!input.contextPack?.onlyChapter ||
+        (input.onlyChapter && (input.scope.length!==1 || input.scope[0]!==input.contextPack?.filePath)))
+      throw new Error('只读本章的材料范围有变化，请重新选择。');
+    const modifies = input.role === 'writer' || (input.role === 'researcher' && (input.writePaths ?? input.scope).length > 0);
+    const writePaths = modifies ? validateWritePaths(manifest, input.role, input.writePaths ?? input.scope) : [];
+    if (!modifies && input.writePaths?.length) throw new Error('只读助手不能改动文件。');
+    if (input.readPaths?.some(file => writePaths.includes(file))) throw new Error('同一文件不可同时设为只读参考与修改目标。');
+    if (input.contextPack?.projectId && (input.contextPack.projectId !== manifest.projectId || input.contextPack.workId !== manifest.activeWorkId))
+      throw new Error('上次预览来自其他作品，请重选材料。');
+    let originalPrimary:string|undefined;
+    let priorRound:AgentRunRequest['priorRound'];
+    if (input.parentRunId || input.creativeTaskId || input.authorReviewId!==undefined || input.commentIds?.length || input.readingRef) {
+      const state=await this.project.state();
+      const intent=checkIntent(state,input,writePaths);
+      if (linkedExclusions(state,input) && (!input.contextPack?.previewed || !input.contextPack.plan))
+        throw new Error('相关任务有排除项。请在“本轮材料”核对后再发起。尚未调用模型。');
+      input=pinIntent(input,intent);
+      if(intent.parent){
+        originalPrimary=intent.parent.primaryFile;
+        if(intent.parent.onlyChapter&&!input.onlyChapter)
+          throw new Error('单章追问不能扩大阅读范围，请另起一项任务。');
+        const origin = input.chapterReplyId && input.chapterReplyId!==intent.parent.id
+          ? state.agentTasks.find(row=>row.id===input.chapterReplyId) : undefined;
+        priorRound=previousSummary(intent.parent,input,origin);
+      }
+    }
+    const previous = input.contextPack;
+    const curate=input.role==='memory-curator';
+    if(curate)input={...input,readPaths:[],scope:[],passage:undefined};
+    const filePath = curate ? undefined : writePaths[0] || previous?.filePath || originalPrimary || input.readPaths?.[0];
+    if(!modifies && originalPrimary && originalPrimary!==filePath)
+      throw new Error('已切换文件，请回到原文继续或另起一项任务。');
+    for (const reference of input.readPaths ?? []) requireEditableFile(manifest, reference);
+    const current = filePath ? await this.project.readFile(requireEditableFile(manifest, filePath)) : undefined;
+    const previewBuffer = previous?.items.find(item => item.kind === 'current-buffer' && item.source === filePath);
+    const content = !modifies && filePath ? this.draftFor?.(filePath) ?? current?.content : current?.content;
+    if (!modifies && previewBuffer && (content === undefined || (previewBuffer.hash
+          ? hashText(content) !== previewBuffer.hash : previewBuffer.content !== content)))
+      throw new Error('预览后稿件有变化，请在当前版本重新准备材料。');
+    const {pack:contextPack,checkMaterials} = await prepareAuthorMaterials(this.project,{
+      task: input.objective, filePath, content, sourceKeys:previous?.sourceKeys, onlyChapter:input.onlyChapter, intent:input, passage: input.passage, role: input.role, mode: input.mode, readPaths: input.readPaths, writePaths,
+      budget: Math.min(80_000, Math.max(previous?.budget ?? 28_000, writePaths.length * 8_000))
+    }, previous).catch((cause: unknown) => {
+      if (cause instanceof SelectedSourceError) throw new Error(cause.message + '本轮没有调用模型。', { cause });
+      throw cause;
+    });
+    if (modifies && previous && writePaths.some(path => {
+      const old = previous.items.find(item => item.source === path && item.hash);
+      return old && old.hash !== contextPack.items.find(item => item.source === path)?.hash;
+    })) throw new Error('预览之后原稿已变化，请重新预览当前稿再发起。');
+    if(previous?.previewed && (!previous.inputHash || previous.inputHash!==contextPack.inputHash))
+      throw new Error('预览后资料或作者取舍有变化，请点“本轮材料”重新核对。尚未调用模型。');
+    input = { ...input, priorRound, workId: manifest.activeWorkId, contextPack, writePaths, scope: modifies ? writePaths : input.scope };
+    if(previous?.previewed && previous.plan && previous.plan.signature!==invocationPreview(input).signature)
+      throw new Error('助手、写作要求或交稿方式已变化，请点“本轮材料”核对后再发起。尚未调用模型。');
+    const omitted=(input.readPaths||[]).filter(name=>!contextPack.items.some(row=>row.source===name&&(row.included||row.manual)));
+    if(omitted.length)throw new Error('指定的参考材料没有完整加入，请检查文件或减少所选章节。');
+    ensureReading(input);
+    const structured = ['navigator', 'architect'].includes(input.role) ? 'navigation' : input.role==='memory-curator' ? 'style' : readsManuscript(input.role)?'reading':undefined;
+    if(structured==='style'){
+      const feedback=includedFeedback(contextPack);
+      if(selectedRuleEvidence(feedback.map(entry=>entry.id),feedback).length<2)
+        throw new Error('还需要至少两处不同原文上的作者取舍理由。可以直接记录已确定的写作习惯，本次没有调用模型。');
+    }
+    return this.start(launch,input, taskPrompt(input) + (modifies ? '\n\n' + deliveryInstructions(input) : ''), !modifies, undefined, structured,checkMaterials);
   }
 
   private async waitForConcurrentWriters(taskId: string) {
-    const running = () => [...this.active.entries()].some(([id, task]) => id !== taskId && task.record.role === 'writer');
+    const running = () => [...this.active.entries()].some(([id, task]) => id !== taskId && editingPaths(task.record).length>0);
     if (!running()) return;
-    this.emit({ taskId, type: 'message', at: now(), payload: '审读已返回，正在等待同期 Writer 结束，以核对正文改动归属。' });
+    this.emit({ taskId, type: 'message', at: now(), payload: '审读已返回，正在等待同期改稿结束，以核对文件改动。' });
     while (running() && this.active.get(taskId)?.record.state !== 'cancelled') await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
-  private async writerComparison(writer: AgentTaskRecord) {
-    const pieces: string[] = [];
-    let remaining = 40_000;
-    for (const filePath of writer.changedFiles) {
-      const hash = writer.startHashes[filePath];
-      if (!hash || hash === 'missing') { pieces.push(`${filePath}：新文件，没有改前正文。`); continue; }
-      try {
-        const blob = path.join(this.appData, 'recovery', this.project.activeManifest.projectId, 'blobs', `${hash}.gz`);
-        const before = (await promisify(gunzip)(await readFile(blob))).toString('utf8');
-        if (hashText(before) !== hash) throw new Error('恢复副本与任务基线不匹配');
-        const after = await this.project.readFile(filePath);
-        const difference = createPatch(filePath, before, after.content, 'Writer开始前', '当前正文', { context: 2 });
-        const part = difference.slice(0, Math.max(0, remaining));
-        pieces.push(part + (part.length < difference.length ? '\n[差异预算不足，后部省略；不得据此断言全部要求已完成]' : ''));
-        remaining -= part.length;
-      } catch { pieces.push(`${filePath}：改前版本不可用，不能验证改写是否充分。`); }
+  async runObserver(input: ObserverRunRequest,launch?:Launch):Promise<AgentTaskRecord> {
+    if(!launch)return this.launches.run(input.requestId,item=>this.runObserver(input,item));
+    launch.check();
+    if (this.startingReview || [...this.active.values()].some(item => item.record.role === 'observer'))
+      throw new Error('已有审阅正在进行，请等本次结束。');
+    this.startingReview = true;
+    const store=this.project.eventStore, workId=this.project.activeManifest.activeWorkId;
+    try {
+      const prepared=await this.reading.prepare(input,launch);
+      if(store!==this.project.eventStore||workId!==this.project.activeManifest.activeWorkId)
+        throw new Error('作品已切换，请在当前作品重新审阅。');
+      if('cached' in prepared)return prepared.cached;
+      const {run,input:reading,prompt}=prepared;
+      try { return await this.start(launch,run,prompt,true,reading,undefined,prepared.checkMaterials); }
+      catch(error){
+        if(reading.reportId && !this.records.has(launch.id))await store.append('review.report',{
+          ...pendingReview(reading,launch.id),status:error instanceof LaunchStopped?'cancelled':'failed',
+          completedAt:now(),summary:error instanceof Error?error.message:String(error)
+        },'observer',workId);
+        throw error;
+      }
     }
-    return pieces.join('\n');
+    finally { this.startingReview = false; }
   }
 
-  async runObserver(input: ObserverRunRequest) {
-    input = { ...input, quoteNormalizations: [] };
-    if (input.sourceWriterTaskId) {
-      const writer = await this.record(input.sourceWriterTaskId);
-      if (writer?.role === 'writer') input = { ...input, writingRequirements: `${writer.objective}\n完成条件：${writer.completionCriteria.join('；')}`, writingComparison: await this.writerComparison(writer) };
-    }
-    // Rebuild evidence in the trusted backend; never trust caller-supplied coverage.
-    input = { ...input, bundle: await buildReviewBundle(this.project, input), reportId: input.mode === 'explain' ? undefined : uid('review') };
-    if (!input.contextPack) input.contextPack = await new ContextAssembler(this.project).build({ task: '逐项文学审阅：人物、语言与连续性', filePath: input.snapshot.filePath, content: input.snapshot.content, budget: 20_000 });
-    if (input.contextPack) {
-      const items = input.contextPack.items.filter((item) => !['manuscript', 'current-buffer'].includes(item.kind));
-      input.contextPack = { ...input.contextPack, items, characters: items.filter((item) => item.included).reduce((sum, item) => sum + item.characters, 0) };
-    }
-    const run: AgentRunRequest = { model: input.model, reasoningEffort: input.reasoningEffort, adapterId: input.adapterId, role: 'observer', objective: `${input.bundle!.scope === 'sequence' ? '联合审阅' : '逐项精读'} ${input.snapshot.filePath}`, scope: input.bundle!.sources.map((source) => source.filePath), completionCriteria: ['完成六个维度的有证据审阅；缺项、失效或未定位意见不能宣布通过'], contextPack: input.contextPack };
-    try { return await this.start(run, observerPrompt(input), true, input); }
-    catch (error) {
-      if (input.reportId) await this.project.eventStore.append('review.report', { ...pendingReview(input, ''), status: 'failed', completedAt: now(), summary: String(error) } as never, 'observer');
-      throw error;
-    }
+  /** One durable launch. If a write is interrupted, recovery never sees
+   * a half-created task, forwarded opinion or unattached running report. */
+  async beforeStart(record:AgentTaskRecord,input:AgentRunRequest,observer?:ObserverRunRequest,check?:()=>void,checkMaterials?:CheckAuthorMaterials){
+    const store=this.project.eventStore;
+    const source=observer?'observer':'agent';
+    const withIntent=!observer&&(input.trackIntent||input.creativeTaskId||input.parentRunId||input.authorReviewId!==undefined||input.commentIds?.length);
+    const register=async()=>{
+      check?.();
+      this.validateStart?.(input);
+      const changes=new EventChanges();
+      if(withIntent)stageIntent(changes,await this.project.state(),record,input);
+      if(observer?.reportId)changes.add('review.report',pendingReview(observer,record.id),'observer');
+      changes.add('agent.task',record,source);
+      await checkMaterials?.();
+      check?.();
+      this.validateStart?.(input);
+      await changes.commit(store,record.workId);
+    };
+    return withIntent ? this.decisions.run(register): register();
   }
 
-  private async start(input: AgentRunRequest, prompt: string, readOnly: boolean, observer?: ObserverRunRequest, structured?: 'navigation' | 'style') {
-    const id = uid('agent-task');
-    if (observer?.reportId) await this.project.eventStore.append('review.report', pendingReview(observer, id) as never, 'observer');
-    const duplicate = [...this.active.values()].find((item) => item.record.role === input.role && (input.role === 'observer' || item.record.objective.trim() === input.objective.trim()) && scopesOverlap(item.record.scope, input.scope));
-    if (duplicate) throw new Error(`相同的 ${input.role} 任务已经在运行，请等待完成或先停止，避免重复消耗。`);
-    if (input.role === 'writer') this.reserveWriter(id, input.scope);
+  private async start(launch:Launch,input: AgentRunRequest, prompt: string, readOnly: boolean, observer?: ObserverRunRequest, structured?: StructuredResult,checkMaterials?:CheckAuthorMaterials) {
+    launch.check();
+    if(launch.requestId&&[...this.active.values()].some(run=>run.requestId===launch.requestId))throw new Error('本次任务正在运行。');
+    const id = launch.id;
+    const root = this.project.activeRoot;
+    const work = this.project.activeManifest;
+    const workId = work.activeWorkId;
+    const store = this.project.eventStore;
+    const switched = () => this.project.eventStore !== store || workId !== this.project.activeManifest.activeWorkId;
+    const interrupted = '作品或分部已切换，未继续使用原任务的材料。请回到原作品重新发起。';
+    if (this.recordsFor !== this.recordKey()) this.resetRecords();
+    if([...this.active.values()].some(item=>matchingIntent(item.record,input)))throw alreadyRunning(input);
+    if (!readOnly) this.reserveWriter(id, input.scope);
+    let persisted:AgentTaskRecord|undefined;
+    let startingFiles:RunFiles|undefined;
     try {
     const adapter = this.adapters.get(input.adapterId);
     if (!adapter) throw new Error(`未知 Agent 适配器：${input.adapterId}`);
     const info = await adapter.info();
+    launch.check();
     if (!info.available) throw new Error(info.reason || `${info.name} 当前不可用`);
+    const targets = readOnly ? undefined : await captureTargets(this.project, input);
+    if (targets) this.beforePublish?.(input.scope);
     const authorRevision = this.project.authorEditRevision;
-    const startFiles = (await this.project.files()).map((file) => file.path);
-    const baselineHashes = await this.project.hashFiles(startFiles);
-    const persistedStartHashes = readOnly ? {} : Object.fromEntries(Object.entries(baselineHashes).filter(([file]) => allowedPath(file, input.scope)));
-    const reasoningEffort = input.reasoningEffort ?? (observer ? observer.reviewScope === 'sequence' ? 'high' : 'medium' : reasoningEffortFor(input.role));
-    const record: AgentTaskRecord = { model: input.model, reasoningEffort, id, adapterId: input.adapterId, role: input.role, state: 'running', objective: input.objective, creativeTaskId: input.creativeTaskId, scope: input.scope, completionCriteria: input.completionCriteria, allowNetwork: input.allowNetwork, startedAt: now(), startHashes: persistedStartHashes, changedFiles: [] };
-    const directory = path.join(this.appData, 'agents', this.project.activeManifest.projectId, id);
-    await mkdir(directory, { recursive: true });
-    const outputPath = path.join(directory, 'final.txt');
-    const rawLogPath = path.join(directory, 'events.jsonl');
-    await atomicWrite(rawLogPath, '');
-    let rawLogQueue = Promise.resolve();
-    let streamedRaw = false;
-    const recordRaw = (line: string) => { streamedRaw = true; rawLogQueue = rawLogQueue.then(() => appendFile(rawLogPath, line.endsWith('\n') ? line : `${line}\n`, 'utf8')).catch(() => {}); };
-    let schemaPath: string | undefined;
-    if (observer || structured) {
-      schemaPath = path.join(directory, 'schema.json');
-      await writeJson(schemaPath, observer ? OBSERVER_SCHEMA : structured === 'navigation' ? NAVIGATION_SCHEMA : STYLE_SCHEMA);
+    const baselineHashes = await this.project.changeSnapshot(work);
+    if(observer)this.reading.checkReadingGroup(observer,baselineHashes);
+    const basis=targets?writingBasis(this.project,input,file=>this.draftFor?.(file)):undefined;
+    // Adapter detection may take seconds. Compare the assembled text against the
+    // snapshot taken *after* discovery and before recording the intent or invoking a model.
+    if(!observer) for(const row of input.contextPack?.items??[]){
+      if(!row.included || !row.hash || row.kind==='author-feedback')continue;
+      const draft = row.kind==='current-buffer' && readOnly ? this.draftFor?.(row.source) : undefined;
+      const current = row.kind==='author-profile' ? authorGuidance(this.project.activeManifest,input.contextPack?.preferenceTargets).hash :
+        draft===undefined ? baselineHashes[row.source] : hashText(draft);
+      if(row.hash!==current)throw new Error('准备期间稿件或参考资料发生变化，请点“本轮材料”重新核对。尚未调用模型。');
     }
-    await this.project.eventStore.append('agent.task', record as never, input.role === 'observer' ? 'observer' : 'agent');
-    const isolatedReadOnly = ['observer', 'memory-curator', 'style-coach'].includes(input.role);
+    basis?.check(baselineHashes);
+    const persistedStartHashes = targets ? Object.fromEntries([...targets].map(([path, file]) => [path, file.hash])) : {};
+    if (targets && [...targets].some(([file, source]) => baselineHashes[file] !== source.hash)) throw new Error('作品在准备期间又有变化，请重新预览。');
+    const {record,schema,spot}=planAttempt({id,workId,input,prompt,startHashes:persistedStartHashes,writable:!!targets,observer,structured});
+    const runtime=await RunFiles.create(this.appData,work.projectId,id);
+    startingFiles=runtime;
+    const {directory}=runtime;
+    const paths=await runtime.prepare(schema);
+    if (switched()) throw new Error(interrupted);
+    launch.check();
+    try {
+      await this.beforeStart(record,input,observer,()=>{
+        if(switched())throw new Error(interrupted);
+        launch.check();
+      },checkMaterials);
+      persisted=record;
+    }catch(cause){
+      // append/fsync/close may report an error after the complete batch became
+      // visible. Never repeat a launch or invent a task when the write failed.
+      const events=await store.view().catch(()=>undefined);
+      if(events?.some(row=>row.type==='agent.task' && (row.payload as {id?:string})?.id===record.id))persisted=record;
+      if(!events)this.unrecorded.remember(store,{...record,state:'failed',endedAt:now(),
+        error:'未能核对任务登记，本次未启动模型。请检查磁盘并刷新。'});
+      throw cause;
+    }
     let sessionPersistence = Promise.resolve();
     let activeTask: ActiveTask | undefined;
     const onSessionId = (sessionId: string) => {
       if (record.sessionId === sessionId) return;
       record.sessionId = sessionId;
       const snapshot: AgentTaskRecord = { ...record, startHashes: { ...record.startHashes }, changedFiles: [...record.changedFiles] };
-      sessionPersistence = sessionPersistence.then(() => this.project.eventStore.append('agent.task', snapshot as never, input.role === 'observer' ? 'observer' : 'agent')).then(() => undefined).catch((error: Error) => {
+      sessionPersistence = sessionPersistence.then(() => store.append('agent.task', snapshot, input.role === 'observer' ? 'observer' : 'agent',workId)).then(() => undefined).catch((error: Error) => {
         this.emit({ taskId: id, type: 'error', at: now(), payload: `会话恢复标识保存失败：${error.message}` });
       });
-      if (activeTask) activeTask.sessionPersistence = sessionPersistence;
-      this.emit({ taskId: id, type: 'state', at: now(), payload: { state: record.state, role: record.role, sessionId, phase: 'connected' } });
+      this.emit({ taskId: id, type: 'state', at: now(), payload: { state: record.state, role: record.role, phase: 'connected' } });
     };
-    const runOptions: AdapterRunOptions = { model: input.model, taskId: id, root: this.project.activeRoot, prompt, readOnly, schemaPath, outputPath, env: await this.guardedEnvironment(), startupTimeoutMs: ['writer', 'researcher'].includes(input.role) ? 300_000 : 180_000, reasoningEffort, ignoreUserConfig: isolatedReadOnly, networkAccess: Boolean(input.allowNetwork), recordRaw, onSessionId, emit: (event) => this.emit(event) };
-    const twoPass = observer && observer.mode !== 'explain';
-    let firstOptions = runOptions;
-    if (twoPass) {
-      const readingRoot = path.join(directory, 'reading'); await mkdir(readingRoot, { recursive: true });
-      const readingSchema = path.join(directory, 'reading-schema.json'); await writeJson(readingSchema, COLD_READING_SCHEMA);
-      firstOptions = { ...runOptions, root: readingRoot, prompt: coldReadingPrompt(observer), pureText: true, schemaPath: readingSchema, outputPath: path.join(directory, 'reading.txt') };
-    }
-    const run = adapter.run(firstOptions);
+    const startupTimeoutMs = initialReplyTimeout(record);
+    const runOptions:AdapterRunOptions={
+      ...paths,taskId:id,model:record.model,prompt,reasoningEffort:record.reasoningEffort,
+      startupTimeoutMs,
+      env:{...process.env,GIT_TERMINAL_PROMPT:'0'},readOnly:true,isolateTools:true,ignoreUserConfig:true,
+      networkAccess:!!input.allowNetwork, validateOutput:runtime.check,recordRaw:runtime.record,onSessionId,
+      emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs)
+    };
+    const twoPass=observer&&!spot&&!observer.reuseReadingId;
+    const firstOptions=twoPass?
+      {...runOptions,...await runtime.prepare(COLD_READING_SCHEMA,true),prompt:coldReadingPrompt(observer),pureText:true}:runOptions;
+    if (observer) await this.reading.checkSelectedFiles(observer,true);
+    await checkMaterials?.();
+    await basis?.verify();
+    await runtime.check();
+    if (switched()) throw new Error(interrupted);
+    launch.check();
+    const run = measuredRun(adapter,firstOptions,record,
+      twoPass?'独立阅读':observer?.reuseReadingId?'依据复核':observer?spotName(observer):targets?'写作交付':'建议');
 
-    activeTask = { process: run.process, record, adapter, settled: Promise.resolve(), sessionPersistence };
+    activeTask = { requestId:launch.requestId,process: run.process, record, adapter, settled: Promise.resolve() };
     this.active.set(id, activeTask);
     this.startingWriters.delete(id);
     this.records.set(id, record);
     this.emit({ taskId: id, type: 'state', at: now(), payload: { state: 'running', role: input.role } });
     const completed = run.completed.then(async (first) => {
       if (!twoPass || first.exitCode !== 0 || record.state === 'cancelled') return first;
+      if (switched()) return first;
       const originalReading = parseObject(first.finalMessage);
-      await writeJson(path.join(directory, 'cold-reading-original.json'), originalReading);
+      await runtime.check();
       const normalizedReading = normalizeReviewQuotes(originalReading, observer.bundle!.sources, 'reading');
       const reading = normalizedReading.value as unknown as import('../../../src/shared/types.js').ColdReading;
       observer.quoteNormalizations = normalizedReading.normalizations;
+      if(observer.quoteNormalizations.length)await writeJson(path.join(directory, 'cold-reading-original.json'),originalReading);
       const readingGaps = coldReadingGaps(reading, observer.bundle!.sources);
       if (readingGaps.length) throw new Error(`第一遍正文阅读未覆盖全文，不能宣布审查完成：${readingGaps.join('；')}`);
       observer.coldReading = reading;
-      await writeJson(path.join(directory, 'cold-reading.json'), reading);
-      await this.project.eventStore.append('review.report', { ...pendingReview(observer, id), coldReading: reading, summary: '独立正文阅读已完成，正在结合上下文复核。' } as never, 'observer');
+      await store.append('review.report', { ...pendingReview(observer, id), coldReading: reading, summary: '独立正文阅读已完成，正在结合上下文复核。' }, 'observer',workId);
+      await this.reading.checkSelectedFiles(observer,true);
+      await checkMaterials?.();
+      await runtime.check();
       if (this.active.get(id)?.record.state === 'cancelled') return { ...first, exitCode: 143 };
-      this.emit({ taskId: id, type: 'message', at: now(), payload: '第一遍正文阅读已保存，开始第二遍上下文审查。' });
-      const second = adapter.run({ ...runOptions, prompt: observerPrompt(observer) + '\n输出 JSON Schema：' + JSON.stringify(OBSERVER_SCHEMA) });
+      this.emit({ taskId: id, type: 'state', at: now(), payload:{state:'running',role:'observer',phase:'checking'} });
+      if (this.active.get(id)?.record.state === 'cancelled'||switched()) return first;
+      const secondPrompt = observerPrompt(observer);
+      const second = measuredRun(adapter,{ ...runOptions, prompt: secondPrompt },record,'依据复核');
       activeTask!.process = second.process;
       const result = await second.completed;
       return { ...result, raw: [...first.raw, ...result.raw] };
@@ -292,220 +472,213 @@ export class AgentHub {
     const settled = completed.then(async (result) => {
       if (readOnly) await this.waitForConcurrentWriters(id);
       await sessionPersistence;
-      record.sessionId = result.sessionId;
-      record.finalMessage = result.finalMessage.trim();
+      if (this.project.eventStore!==store) throw new Error(interrupted);
+      record.sessionId = result.sessionId ?? record.sessionId;
+      record.finalMessage = targets ? undefined : result.finalMessage.trim();
+      let advice:EditorialAdvice|undefined;
+      if (targets && result.exitCode === 0 && record.state === 'running') {
+        await checkMaterials?.();
+        const prepared = prepareDelivery(input, targets, parseObject(result.finalMessage));
+        if(prepared.advice){
+          advice=prepared.advice;
+          record.finalMessage=prepared.summary;
+        }else{
+          const confirm = () => {
+            if (record.state !== 'running' || root !== this.project.activeRoot || switched())
+              throw new Error('任务已停止或作品已切换，未交付改动。');
+            basis?.check();
+            this.beforePublish?.(input.scope);
+          };
+          await this.project.publishDelivery(id, prepared.edits, confirm,basis?.verify);
+          record.deliveryHashes = Object.fromEntries(prepared.edits.map(edit => [edit.path, hashText(edit.after)]));
+          record.changedFiles = prepared.edits.map(edit=>edit.path);
+          const [edit]=prepared.edits;
+          if(prepared.edits.length===1&&input.reviewAfter?.check==='changes'){
+            record.coverage=editedPassages(edit.before,edit.after);
+            record.changedRange=record.coverage?.ranges[0];
+          }
+          record.notes = prepared.evidence;
+          record.finalMessage = prepared.summary;
+          try { await this.afterPublish?.(prepared.edits); }
+          catch { record.finalMessage += '\n改后快照未能保存，请及时保留这一稿。'; }
+          this.emit({ taskId: id, type: 'file-change', at: now(), payload: { paths: input.scope } });
+        }
+      }
       record.endedAt = now();
-      const endFiles = (await this.project.files()).map((file) => file.path);
-      const endHashes = await this.project.hashFiles([...new Set([...startFiles, ...endFiles])]);
+      const endHashes = await this.project.changeSnapshot(work);
+      for (const name of Object.keys(baselineHashes)) if(!(name in endHashes))endHashes[name]='missing';
       const observedChanges = Object.keys(endHashes).filter((file) => endHashes[file] !== baselineHashes[file]);
       record.concurrentAuthorFiles = observedChanges.filter((file) => this.project.isAuthorEditSince(file, endHashes[file], authorRevision));
       record.concurrentAgentFiles = observedChanges.filter((file) => this.project.isOtherAgentEditSince(id, file, endHashes[file], authorRevision));
       record.changedFiles = observedChanges.filter((file) => !record.concurrentAuthorFiles!.includes(file) && !record.concurrentAgentFiles!.includes(file));
-      record.verifiedTextFiles = await this.verifiedTextFiles(record.changedFiles);
-      const unauthorized = readOnly ? record.changedFiles : record.changedFiles.filter((file) => !allowedPath(file, input.scope));
-      if (record.state === 'cancelled') {
-        // Keep author cancellation even if the CLI exits zero or is force-killed.
-      } else if (result.exitCode !== 0) {
-        record.state = result.exitCode === 143 ? 'cancelled' : 'failed';
-        record.error = result.exitCode === 143 ? record.error || '作者停止了任务；已有文件变化已保留供检查。' : adapterFailure(result.exitCode, result.raw);
-      } else if (unauthorized.length) {
-        record.state = 'awaiting-author';
-        record.error = `检测到授权范围外的文件变化：${unauthorized.join('、')}。工作台没有自动回滚，以免覆盖并发修改。`;
-      } else record.state = 'completed';
-      await rawLogQueue;
-      if (!streamedRaw) await atomicWrite(rawLogPath, `${result.raw.join('\n')}\n`);
-      if (observer && result.exitCode === 0 && record.state === 'completed') await this.acceptObserverResult(observer, record.finalMessage || '{}', id, baselineHashes).catch((error) => { record.state = 'failed'; record.error = (error as Error).message; });
-      if (structured === 'navigation' && result.exitCode === 0 && record.state === 'completed') await this.acceptNavigationResult(input, record, record.finalMessage || '{}').catch((error) => { record.state = 'failed'; record.error = (error as Error).message; });
-      if (structured === 'style' && result.exitCode === 0 && record.state === 'completed') await this.acceptStyleResult(record.finalMessage || '{}').catch((error) => { record.state = 'failed'; record.error = (error as Error).message; });
-      if (record.role === 'writer') this.project.recordAgentEdits(id, Object.fromEntries(record.changedFiles.filter((file) => allowedPath(file, input.scope)).map((file) => [file, endHashes[file]])));
-      if (observer?.reportId && record.state !== 'completed') await this.project.eventStore.append('review.report', { ...pendingReview(observer, id), status: record.state === 'cancelled' ? 'cancelled' : 'failed', completedAt: now(), summary: record.error || '审阅未完成。' } as never, 'observer');
-      await this.project.eventStore.append('agent.task', record as never, input.role === 'observer' ? 'observer' : 'agent');
-      await this.syncCreativeTask(record);
-      await this.syncProjectPosition(record);
+      record.verifiedTextFiles = switched()?[]:await this.verifiedTextFiles(record.changedFiles);
+      classifyOutcome(record,readOnly?[]:input.scope,endHashes,result.exitCode,result.raw,advice);
+      await this.decisions.run(async()=>{
+        const changes=new EventChanges();
+        if (switched() && record.state!=='cancelled') {
+          record.state='interrupted';
+          record.error=interrupted;
+          record.finalMessage=undefined;
+        }
+        if (record.state==='completed'&&readOnly) await checkMaterials?.();
+        if (record.state==='completed' && observer) {
+          // An explanation is projected onto a live opinion. A dirty reference
+          // has no new disk hash yet, but cannot support a current answer.
+          if (observer.mode==='explain') this.reading.checkReadingGroup(observer,endHashes);
+          const reading=await reviewResult(this.project,observer,parseObject(record.finalMessage||'{}'),id,baselineHashes,changes);
+          record.finalMessage=reading.summary;
+          record.readingExcerpt=reading.excerpt;
+          record.checkedExcerpts=reading.checkedExcerpts;
+          if(reading.report && observer.sourceWriterTaskId)
+            await this.settleWriterTask(observer.sourceWriterTaskId,{report:reading.report,changes});
+        } else if (record.state==='completed' && structured==='navigation') {
+          acceptNavigationResult(input,record,(await this.project.state()).continueCard.stage,changes);
+        } else if (record.state==='completed' && structured==='style') {
+          acceptStyleResult(input,record);
+        } else if (record.state==='completed' && structured==='reading'){
+          const reading=await readFindings(this.project,input,parseObject(record.finalMessage||'{}'));
+          record.findings=reading.findings;
+          record.readingLimits=reading.readingLimits;
+          record.finalMessage=reading.summary;
+        }
+        await this.finishAttempt(record,observer,changes,store);
+      });
       this.active.delete(id);
-      if (record.state === 'completed' && record.role === 'writer') this.onWriterCompleted?.(record);
+      if (!switched() && record.state === 'completed' && record.role === 'writer') {
+        try { this.onWriterCompleted?.(record); } catch {
+          this.emit({taskId:id,type:'error',at:now(),payload:'正文已保存，未能启动自动检查。可以从审改手动发起。'});
+        }
+      }
       this.emit({ taskId: id, type: record.state === 'failed' ? 'error' : 'state', at: now(), payload: { state: record.state, role: record.role, changedFiles: record.changedFiles, error: record.error ?? null } });
     }).catch(async (error: Error) => {
       await sessionPersistence;
-      record.state = 'failed'; record.error = error.message; record.endedAt = now();
-      await this.project.eventStore.append('agent.task', record as never, 'agent');
-      await this.syncCreativeTask(record);
+      failAttempt(record,error);
+      if(record.state==='awaiting-author'&&!record.verifiedTextFiles?.length&&!switched())
+        record.verifiedTextFiles=await this.verifiedTextFiles(record.changedFiles);
+      if(observer||structured)record.finalMessage=undefined;
+      await this.recordFailure(record,observer,store);
       this.active.delete(id);
-      this.emit({ taskId: id, type: 'error', at: now(), payload: error.message });
-    });
+      this.emit({ taskId: id, type: 'error', at: now(), payload: { state: record.state, role: record.role, changedFiles:record.changedFiles, error: record.error || error.message } });
+    }).finally(async() => { this.active.delete(id); await runtime.close(); });
+    startingFiles=undefined;
     activeTask.settled = settled;
     void settled.catch((error) => console.error('Agent finalization failed:', error));
     return record;
+    } catch (cause) {
+      await startingFiles?.close();
+      if(persisted && !this.active.has(id)){
+        persisted.state=cause instanceof LaunchStopped?'cancelled':'failed';persisted.endedAt=now();
+        persisted.error=cause instanceof Error ? cause.message : String(cause);
+        if(!switched())this.records.set(id,persisted);
+        await this.recordFailure(persisted,observer,store);
+        this.emit({taskId:id,type:'error',at:now(),payload:{state:persisted.state,role:persisted.role,error:persisted.error}});
+      }
+      throw cause;
     } finally {
       this.startingWriters.delete(id);
     }
   }
 
-  private async acceptNavigationResult(input: AgentRunRequest, record: AgentTaskRecord, message: string) {
-    const parsed = parseObject(message);
-    const rawRoutes = Array.isArray(parsed.routes) ? parsed.routes as Array<Record<string, unknown>> : [];
-    if (rawRoutes.length < 2) throw new Error('Navigator 未返回至少两条可比较路线');
-    const routes: StoryRoute[] = rawRoutes.slice(0, 4).map((item) => ({
-      id: uid('route'), title: String(item.title ?? '未命名路线'), pitch: String(item.pitch ?? ''), effect: String(item.effect ?? ''),
-      causalChain: strings(item.causalChain), tradeoffs: strings(item.tradeoffs), risks: strings(item.risks),
-      followUpImpact: String(item.followUpImpact ?? ''), requiredSetup: strings(item.requiredSetup), firstChapterGoal: String(item.firstChapterGoal ?? '') || undefined
-    }));
-    const state = await this.project.state();
-    const stage = state.continueCard.stage;
-    const proposal: NavigationProposal = {
-      id: uid('proposal'), kind: input.role === 'architect' ? 'routes' : stage.includes('灵感') || stage.includes('开书') ? 'opening' : 'guidance', status: 'pending',
-      title: String(parsed.title ?? '下一步剧情路线'), diagnosis: String(parsed.diagnosis ?? ''), highImpactQuestions: strings(parsed.highImpactQuestions).slice(0, 3),
-      recommendedGoal: String(parsed.recommendedGoal ?? ''), planningScope: input.navigationScope === 'work' ? 'work' : undefined, routes, sourceTaskId: record.id, createdAt: now(), updatedAt: now()
-    };
-    await this.project.eventStore.append('proposal.created', proposal as never, 'navigator');
-  }
-
-  private async acceptStyleResult(message: string) {
-    const parsed = parseObject(message);
-    const rawRules = Array.isArray(parsed.rules) ? parsed.rules as Array<Record<string, unknown>> : [];
-    const validCategories = new Set(['preference', 'strength', 'improvement', 'boundary', 'voice']);
-    let profile = await this.profile.get();
-    for (const item of rawRules) {
-      const category = String(item.category ?? 'preference');
-      const evidence = strings(item.evidence);
-      if (!validCategories.has(category) || !String(item.text ?? '').trim() || evidence.length < 2) continue;
-      profile = await this.profile.upsert({ category: category as 'preference' | 'strength' | 'improvement' | 'boundary' | 'voice', text: String(item.text), status: 'candidate', evidence });
+  private async recordFailure(record:AgentTaskRecord,observer:ObserverRunRequest|undefined,store:EventStore) {
+    try {
+      await this.decisions.run(async()=>{
+        // A failed sync can still have left a complete transaction on disk.
+        // Never replace it with a second, contradictory result.
+        if(store===this.project.eventStore && this.project.activeManifest.activeWorkId===record.workId){
+          const actual=(await this.project.state()).agentTasks.find(run=>run.id===record.id);
+          if(actual && !['running','queued'].includes(actual.state)){
+            Object.assign(record,actual,{error:actual.error});
+            return;
+          }
+        }
+        await this.finishAttempt(record,observer,new EventChanges(),store);
+      });
+    }catch{
+      this.unrecorded.remember(store,record);
+      record.error=(record.error||'任务未完成。')+' 结束记录未能保存，请检查磁盘后刷新。';
     }
-    await this.project.linkAuthorProfile(profile);
   }
 
-  private async syncCreativeTask(record: AgentTaskRecord) {
+  private async finishAttempt(record:AgentTaskRecord,observer:ObserverRunRequest|undefined,changes:EventChanges,store:EventStore){
+    if(observer?.reportId && record.state!=='completed')changes.add('review.report',stoppedReport(pendingReview(observer,record.id),record),'observer');
+    changes.add('agent.task',record,record.role==='observer'?'observer':'agent');
+    if(store===this.project.eventStore && record.workId===this.project.activeManifest.activeWorkId){
+      await this.syncCreativeTask(record,changes);
+      await this.syncProjectPosition(record,changes);
+    }
+    await changes.commit(store,record.workId);
+  }
+
+  private async syncCreativeTask(record: AgentTaskRecord,changes:EventChanges) {
     if (!record.creativeTaskId) return;
     const task = (await this.project.state()).tasks.find((item) => item.id === record.creativeTaskId);
-    if (!task) return;
+    if (!task || task.status==='cancelled' || task.authorAcceptedAt || (task.latestRunId && task.latestRunId !== record.id)) return;
+    const awaitingChoice=record.state==='completed'&&['navigator','architect'].includes(record.role);
     const waitingForReview = record.state === 'completed' && record.role === 'writer';
     const completed = record.state === 'completed' && !['writer', 'navigator', 'architect'].includes(record.role);
     const updated = {
       ...task,
-      status: completed ? 'completed' as const : waitingForReview ? 'now' as const : 'blocked' as const,
+      status: completed ? 'completed' as const : adviceLabel(record.state)?'next' as const : (waitingForReview||awaitingChoice) ? 'now' as const : 'blocked' as const,
       whyNow: task.whyNow,
-      agentWork: waitingForReview ? `Writer已交付正文，尚待文学审阅与写作要求核对。\n${record.finalMessage || ''}` : record.finalMessage || record.error || task.agentWork,
+      agentWork: record.state==='awaiting-author' ? record.error : waitingForReview ? `Writer已交付正文，尚待文学审阅与写作要求核对。\n${record.finalMessage || ''}` : record.finalMessage || record.error || task.agentWork,
       links: [...new Set([...task.links, ...record.changedFiles])],
       updatedAt: now(),
-      cancellationReason: completed || waitingForReview ? undefined : ['cancelled', 'failed', 'interrupted'].includes(record.state) ? record.error || `Agent ${record.state}` : task.cancellationReason
+      cancellationReason: completed || waitingForReview || awaitingChoice ? undefined : ['cancelled', 'failed', 'interrupted','awaiting-author'].includes(record.state) ? record.error || `Agent ${record.state}` : task.cancellationReason
     };
-    await this.project.eventStore.append('task.upsert', updated as never, 'agent');
+    changes.add('task.upsert', updated, 'agent');
   }
 
-  private async syncProjectPosition(record: AgentTaskRecord) {
+  private async syncProjectPosition(record: AgentTaskRecord,changes:EventChanges) {
     if (record.state !== 'completed' || record.role !== 'writer') return;
     const manuscriptRoots = this.project.activeManifest.works.map((work) => work.manuscriptRoot.replace(/\/$/, ''));
     const filePath = [...record.changedFiles].sort(compareNaturalPath).reverse().find((file) => manuscriptRoots.some((root) => file === root || file.startsWith(`${root}/`)));
     if (!filePath) return;
     await this.project.markWorkSerializing(filePath);
     const workRoot = manuscriptRoots.find((root) => filePath === root || filePath.startsWith(`${root}/`));
-    const lastPosition = (await this.project.eventStore.all()).filter((event) => event.type === 'project.position').at(-1);
+    const lastPosition = currentLocations(await this.project.eventStore.view(),this.project.activeManifest).filter((event) => event.type === 'project.position').at(-1);
     const lastFile = String((lastPosition?.payload as Record<string, unknown> | undefined)?.filePath || '');
     if (workRoot && lastFile && (lastFile === workRoot || lastFile.startsWith(`${workRoot}/`)) && compareNaturalPath(lastFile, filePath) > 0) return;
     const chapter = path.basename(filePath).replace(/\.(?:md|markdown|txt)$/i, '');
-    await this.project.eventStore.append('project.position', {
+    changes.add('project.position', {
       filePath,
       stage: '逐章创作、观察和修订',
       focus: `审查${chapter}并推进下一章`
     }, 'agent');
   }
 
-  private async settleWriterTask(writerId: string) {
+  private async settleWriterTask(writerId: string,pending?:{changes:EventChanges;report:ReviewReport}) {
     const writer = await this.record(writerId);
     if (!writer?.creativeTaskId) return;
     const state = await this.project.state();
     const task = state.tasks.find((item) => item.id === writer.creativeTaskId);
-    if (!task) return;
-    if (task.requiresAuthorReadability && task.status === 'completed') return;
+    if (!task || (task.latestRunId && task.latestRunId !== writerId)) return;
+    if (['completed','cancelled'].includes(task.status)) return;
     const files = writer.changedFiles.filter((file) => state.files.some((item) => item.path === file && item.category === 'manuscript'));
-    const result = writerReviewOutcome(writerId, files, state.reviews ?? []);
-    const authorGate = result.complete && task.requiresAuthorReadability;
-    await this.project.eventStore.append('task.upsert', { ...task, status: result.complete && !authorGate ? 'completed' : 'blocked', agentWork: authorGate ? '模型审阅已完成；仍须作者顺读正文并明确确认可读性。' : result.complete ? '当前版本的文学审阅与写作要求核对已完成。' : `文学审阅仍有意见或缺口，待完成：${result.missing.join('、')}`, updatedAt: now(), cancellationReason: undefined } as never, 'observer');
-  }
-
-  private async acceptObserverResult(input: ObserverRunRequest, message: string, taskId: string, baselineHashes: Record<string, string>) {
-    let parsed = parseObject(message);
-    if (input.mode === 'explain' && input.commentId) {
-      const state = await this.project.state();
-      const original = state.comments.find((item) => item.id === input.commentId);
-      if (original) {
-        const timestamp = now();
-        const updated: ObserverComment = { ...original, updatedAt: timestamp, messages: [...original.messages, { id: uid('msg'), source: 'observer', body: String(parsed.summary ?? '当前没有更多解释。'), createdAt: timestamp }] };
-        await this.project.eventStore.append('comment.updated', updated as never, 'observer');
-      }
-      return;
+    const changes=pending?.changes??new EventChanges();
+    const reports=state.reviews?.filter(row=>row.id!==pending?.report.id)??[];
+    if(pending){
+      const stale=pending.report.sources.some(source=>{
+        const current=state.files.find(file=>file.path===source.filePath);
+        return !current || (current.hash && current.hash!==source.hash);
+      });
+      reports.push({...pending.report,stale});
     }
-    await addReviewReferences(this.project, input.bundle!, parsed, baselineHashes);
-    const normalizedQuotes = normalizeReviewQuotes(parsed, input.bundle!.sources, 'context');
-    parsed = normalizedQuotes.value;
-    input.quoteNormalizations = [...(input.quoteNormalizations ?? []), ...normalizedQuotes.normalizations];
-    const proposed = Array.isArray(parsed.comments) ? parsed.comments as Array<Record<string, unknown>> : [];
-    const timestamp = now();
-    const created: ObserverComment[] = [];
-    const commentIds: string[] = [];
-    const unanchored: ReviewReport['unanchored'] = [];
-    const existingComments = input.mode === 'review' ? [] : [...(await this.project.state()).comments];
-    const reusableStatuses = new Set<ObserverComment['status']>(['open', 'accepted', 'deferred', 'review-requested', 'partial', 'unresolved', 'intentional']);
-    for (const item of proposed) {
-      const normalized = { ...item, filePath: item.filePath || input.snapshot.filePath };
-      const checked = validateReviewQuotes(input.bundle!, normalized);
-      const source = checked.source;
-      const anchor = !checked.reason && source ? makeAnchor(source.filePath, source.content, source.id, source.hash, { quote: String(item.quote ?? ''), start: Number(item.start ?? 0), end: Number(item.end ?? 0) }) : null;
-      if (!anchor) { unanchored.push({ filePath: String(normalized.filePath), quote: String(item.quote ?? ''), summary: String(item.summary ?? ''), reason: checked.reason || '无法定位正文。' }); continue; }
-      const summary = String(item.summary ?? '');
-      const issueType = String(item.issueType ?? '写作建议');
-      const existing = existingComments.find((comment) => reusableStatuses.has(comment.status) && comment.anchor.filePath === anchor.filePath && comment.anchor.quote === anchor.quote && (comment.summary === summary || comment.issueType === issueType));
-      if (existing) {
-        const repeated = '再次检查仍发现同一问题。';
-        const updated: ObserverComment = {
-          ...existing,
-          issueType,
-          severity: ['suggestion', 'warning', 'blocking'].includes(String(item.severity)) ? item.severity as ObserverComment['severity'] : existing.severity,
-          evidence: String(item.evidence ?? existing.evidence),
-          suggestedAction: String(item.suggestedAction ?? existing.suggestedAction),
-          anchor,
-          updatedAt: timestamp,
-          messages: existing.messages.at(-1)?.body === repeated ? existing.messages : [...existing.messages, { id: uid('msg'), source: 'observer', body: repeated, createdAt: timestamp }]
-        };
-        await this.project.eventStore.append('comment.updated', updated as never, 'observer');
-        commentIds.push(updated.id);
-        const index = existingComments.findIndex((comment) => comment.id === existing.id);
-        if (index >= 0) existingComments[index] = updated;
-        continue;
-      }
-      const comment: ObserverComment = {
-        id: uid('OBS'), taskId, issueType, severity: ['suggestion', 'warning', 'blocking'].includes(String(item.severity)) ? item.severity as ObserverComment['severity'] : 'suggestion',
-        summary, evidence: String(item.evidence ?? ''), suggestedAction: String(item.suggestedAction ?? ''), anchor, status: 'open', reviewCount: input.mode === 'review' ? 1 : 0, messages: [{ id: uid('msg'), source: 'observer', body: summary, createdAt: timestamp }], createdAt: timestamp, updatedAt: timestamp
-      };
-      created.push(comment);
-      commentIds.push(comment.id);
-      existingComments.push(comment);
-      await this.project.eventStore.append('comment.created', comment as never, 'observer');
-    }
-    const report = input.reportId ? finishReview(pendingReview(input, taskId), input.bundle!, parsed, commentIds, unanchored) : undefined;
-    if (report) {
-      await this.project.eventStore.append('review.report', report as never, 'observer');
-      if (input.sourceWriterTaskId) await this.settleWriterTask(input.sourceWriterTaskId);
-    }
-    if (input.mode === 'review' && input.commentId) {
-      const state = await this.project.state();
-      const original = state.comments.find((item) => item.id === input.commentId);
-      if (original) {
-        const proposedResult = String(parsed.reviewResult ?? '');
-        let result: ObserverComment['status'] = ['resolved', 'partial', 'unresolved', 'obsolete'].includes(proposedResult) ? proposedResult as ObserverComment['status'] : created.length ? 'partial' : 'unresolved';
-        if (report?.status === 'incomplete' && result === 'resolved') result = 'unresolved';
-        const labels: Partial<Record<ObserverComment['status'], string>> = { resolved: '复查通过：原问题已解决。', partial: '复查结果：问题部分解决，相关意见已重新锚定。', unresolved: '复查结果：问题尚未解决。', obsolete: '复查结果：剧情变化使原建议失效。' };
-        const updated: ObserverComment = { ...original, status: result, reviewCount: original.reviewCount + 1, updatedAt: timestamp, messages: [...original.messages, { id: uid('msg'), source: 'observer', body: labels[result] || '复查已完成。', createdAt: timestamp }] };
-        await this.project.eventStore.append('comment.updated', updated as never, 'observer');
-      }
-    }
+    const result = writerReviewOutcome(writerId, files, reports);
+    changes.add('task.upsert', {
+      ...task, requiresAuthorReadability:true, status:task.status === 'next' ? 'next' : 'now',
+      agentWork:result.complete ? '本轮审阅未见新问题，待作者顺读并确认当前版本。' : '有意见或审阅缺口，请核对 ' + result.missing.join('、'),
+      updatedAt:now(), cancellationReason:undefined
+    },'observer');
+    if(!pending)await changes.commit(this.project.eventStore);
   }
 
   async cancel(taskId: string) {
-    const task = this.active.get(taskId);
+    const task = this.active.get(taskId) || (taskId?.startsWith('launch-')?[...this.active.values()].find(run=>run.requestId===taskId):undefined);
+    if (!task && this.launches.stop(taskId))return;
     if (!task) throw new Error('任务已经结束或不存在');
     if (task.cancellation) return task.cancellation;
-    task.record.state = 'cancelled'; task.record.endedAt = now(); task.record.error = '作者停止了任务；已有文件变化已保留供检查。';
+    if(task.record.state!=='running')return task.settled;
+    task.record.state = 'cancelled'; task.record.endedAt = now(); task.record.error = '作者停止了任务。';
     // Signal before persistence: a slow disk must not leave the Writer running.
     signalAgent(task.process, 'SIGTERM');
     task.cancellation = (async () => {
@@ -519,90 +692,33 @@ export class AgentHub {
   }
 
   forceStopAll() {
+    this.launches.stopAll();
     for (const task of this.active.values()) {
       try { signalAgent(task.process, 'SIGKILL'); }
       catch (error) { console.warn('Agent could not be killed:', error); }
     }
   }
 
-  async cancelAll() { await Promise.all([...this.active.keys()].map((id) => this.cancel(id))); }
+  async cancelAll() { this.launches.stopAll();await Promise.all([...this.active.keys()].map((id) => this.cancel(id))); }
 
-  async sendMessage(taskId: string, message: string, overrides?: Pick<AgentRunRequest, 'model' | 'reasoningEffort'>) {
+  /** A follow-up is a new bounded attempt. Never resume a CLI with its prior filesystem permissions. */
+  async sendMessage(taskId: string, message: string, overrides?: Pick<AgentRunRequest, 'model' | 'reasoningEffort'>,launch?:Launch) {
     const record = await this.record(taskId);
-    if (!record) throw new Error('找不到 Agent 任务');
-    if (this.active.has(taskId)) throw new Error('该 CLI 不支持向运行中的非交互任务追加消息；可先停止，或等待结束后续接会话。');
-    if (!record.sessionId) throw new Error('该任务没有可恢复的会话 ID');
-    if (overrides?.model) record.model = overrides.model;
-    if (overrides?.reasoningEffort) record.reasoningEffort = overrides.reasoningEffort;
-    if (record.role === 'writer') this.reserveWriter(taskId, record.scope, taskId);
-    try {
-    const adapter = this.adapters.get(record.adapterId)!;
-    const directory = path.join(this.appData, 'agents', this.project.activeManifest.projectId, taskId);
-    await mkdir(directory, { recursive: true });
-    const rawLogPath = path.join(directory, 'events.jsonl');
-    await appendFile(rawLogPath, '', 'utf8');
-    let rawLogQueue = Promise.resolve();
-    let streamedRaw = false;
-    const recordRaw = (line: string) => { streamedRaw = true; rawLogQueue = rawLogQueue.then(() => appendFile(rawLogPath, line.endsWith('\n') ? line : `${line}\n`, 'utf8')).catch(() => {}); };
-    const authorRevision = this.project.authorEditRevision;
-    const startFiles = (await this.project.files()).map((file) => file.path);
-    const startHashes = await this.project.hashFiles(startFiles);
-    record.state = 'running'; record.endedAt = undefined; record.error = undefined; record.finalMessage = undefined;
-    await this.project.eventStore.append('agent.task', record as never, 'agent');
-    this.emit({ taskId, type: 'state', at: now(), payload: { state: 'running', role: record.role } });
-    const isolatedReadOnly = ['observer', 'memory-curator', 'style-coach'].includes(record.role);
-    let sessionPersistence = Promise.resolve();
-    let activeTask: ActiveTask | undefined;
-    const onSessionId = (sessionId: string) => {
-      if (record.sessionId === sessionId) return;
-      record.sessionId = sessionId;
-      const snapshot: AgentTaskRecord = { ...record, startHashes: { ...record.startHashes }, changedFiles: [...record.changedFiles] };
-      sessionPersistence = sessionPersistence.then(() => this.project.eventStore.append('agent.task', snapshot as never, 'agent')).then(() => undefined).catch((error: Error) => {
-        this.emit({ taskId, type: 'error', at: now(), payload: `会话恢复标识保存失败：${error.message}` });
-      });
-      if (activeTask) activeTask.sessionPersistence = sessionPersistence;
-    };
-    const run = adapter.run({ model: record.model, taskId, root: this.project.activeRoot, prompt: message, readOnly: !['writer', 'researcher'].includes(record.role), outputPath: path.join(directory, `final-${Date.now()}.txt`), sessionId: record.sessionId, env: await this.guardedEnvironment(), startupTimeoutMs: ['writer', 'researcher'].includes(record.role) ? 300_000 : 180_000, reasoningEffort: record.reasoningEffort ?? reasoningEffortFor(record.role), ignoreUserConfig: isolatedReadOnly, networkAccess: Boolean(record.allowNetwork), recordRaw, onSessionId, emit: (event) => this.emit(event) });
-    activeTask = { process: run.process, record, adapter, settled: Promise.resolve(), sessionPersistence };
-    this.active.set(taskId, activeTask);
-    const settled = run.completed.then(async (result) => {
-      if (!['writer', 'researcher'].includes(record.role)) await this.waitForConcurrentWriters(taskId);
-      await sessionPersistence;
-      const endFiles = (await this.project.files()).map((file) => file.path);
-      const endHashes = await this.project.hashFiles([...new Set([...startFiles, ...endFiles])]);
-      const observedChanges = Object.keys(endHashes).filter((file) => endHashes[file] !== startHashes[file]);
-      const authorChanged = observedChanges.filter((file) => this.project.isAuthorEditSince(file, endHashes[file], authorRevision));
-      const agentChanged = observedChanges.filter((file) => this.project.isOtherAgentEditSince(taskId, file, endHashes[file], authorRevision));
-      record.concurrentAgentFiles = [...new Set([...(record.concurrentAgentFiles ?? []), ...agentChanged])];
-      const changed = observedChanges.filter((file) => !authorChanged.includes(file) && !agentChanged.includes(file));
-      record.concurrentAuthorFiles = [...new Set([...(record.concurrentAuthorFiles ?? []), ...authorChanged])];
-      const unauthorized = record.role === 'writer' ? changed.filter((file) => !allowedPath(file, record.scope)) : changed;
-      record.changedFiles = [...new Set([...record.changedFiles, ...changed])];
-      record.verifiedTextFiles = await this.verifiedTextFiles(record.changedFiles);
-      record.state = record.state === 'cancelled' ? 'cancelled' : result.exitCode === 143 ? 'cancelled' : result.exitCode !== 0 ? 'failed' : unauthorized.length ? 'awaiting-author' : 'completed';
-      record.error = record.state === 'cancelled' ? record.error : unauthorized.length ? `续接会话产生授权范围外变化：${unauthorized.join('、')}` : result.exitCode === 0 ? undefined : result.exitCode === 143 ? record.error || '作者停止了任务；已有文件变化已保留供检查。' : adapterFailure(result.exitCode, result.raw);
-      if (record.role === 'writer') this.project.recordAgentEdits(taskId, Object.fromEntries(changed.filter((file) => allowedPath(file, record.scope)).map((file) => [file, endHashes[file]])));
-      record.finalMessage = result.finalMessage; record.endedAt = now(); record.sessionId = result.sessionId ?? record.sessionId;
-      await rawLogQueue;
-      if (!streamedRaw) await appendFile(rawLogPath, `${result.raw.join('\n')}\n`, 'utf8');
-      await this.project.eventStore.append('agent.task', record as never, 'agent');
-      await this.syncCreativeTask(record);
-      await this.syncProjectPosition(record);
-      this.active.delete(taskId);
-      if (record.state === 'completed' && record.role === 'writer') this.onWriterCompleted?.(record);
-      this.emit({ taskId, type: record.state === 'failed' ? 'error' : 'state', at: now(), payload: { state: record.state, role: record.role, changedFiles: changed, error: record.error ?? null } });
-    }).catch(async (error: Error) => {
-      await sessionPersistence;
-      record.state = 'failed'; record.error = error.message; record.endedAt = now();
-      await this.project.eventStore.append('agent.task', record as never, 'agent');
-      await this.syncCreativeTask(record);
-      this.active.delete(taskId);
-      this.emit({ taskId, type: 'error', at: now(), payload: { state: 'failed', role: record.role, error: error.message } });
-    });
-    activeTask.settled = settled;
-    void settled.catch((error) => console.error('Agent finalization failed:', error));
-    } finally {
-      this.startingWriters.delete(taskId);
-    }
+    if (!record || this.active.has(taskId) || record.role === 'observer') throw new Error('请从已结束的任务继续。审阅请在当前稿重新发起。');
+    if (record.workId !== this.project.activeManifest.activeWorkId) throw new Error('原任务没有当前作品授权，请从本章重新发起。');
+    if (record.retiredScope) throw new Error('文件已移动，请重新选择材料和本次修改范围。');
+    if (record.onlyChapter) throw new Error('请从单章任务中追问，核对本轮材料。');
+    if (record.keepPassages?.length) throw new Error('原任务指定了保留原句，请按最新正文重新核对。');
+    if (record.passage) throw new Error('原任务限定了选段，请在最新正文重新选择后发起。');
+    if (record.role === 'writer' && !record.writePaths?.length) throw new Error('旧任务缺少明确章节授权，请重新选择正文。');
+    const latest = record.creativeTaskId && (await this.project.state()).tasks.find(task => task.id === record.creativeTaskId);
+    if (latest && latest.latestRunId && latest.latestRunId !== record.id) throw new Error('已有更新的尝试，请从最新一次继续。');
+    return this.runTask({
+      adapterId: record.adapterId, role: record.role, scope: record.scope, readPaths: record.readPaths, writePaths: record.writePaths,
+      parentRunId: taskId, creativeTaskId: record.creativeTaskId, objective: message.trim(),
+      mode: record.role === 'writer' ? 'revise' : undefined, completionCriteria: record.completionCriteria,
+      model: overrides?.model || record.model, reasoningEffort: overrides?.reasoningEffort || record.reasoningEffort,
+      expectedHashes: record.deliveryHashes ?? record.startHashes
+    },launch);
   }
 }

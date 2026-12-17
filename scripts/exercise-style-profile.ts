@@ -1,10 +1,11 @@
+import { workspaceArgument } from './workspace-argument.js';
 import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
 import { AuthorProfileStore } from '../electron/main/profile.js';
 import { ProjectService } from '../electron/main/project.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const firstData = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-style-source-'));
 const secondData = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-style-target-'));
 const first = new AuthorProfileStore(firstData);

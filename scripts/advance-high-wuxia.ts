@@ -1,9 +1,9 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 import type { CreativeTask, StoryFact } from '../src/shared/types.js';
 import { now, uid } from '../electron/main/utils.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const project = new ProjectService('million-word-production');
 let state = await project.open(root);
 

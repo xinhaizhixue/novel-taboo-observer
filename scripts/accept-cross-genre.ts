@@ -4,7 +4,6 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { AgentHub } from '../electron/main/agents/hub.js';
 import { ContextAssembler } from '../electron/main/context.js';
-import { AuthorProfileStore } from '../electron/main/profile.js';
 import { ProjectService } from '../electron/main/project.js';
 import { RecoveryStore } from '../electron/main/recovery.js';
 import { DEFAULT_SETTINGS } from '../src/shared/constants.js';
@@ -74,8 +73,7 @@ try {
   await commit('建立跨题材都市悬疑验收基线');
 
   state = await project.state();
-  const profile = new AuthorProfileStore(appData);
-  const hub = new AgentHub(appData, project, profile);
+  const hub = new AgentHub(appData, project);
   const codex = (await hub.list()).find((item) => item.id === 'codex');
   if (!codex?.available) throw new Error(codex?.reason || 'Codex CLI不可用');
   const context = await new ContextAssembler(project).build({ task: state.continueCard.focus, filePath: opening.path, content: openingContent, budget: 16_000 });
@@ -138,9 +136,11 @@ try {
   await exec('git', ['clone', '--local', '--no-hardlinks', root, cloneRoot], temp);
   const source = await project.state();
   const cloneProject = new ProjectService('cross-genre-fresh-clone');
-  const clone = await cloneProject.open(cloneRoot);
+  const clone = await cloneProject.inspect(cloneRoot);
   const cloneTxt = await cloneProject.readFile(target);
   const cloneAssertions = {
+    chapterHashes: JSON.stringify(source.files.filter(file=>file.category==='manuscript').map(file=>[file.path,file.hash]))===
+      JSON.stringify(clone.files.filter(file=>file.category==='manuscript').map(file=>[file.path,file.hash])),
     title: clone.manifest.title === source.manifest.title,
     kind: clone.manifest.kind === 'series',
     works: clone.manifest.works.length === 2,
@@ -168,7 +168,7 @@ try {
     writer: { adapter: codex.version, taskId: writer.id, target, characters, changedFiles: writer.changedFiles, diff: writerDiff },
     observer: { taskId: observer.id, comments: newComments.map((item) => ({ id: item.id, quote: item.anchor.quote, issueType: item.issueType })) },
     recovery: { conflictProtected: true, unsavedRestored: true, formalFileRestored: true, outsideRepository: !path.resolve(recoveryRoot).startsWith(`${path.resolve(root)}${path.sep}`) },
-    portability: { cloneAssertions, credentialsAbsent },
+    portability: { cloneAssertions, credentialsAbsent, cloneHead:(await exec('git',['rev-parse','HEAD'],cloneRoot)).stdout.trim() },
     forbiddenGenreMarkersAbsent: true,
     sourceHead: (await exec('git', ['rev-parse', 'HEAD'], root)).stdout.trim(),
     sourceClean: clean

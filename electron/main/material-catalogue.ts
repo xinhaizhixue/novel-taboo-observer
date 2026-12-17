@@ -1,0 +1,236 @@
+import path from 'node:path';
+import type { ContextRequest, ProjectFile } from '../../src/shared/types.js';
+import { storyOrder } from '../../src/shared/story-range.js';
+import { activeStyleText, styleFile } from './agents/style-context.js';
+import { focusedChapters, type Hit, type MaterialMatch } from './material-match.js';
+import {
+  asksToReadAhead,
+  chapterNumber,
+  excerpt,
+  meaningfulDocument,
+  taskReferencesFile,
+  windowText,
+} from './materials.js';
+import type { MaterialCandidate } from './material-budget.js';
+import type { ProjectService } from './project.js';
+import { uid } from './utils.js';
+
+interface CatalogueRequest {
+  project: Pick<ProjectService, 'indexedText'>;
+  files: ProjectFile[];
+  input: ContextRequest;
+  writes: Set<string>;
+  reads: Set<string>;
+  manual: Map<string, boolean>;
+  match: (text: string) => MaterialMatch;
+  firstOccurrence: boolean;
+}
+
+// Scope, chapter order and evidence must apply to the same snapshot as the editor and history.
+export async function catalogMaterials({
+  project,
+  files: sourceFiles,
+  input,
+  writes,
+  reads,
+  manual,
+  match,
+  firstOccurrence,
+}: CatalogueRequest) {
+  const local = Boolean(input.passage);
+  const documents: MaterialCandidate[] = [];
+  const { chapters: manuscriptFiles, positions: manuscriptOrder } = storyOrder(sourceFiles);
+  const currentManuscriptIndex = manuscriptFiles.findIndex((item) => item.path === input.filePath);
+  const currentChapterNumber = chapterNumber(input.filePath);
+  const writingForward = input.role === 'writer' && (input.mode === undefined || input.mode === 'continue');
+  const laterChapter = (file: string) => {
+    if (!file.startsWith('manuscript/')) return false;
+    const index = manuscriptOrder.get(file);
+    if (currentManuscriptIndex >= 0 && index !== undefined) return index > currentManuscriptIndex;
+    const order = chapterNumber(file);
+    return currentChapterNumber !== undefined && order !== undefined && order > currentChapterNumber;
+  };
+  const future = (file: string) => writingForward && laterChapter(file);
+  const futureReferences = new Set<string>();
+  const excluded = (file: string) => manual.get('manuscript:' + file) === false;
+  const namedTask = input.task.normalize('NFKC');
+  const orderedChapters = new Map<number, number>();
+  for (const row of manuscriptFiles) {
+    const ordinal = chapterNumber(row.path);
+    if (ordinal !== undefined) orderedChapters.set(ordinal, (orderedChapters.get(ordinal) ?? 0) + 1);
+  }
+  const files = sourceFiles.filter(
+    (file) =>
+      file.path !== input.filePath &&
+      !(input.role === 'observer' && file.category === 'manuscript') &&
+      ['manuscript', 'canon', 'planning', 'research', 'decision'].includes(file.category)
+  );
+  const hits: Hit[] = [];
+  const longMatches = new Map<string, string>();
+  const excerpts = new Map<string, string>();
+  let skippedLater = false;
+  // Skip planned headings, but do not treat a future chapter as the lead-in.
+  let preceding: string | undefined;
+  for (let i = currentManuscriptIndex - 1; i >= 0; i--) {
+    const file = manuscriptFiles[i];
+    if (file.bodyCharacters !== 0 && !file.unreadable) {
+      preceding = file.path;
+      break;
+    }
+  }
+  for (const file of files) {
+    const fixed = writes.has(file.path);
+    const filename = path.posix.basename(file.path);
+    const style = file.category === 'canon' && styleFile(file.path);
+    const fileChapterNumber = file.category === 'manuscript' ? chapterNumber(file.path) : undefined;
+    const ambiguous = fileChapterNumber !== undefined && (orderedChapters.get(fileChapterNumber) ?? 0) > 1;
+    const direct = namedTask.includes(file.path.normalize('NFKC'));
+    const requested =
+      !fixed && (reads.has(file.path) || ((direct || !ambiguous) && taskReferencesFile(input.task, file.path)));
+    const chosen = manual.get(file.category + ':' + file.path);
+    const explicit = fixed || requested || chosen !== undefined;
+    // A chapter number in an instruction like “别透露第十章” is not a request to read ahead.
+    if (
+      future(file.path) &&
+      !fixed &&
+      !reads.has(file.path) &&
+      chosen === undefined &&
+      !(requested && asksToReadAhead(input.task, file.path))
+    ) {
+      if (requested) skippedLater = true;
+      continue;
+    }
+    if (file.unreadable) {
+      if (requested || chosen) throw new Error('指定的资料不可读，请核对原件。');
+      continue;
+    }
+    if (writingForward && file.category === 'manuscript' && file.bodyCharacters === 0 && !explicit) continue;
+    if (!explicit && /^readme\.(?:md|markdown|txt)$/iu.test(filename)) continue;
+    if (!explicit && local && !style && file.category !== 'canon') continue;
+    if (future(file.path) && !excluded(file.path)) futureReferences.add(file.path);
+    const manuscriptIndex = manuscriptOrder.get(file.path) ?? -1;
+    const sameVolume = input.filePath && path.posix.dirname(input.filePath) === path.posix.dirname(file.path);
+    // The ordered directory wins when a volume restarts at chapter one.
+    // A mixed flat/volume import can have large gaps in its chapter numbers.
+    const mixedDepth = input.filePath && input.filePath.split('/').length !== file.path.split('/').length;
+    const delta =
+      currentChapterNumber !== undefined && fileChapterNumber !== undefined && (sameVolume || mixedDepth)
+        ? fileChapterNumber - currentChapterNumber
+        : currentManuscriptIndex >= 0 && manuscriptIndex >= 0
+        ? manuscriptIndex - currentManuscriptIndex
+        : undefined;
+    const manuscriptDistance = Math.abs(delta ?? Infinity);
+    const { content: raw, hash } = await project.indexedText(file);
+    const full = style ? activeStyleText(raw) : raw;
+    if (!explicit && !meaningfulDocument(full)) continue;
+    const { score: lexicalRelevance, focus, mentions } = match(full);
+    const priorMatch =
+      focus &&
+      file.category === 'manuscript' &&
+      manuscriptIndex >= 0 &&
+      manuscriptIndex < currentManuscriptIndex &&
+      chosen !== false;
+    if (priorMatch)
+      for (const term of mentions) hits.push({ source: file.path, focus: term, order: manuscriptIndex });
+    if (!explicit && !style && !lexicalRelevance && (local || file.category === 'research')) continue;
+    const base =
+      file.category === 'canon'
+        ? 60
+        : file.category === 'planning'
+        ? 45
+        : file.category === 'research'
+        ? 85
+        : file.category === 'decision'
+        ? 40
+        : 0;
+    const related =
+      writingForward && file.path === preceding
+        ? 115
+        : manuscriptDistance <= 3
+        ? 130 - manuscriptDistance * 15
+        : 0;
+    const score = base + related + Math.min(lexicalRelevance, 50);
+    if (score <= 0 && !explicit && !priorMatch) continue;
+    const maxExcerpt = file.category === 'manuscript' ? 5_000 : local ? 1_200 : 3_500;
+    const content =
+      style || fixed || reads.has(file.path)
+        ? full
+        : related && delta !== undefined && delta < 0 && !requested && (!focus || file.path === preceding)
+        ? windowText(full, -maxExcerpt)
+        : excerpt(full, match, maxExcerpt, focus?.text);
+    // Retain the original coordinates while matching local author decisions.
+    // These strings never become additional entries in the model request.
+    if (
+      file.category === 'manuscript' &&
+      full !== content &&
+      (fixed || requested || manuscriptDistance <= 2 || file.path === preceding)
+    )
+      excerpts.set(file.path, full);
+    if (priorMatch && full !== content && file.path !== preceding) longMatches.set(file.path, full);
+    const reason = style
+      ? full === raw
+        ? '本书的写作约定'
+        : '只提供生效部分，已略过候选或停用的内容'
+      : file.category === 'canon'
+      ? '相关正典与故事事实'
+      : file.category === 'planning'
+      ? '当前目标与滚动规划'
+      : file.category === 'research'
+      ? '任务相关研究资料，尚不等于正典'
+      : file.category === 'decision'
+      ? '作者已确认的高影响决定'
+      : related > 0
+      ? '当前章节相邻正文'
+      : '任务关键词命中的既有正文';
+    documents.push({
+      id: uid('ctx'),
+      kind: file.category,
+      fixed,
+      hash,
+      truncated: content !== full,
+      title: (laterChapter(file.path) ? '后文参考 · 此时人物未必知情 · ' : '') + path.basename(file.path),
+      source: file.path,
+      content,
+      reason: requested ? `本次任务明确引用；${reason}` : reason,
+      characters: content.length,
+      included: false,
+      score,
+      requested,
+      style,
+      essential: file.category === 'manuscript' && manuscriptDistance <= 2,
+    });
+  }
+  // Prefer the chapter we are continuing from, then one or two exact author references.
+  const recalled = focusedChapters(hits, manuscriptFiles.length, firstOccurrence);
+  for (const item of documents)
+    if (item.kind === 'manuscript' && !item.fixed) {
+      const named = recalled.find((row) => row.source === item.source);
+      const full = longMatches.get(item.source);
+      if (named && full && !item.content.toLowerCase().includes(named.focus.text)) {
+        item.content = excerpt(full, match, 5000, named.focus.text);
+        item.characters = item.content.length;
+      }
+      if (item.source === preceding && writingForward) {
+        item.score = Math.max(item.score, 195);
+        item.essential = true;
+        item.retrieval = 'previous';
+        if (!item.requested) item.reason = '紧邻前章，衔接停笔处';
+      }
+      if (named && item.content.toLowerCase().includes(named.focus.text)) {
+        item.score = Math.max(item.score, 185 - recalled.indexOf(named));
+        item.retrieval = 'named';
+        if (!item.requested)
+          item.reason = '本轮意图中的“' + named.focus.text + '”在这里出现。核对原文后再判断是否相关。';
+      }
+    }
+  return {
+    manuscriptFiles,
+    manuscriptOrder,
+    future,
+    excluded,
+    skippedLater,
+    futureReferences,
+    documents,
+    excerpts,
+  };
+}

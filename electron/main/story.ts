@@ -1,0 +1,298 @@
+import type { CreativeTask, StoryDecision, StoryDraft, StoryFact } from '../../src/shared/types.js';
+import {
+  FACT_STATUS,
+  STORY_GROUPS,
+  storyNotes,
+  noteSources,
+  THREADS,
+  usableFact,
+  type StoryCandidate,
+} from '../../src/shared/story.js';
+import { canLinkPayoff, setupOnly, storyOrder } from '../../src/shared/story-range.js';
+import { analyzeCanonImpact } from './canon-impact.js';
+import type { ProjectService } from './project.js';
+import { now, uid } from './utils.js';
+
+function cleanDraft(draft: StoryDraft) {
+  const subject = draft.subject.trim(),
+    statement = draft.statement.trim();
+  const when = draft.when?.trim() || undefined;
+  if (!subject || !statement || !Object.hasOwn(STORY_GROUPS, draft.category))
+    throw new Error('请填写人物或事项、内容和分类。');
+  if (subject.length > 150 || statement.length > 3000 || (when?.length ?? 0) > 200)
+    throw new Error('条目太长，请分条记录。');
+  const tracking = ['foreshadowing', 'promise'].includes(draft.category);
+  if (draft.thread && !Object.hasOwn(THREADS, draft.thread)) throw new Error('请选择跟进状态。');
+  const thread = tracking ? draft.thread ?? 'open' : undefined;
+  return { subject, statement, category: draft.category, when, thread };
+}
+
+// A manually pasted quote needs a unique match. A real selection can
+// distinguish repetitions, but its offset is valid for one saved hash only.
+interface StorySource {
+  sourceRemoved?: boolean;
+  filePath?: string;
+  quote?: string;
+  hash?: string;
+  start?: number;
+}
+async function verifyStoryEvidence(
+  project: ProjectService,
+  chapters: Set<string>,
+  references: StorySource[],
+  ensureSaved: (path: string) => void
+): Promise<StoryFact['evidence']> {
+  const evidence: StoryFact['evidence'] = [];
+  for (const { filePath, quote, hash, start: supplied, sourceRemoved } of references) {
+    if (sourceRemoved) throw new Error('出处的原稿已移走。请恢复原稿或重新指定原句。');
+    if (!filePath || !quote?.trim() || !chapters.has(filePath))
+      throw new Error('请同时指定本书章节和原句，也可以两项留空自行确认。');
+    if (quote.length > 2000) throw new Error('请选择一段更短的原句。');
+    ensureSaved(filePath);
+    const file = await project.readFile(filePath);
+    if (hash !== file.hash) throw new Error('章节已改动，请重新核对原句。');
+    const start = supplied ?? file.content.indexOf(quote);
+    if (
+      !Number.isSafeInteger(start) ||
+      start < 0 ||
+      file.content.slice(start, start + quote.length) !== quote ||
+      (supplied === undefined && start !== file.content.lastIndexOf(quote))
+    )
+      throw new Error('找不到唯一的原句，请选择能定位的连续文字。');
+    evidence.push({ filePath, quote, start, end: start + quote.length, hash: file.hash });
+  }
+  for (const row of evidence) ensureSaved(row.filePath);
+  return evidence;
+}
+
+// The old delivery remains historical. Reusing a clue requires an explicit
+// new version for every source and a fresh unique match on disk. Old offsets
+// and any offsets supplied by the caller are intentionally discarded.
+function proposedSources(source: StoryCandidate | undefined, draft: StoryDraft): StorySource[] {
+  const { filePath, quote, sourceHash, sourceStart, note, recheckedSources } = draft;
+  const expired = '本轮线索已过期或处理过，请按当前稿重新核对。';
+  if (recheckedSources !== undefined) {
+    if (
+      !note ||
+      !source ||
+      source.current ||
+      source.ignored ||
+      source.path !== filePath ||
+      source.quote !== quote ||
+      sourceStart !== undefined ||
+      !Array.isArray(recheckedSources) ||
+      !recheckedSources.length ||
+      sourceHash !== recheckedSources[0]?.hash
+    )
+      throw new Error(expired);
+    const originals = noteSources(source);
+    if (originals.length !== recheckedSources.length) throw new Error('请逐一核对这条线索的所有出处。');
+    return originals.map((original, i) => {
+      const preview = recheckedSources[i];
+      if (
+        !original.hash ||
+        !preview?.hash ||
+        original.hash !== preview.originalHash ||
+        original.quote !== preview.quote ||
+        original.filePath !== preview.filePath
+      )
+        throw new Error('线索的出处已变化，请重新核对。');
+      return { filePath: original.filePath, quote: original.quote, hash: preview.hash };
+    });
+  }
+  if (note) {
+    if (
+      !source?.current ||
+      source.ignored ||
+      source.path !== filePath ||
+      source.quote !== quote ||
+      source.hash !== sourceHash
+    )
+      throw new Error(expired);
+    return noteSources(source);
+  }
+  return filePath || quote ? [{ filePath, quote, hash: sourceHash, start: sourceStart }] : [];
+}
+
+function recordedStatus(
+  statement: string,
+  evidence: StoryFact['evidence'],
+  uncertain?: boolean
+): StoryFact['status'] {
+  if (uncertain) return 'unverified';
+  return evidence.some((row) => row.quote.trim() === statement) ? 'text-explicit' : 'author-confirmed';
+}
+
+function previousStatus(item: StoryFact) {
+  const before = item.change?.restoreStatus;
+  return before && before !== 'deprecated' && Object.hasOwn(FACT_STATUS, before) ? before : 'unverified';
+}
+
+/** The renderer can propose a decision, never a signed-off event or an arbitrary piece of evidence. */
+export async function decideStory(
+  project: ProjectService,
+  input: StoryDecision,
+  ensureSaved: (path: string) => void = () => {}
+) {
+  const state = await project.state();
+  if (input.projectRoot !== state.root || input.workId !== state.manifest.activeWorkId)
+    throw new Error('作品已切换，请重新选择当前作品的资料。');
+  const notes = storyNotes(state);
+  if ('note' in input) {
+    const source = notes.find((row) => row.id === input.note);
+    if (!source || !['ignore', 'reconsider'].includes(input.action)) throw new Error('这条线索已处理。');
+    await project.eventStore.append(
+      'story.note',
+      { note: source.id, ignored: input.action === 'ignore' },
+      'author'
+    );
+    return;
+  }
+  const time = now();
+  const chapters = new Set(
+    state.files.filter((file) => file.category === 'manuscript').map((file) => file.path)
+  );
+  if (input.action === 'payoff') {
+    const item = state.facts.find((fact) => fact.id === input.id);
+    if (!item || item.updatedAt !== input.updatedAt) throw new Error('资料已经更新，请重新选择。');
+    const passage = input.passage;
+    if (
+      !passage ||
+      typeof passage.quote !== 'string' ||
+      !Number.isSafeInteger(passage.start) ||
+      passage.start < 0 ||
+      passage.end !== passage.start + passage.quote.length ||
+      !canLinkPayoff(item, passage, storyOrder(state.files).positions)
+    )
+      throw new Error('请选择埋下线索之后的原句，关联仍待回收的伏笔或承诺。');
+    // Never trust a selection or the source list from a previous renderer snapshot.
+    const evidence = await verifyStoryEvidence(project, chapters, [...item.evidence, passage], ensureSaved);
+    evidence[evidence.length - 1].purpose = 'payoff';
+    const fact: StoryFact = { ...item, thread: 'resolved', evidence, updatedAt: time };
+    await project.eventStore.append('fact.upsert', fact, 'author');
+    return;
+  }
+  const draft = cleanDraft(input.draft);
+  const { note, filePath, quote, sourceHash, sourceStart, uncertain, replaceEvidence } = input.draft;
+  const manual = { filePath, quote, hash: sourceHash, start: note ? undefined : sourceStart };
+  const duplicate = (id?: string) =>
+    state.facts.some(
+      (fact) =>
+        fact.id !== id &&
+        fact.status !== 'deprecated' &&
+        fact.category === draft.category &&
+        fact.subject === draft.subject &&
+        fact.statement === draft.statement &&
+        fact.when === draft.when
+    );
+
+  if (input.action === 'add') {
+    const references = proposedSources(
+      notes.find((row) => row.id === note),
+      input.draft
+    );
+    const evidence = await verifyStoryEvidence(project, chapters, references, ensureSaved);
+    if (duplicate()) throw new Error('已经有相同的记录。');
+    const fact: StoryFact = {
+      ...draft,
+      id: uid('fact'),
+      sourceNote: note,
+      evidence,
+      status: recordedStatus(draft.statement, evidence, uncertain),
+      updatedAt: time,
+    };
+    await project.eventStore.append('fact.upsert', fact, 'author');
+    return;
+  }
+  const item = state.facts.find((fact) => fact.id === input.id);
+  if (!item || input.updatedAt !== item.updatedAt || !['edit', 'deprecate', 'restore'].includes(input.action))
+    throw new Error('资料已经更新，请重新选择。');
+  const { action } = input;
+  if ((action === 'restore') !== (item.status === 'deprecated')) throw new Error('记录状态已变，请重新选择。');
+  if (action !== 'edit') {
+    if (
+      item.subject !== draft.subject ||
+      item.statement !== draft.statement ||
+      item.category !== draft.category
+    )
+      throw new Error('停用或恢复时请保留原有记录。');
+    // Status transitions are never an alternative path to edit time or thread.
+    draft.when = item.when;
+    draft.thread = item.thread;
+  }
+  if (action !== 'deprecate' && duplicate(item.id)) throw new Error('已经有相同的记录。');
+
+  const impact = await analyzeCanonImpact(project, { factId: item.id, ...draft });
+  if (!input.impactKey || impact.impactKey !== input.impactKey)
+    throw new Error('资料或所涉章节已变，请重新检查影响。');
+  const links = Array.from(
+    new Set([...impact.affectedChapters, ...impact.affectedPlans].map((ref) => ref.filePath))
+  );
+  const reason = input.reason?.trim();
+  const changed =
+    item.statement !== draft.statement || item.subject !== draft.subject || item.category !== draft.category;
+  let evidence = item.evidence;
+  let status: StoryFact['status'];
+  if (action === 'edit') {
+    if (replaceEvidence) {
+      evidence = await verifyStoryEvidence(project, chapters, [manual], ensureSaved);
+      if (filePath && !links.includes(filePath)) links.push(filePath);
+    } else if (
+      !changed &&
+      draft.thread !== 'resolved' &&
+      item.evidence.some((row) => row.purpose === 'payoff')
+    ) {
+      // If just the closing quote disappeared, do not throw away a valid setup.
+      evidence = await verifyStoryEvidence(project, chapters, setupOnly(item).evidence, ensureSaved);
+    } else if (changed || item.needsCheck) evidence = [];
+    const unsure = typeof uncertain === 'boolean' ? uncertain : !usableFact(item);
+    status = recordedStatus(draft.statement, evidence, unsure);
+  } else status = action === 'deprecate' ? 'deprecated' : previousStatus(item);
+  for (const file of new Set([...links, ...evidence.map((row) => row.filePath)])) ensureSaved(file);
+  const fact: StoryFact = {
+    ...item,
+    ...draft,
+    updatedAt: time,
+    needsCheck: undefined,
+    status,
+    evidence,
+    change: {
+      action,
+      impactId: impact.id,
+      previous: item.statement,
+      reason,
+      retcon: !!input.retcon,
+      sourcePaths: links,
+      restoreStatus: action === 'deprecate' ? item.status : undefined,
+    },
+  };
+  // One journal entry links the optional follow-up. A crash cannot separate it from the decision.
+  const followUp: CreativeTask | undefined =
+    input.createTask && links.length
+      ? {
+          id: uid('task'),
+          title: '复核“' + draft.subject + '”的改动',
+          description: reason || '查看相关章节与计划是否仍然连贯。',
+          level: 'work',
+          status: 'next',
+          kind: 'revision',
+          assignee: 'author',
+          source: 'author',
+          priority: impact.affectedChapters.length > 3 ? 'high' : 'normal',
+          whyNow: '故事资料有调整，需复核原稿是否受影响。',
+          known: usableFact(fact) ? [draft.statement] : [],
+          missingDecisions: [],
+          aiPreAnalysis: '',
+          authorDecision: reason || '',
+          agentWork: '',
+          completionCriteria: ['核对受影响正文与计划', '确认人物所知和时间线正确'],
+          links,
+          writePaths: [],
+          readPaths: [],
+          dependencies: [],
+          createdAt: time,
+          updatedAt: time,
+        }
+      : undefined;
+  await project.eventStore.append('fact.upsert', { ...fact, followUp }, 'author');
+}

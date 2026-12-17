@@ -1,32 +1,20 @@
+import { workspaceArgument } from './workspace-argument.js';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import fg from 'fast-glob';
 import { ProjectService } from '../electron/main/project.js';
-import { RecoveryStore } from '../electron/main/recovery.js';
-import { DEFAULT_SETTINGS } from '../src/shared/constants.js';
+import { recoveryFixture } from './recovery-fixture.js';
 import { exec, now } from '../electron/main/utils.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const project = new ProjectService('local-feature-acceptance');
-await project.open(root);
+const buildSha256 = process.env.FEATURE_BUILD_SHA256;
+await project.inspect(root);
 const receipts: Array<Record<string, unknown>> = [];
 
-async function lastReceipt(id: string) {
-  return (await project.eventStore.all())
-    .filter((event) => event.type === 'acceptance.recorded')
-    .map((event) => event.payload as unknown as { id?: string; status?: string; sourceCommit?: string })
-    .findLast((item) => item.id === id && item.status === 'passed');
-}
-
 async function appendReceipt(id: string, evidence: Record<string, unknown>) {
-  const existing = await lastReceipt(id);
-  const sourceCommit = String(evidence.sourceCommit || '');
-  if (existing && (!sourceCommit || existing.sourceCommit === sourceCommit)) {
-    receipts.push({ id, status: 'passed', reused: true, ...evidence });
-    return;
-  }
-  const payload = { id, status: 'passed', verifiedAt: now(), ...evidence };
+  const payload = { id, status: 'passed', buildSha256, verifiedAt: now(), ...evidence };
   await project.eventStore.append('acceptance.recorded', payload as never, 'system');
   receipts.push(payload);
 }
@@ -34,19 +22,16 @@ async function appendReceipt(id: string, evidence: Record<string, unknown>) {
 async function acceptPortability() {
   const source = await project.state();
   const sourceCommit = (await exec('git', ['rev-parse', 'HEAD'], root)).stdout.trim();
-  const existing = await lastReceipt('cross-machine-clone');
-  if (existing?.sourceCommit === sourceCommit) {
-    receipts.push({ id: 'cross-machine-clone', status: 'passed', reused: true, sourceCommit });
-    return;
-  }
   if (!source.git.clean) throw new Error('跨电脑clone验收要求小说仓库先干净提交');
   const temp = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-portability-'));
   const cloneRoot = path.join(temp, 'clone');
   try {
     await exec('git', ['clone', '--local', '--no-hardlinks', root, cloneRoot], temp);
-    const restored = await new ProjectService('fresh-clone-acceptance').open(cloneRoot);
+    const restored = await new ProjectService('fresh-clone-acceptance').inspect(cloneRoot);
     const equal = {
       projectId: restored.manifest.projectId === source.manifest.projectId,
+      chapterHashes: JSON.stringify(source.files.filter(file=>file.category==='manuscript').map(file=>[file.path,file.hash])) ===
+        JSON.stringify(restored.files.filter(file=>file.category==='manuscript').map(file=>[file.path,file.hash])),
       chapters: restored.manuscriptStats.chapterCount === source.manuscriptStats.chapterCount,
       characters: restored.manuscriptStats.totalCharacters === source.manuscriptStats.totalCharacters,
       goal: restored.continueCard.goal?.title === source.continueCard.goal?.title,
@@ -65,26 +50,7 @@ async function acceptPortability() {
 }
 
 async function acceptRecoveryConflict() {
-  const state = await project.state();
-  const filePath = state.continueCard.lastFile;
-  if (!filePath) throw new Error('没有当前正文可做恢复验收');
-  const appData = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-real-recovery-'));
-  try {
-    const recovery = new RecoveryStore(appData, async () => DEFAULT_SETTINGS);
-    const original = await project.readFile(filePath);
-    const unsaved = `${original.content}\n<!-- REAL_UNSAVED_RECOVERY_ACCEPTANCE -->\n`;
-    await recovery.create(project.activeManifest.projectId, filePath, unsaved, 'real-project-unsaved-buffer', true);
-    const external = await project.writeFile(filePath, `${original.content}\n<!-- REAL_EXTERNAL_CHANGE_ACCEPTANCE -->\n`, original.hash);
-    if ('conflict' in external) throw new Error('制造外部变化时意外冲突');
-    const conflict = await project.writeFile(filePath, unsaved, original.hash);
-    if (!('conflict' in conflict) || !conflict.conflict?.diskContent.includes('REAL_EXTERNAL_CHANGE_ACCEPTANCE')) throw new Error('旧哈希未触发真实三方冲突保护');
-    const entry = (await recovery.list(project.activeManifest.projectId, filePath))[0];
-    const restored = await recovery.restore(project.activeManifest.projectId, entry.id);
-    if (restored.content !== unsaved) throw new Error('恢复点未还原未保存缓冲');
-    const reverted = await project.writeFile(filePath, original.content, external.hash);
-    if ('conflict' in reverted || reverted.hash !== original.hash) throw new Error('真实正文未恢复原始哈希');
-    await appendReceipt('save-recovery-conflict', { filePath, originalHash: original.hash, conflictProtected: true, recoveryMatchesUnsaved: true, formalFileRestored: true, recoveryStoreRootOutsideRepository: !path.resolve(appData).startsWith(`${path.resolve(root)}${path.sep}`) });
-  } finally { await rm(appData, { recursive: true, force: true }); }
+  await appendReceipt('save-recovery-conflict', await recoveryFixture());
 }
 
 async function acceptSeriesAndTxt() {
@@ -113,7 +79,7 @@ async function acceptSeriesAndTxt() {
       independentGitRoot: await realpath(top) === await realpath(seriesRoot)
     };
     if (Object.values(assertions).some((value) => !value)) throw new Error(`真实系列/TXT重开验收失败：${JSON.stringify({ assertions, activeWorkId: reopened.manifest.activeWorkId, expectedWorkId: secondWork, top, seriesRoot })}`);
-    await appendReceipt('series-and-txt', { works: reopened.manifest.works.map((work) => ({ id: work.id, title: work.title, manuscriptRoot: work.manuscriptRoot })), activeWorkId: reopened.manifest.activeWorkId, txtPath, txtCharacters: txt.content.replace(/\s/g, '').length, independentGitRoot: true, reopened: true });
+    await appendReceipt('series-and-txt', { assertions, works: reopened.manifest.works.map((work) => ({ id: work.id, title: work.title, manuscriptRoot: work.manuscriptRoot })), activeWorkId: reopened.manifest.activeWorkId, txtPath, txtCharacters: txt.content.replace(/\s/g, '').length, independentGitRoot: true, reopened: true });
   } finally { await rm(temp, { recursive: true, force: true }); }
 }
 

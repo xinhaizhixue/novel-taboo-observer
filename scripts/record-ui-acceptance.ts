@@ -1,14 +1,12 @@
+import { workspaceArgument } from './workspace-argument.js';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { GitService } from '../electron/main/git.js';
 import { ProjectService } from '../electron/main/project.js';
-import { exists, hashText, now } from '../electron/main/utils.js';
+import { hashText, now } from '../electron/main/utils.js';
 import { isUiAcceptanceMode, REQUIRED_UI_STEPS, validateUiAcceptanceEvidence } from './ui-acceptance-evidence.js';
 
-const projectArgument = process.argv[2];
-const directRoot = projectArgument ? path.resolve(projectArgument) : path.resolve(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen');
-const workspaceRoot = projectArgument ? path.resolve(import.meta.dirname, '..', 'workspaces', projectArgument) : directRoot;
-const root = projectArgument && !(await exists(directRoot)) && await exists(workspaceRoot) ? workspaceRoot : directRoot;
+const root = await workspaceArgument(process.argv[2]);
 const modeArgument = process.argv[3] || '';
 if (!isUiAcceptanceMode(modeArgument)) throw new Error('未知UI验收模式');
 const evidenceArgument = process.argv[4] || process.env.ACCEPTANCE_EVIDENCE_PATH;
@@ -32,7 +30,7 @@ const screenshots = await Promise.all(evidence.screenshots.map(async (item) => {
 }));
 
 const project = new ProjectService('ui-feature-acceptance-v2');
-const state = await project.open(canonicalRoot);
+const state = await project.inspect(canonicalRoot);
 const repository = await new GitService(canonicalRoot).info();
 const events = await project.eventStore.all();
 const existing = events.filter((event) => event.type === 'acceptance.recorded').map((event) => event.payload as unknown as { id?: string; status?: string; evidenceVersion?: number }).findLast((item) => item.id === modeArgument && item.status === 'passed' && item.evidenceVersion === 2);
@@ -44,7 +42,10 @@ if (existing && process.env.ACCEPTANCE_REPLACE !== '1') {
 const payload = {
   id: modeArgument,
   status: 'passed',
-  evidenceVersion: 2,
+  evidenceVersion: 3,
+  buildSha256: process.env.FEATURE_BUILD_SHA256 || undefined,
+  projectId: state.manifest.projectId,
+  workId: state.manifest.activeWorkId,
   verifiedAt: now(),
   observedAt: evidence.observedAt,
   surface: evidence.surface,

@@ -4,7 +4,6 @@ import path from 'node:path';
 import { AgentHub } from '../electron/main/agents/hub.js';
 import { ContextAssembler } from '../electron/main/context.js';
 import { ProjectService } from '../electron/main/project.js';
-import { AuthorProfileStore } from '../electron/main/profile.js';
 import { hashText } from '../electron/main/utils.js';
 
 const root = process.argv[2];
@@ -12,10 +11,11 @@ if (!root) throw new Error('用法：npm run smoke:agent -- /path/to/novel-repo'
 const project = new ProjectService('agent-smoke-session');
 await project.open(root);
 const appData = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-agent-smoke-'));
-const hub = new AgentHub(appData, project, new AuthorProfileStore(appData));
+const hub = new AgentHub(appData, project);
 const adapters = await hub.list();
 const codex = adapters.find((item) => item.id === 'codex');
 if (!codex?.available) throw new Error(codex?.reason || 'Codex CLI 不可用');
+const codexVersion = codex.version;
 const file = await project.readFile('manuscript/第一章.md');
 const context = await new ContextAssembler(project).build({ task: '检查开篇的人物动机、连续性和读者承诺', filePath: file.path, content: file.content, budget: 12_000 });
 const only = process.env.SMOKE_ONLY;
@@ -51,7 +51,7 @@ async function smokeObserver() {
     mode: 'manual'
   });
   observerTaskId = task.id;
-  process.stdout.write(`observer started ${task.id} with ${codex.version}\n`);
+  process.stdout.write(`observer started ${task.id} with ${codexVersion}\n`);
   await done;
   const state = await project.state();
   const completed = state.agentTasks.find((item) => item.id === task.id);

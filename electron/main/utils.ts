@@ -1,5 +1,7 @@
+import { claimFile } from './claim-file.js';
+import {checkNestedDirectory} from './text-tree.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
@@ -13,11 +15,57 @@ export async function ensureDir(target: string) {
   return target;
 }
 
-export async function atomicWrite(target: string, content: string | Buffer) {
+/** Keep a read/modify/write transaction together, including async I/O. Rejection never poisons later work. */
+export class SerialQueue {
+  private tail = Promise.resolve();
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(work);
+    this.tail = result.then(() => {}, () => {});
+    return result;
+  }
+}
+
+export async function atomicWrite(target: string, content: string | Buffer, options: {
+  exclusive?: boolean;
+  beforePublish?: (temporary:string) => Promise<void>;
+} = {}) {
   await ensureDir(path.dirname(target));
-  const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temporary, content);
-  await rename(temporary, target);
+  const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
+  const handle = await open(temporary, 'wx', 0o600);
+  try {
+    try {
+      await handle.writeFile(content);
+      await handle.sync();
+    } finally { await handle.close(); }
+    await options.beforePublish?.(temporary);
+    if (options.exclusive) await claimFile(temporary, target);
+    else await rename(temporary, target);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
+
+export function assertStorageId(value: string) {
+  if (typeof value !== 'string' || !value.trim() || /[/\\:\0]/.test(value) || /^\.{1,2}$/.test(value)) throw new Error('作品清单中的编号无效，请检查项目或分部编号。');
+}
+
+export async function checkedPath(root: string, requested: string) {
+  const relative = safeRelative(root, requested);
+  if (!relative || relative.split('/').some((part) => part.toLowerCase() === '.git')) throw new Error('此位置不是可访问的作品文件。');
+  let segment = root;
+  for (const part of relative.split('/')) {
+    segment = path.join(segment, part);
+    try {
+      const info = await lstat(segment);
+      if (info.isSymbolicLink()) throw new Error(`路径“${relative}”包含符号链接，请先把文件复制到作品内。`);
+      if (info.isDirectory())await checkNestedDirectory(segment);
+      if (!info.isDirectory() && !info.isFile()) throw new Error('只能访问普通作品文件。');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') break;
+      throw error;
+    }
+  }
+  return path.join(root, relative);
 }
 
 export async function readJson<T>(target: string, fallback?: T): Promise<T> {
@@ -43,8 +91,10 @@ export function safeRelative(root: string, requested: string) {
 
 export async function fileInfo(target: string) {
   const info = await stat(target);
-  const content = await readFile(target, 'utf8');
-  return { content, hash: hashText(content), modifiedAt: info.mtime.toISOString(), size: info.size };
+  const buffer = await readFile(target);
+  if (!Buffer.from(buffer.toString('utf8')).equals(buffer) || buffer.includes(0)) throw new Error('文件不是可编辑的 UTF-8 文本，请先转换编码并保留原文件。');
+  const content = buffer.toString('utf8');
+  return { content, hash: hashText(buffer), modifiedAt: info.mtime.toISOString(), size: info.size };
 }
 
 export function exec(command: string, args: string[], cwd?: string, timeout = 30_000, env?: NodeJS.ProcessEnv) {

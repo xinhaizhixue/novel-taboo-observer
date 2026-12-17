@@ -1,9 +1,9 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 import type { ObserverComment } from '../src/shared/types.js';
 import { now, uid } from '../electron/main/utils.js';
 
-const root = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen');
+const root = await workspaceArgument(process.argv[2]);
 const commentId = process.argv[3];
 const action = process.argv[4] || 'accept';
 const reason = process.argv.slice(5).join(' ');

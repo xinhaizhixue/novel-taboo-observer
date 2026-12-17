@@ -1,20 +1,146 @@
-import { Archive, Bot, BookOpen, GitBranch, Keyboard, LifeBuoy, MessageSquareText, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
-import type { RepositoryInfo } from '../shared/types';
+import { BookOpen, FolderOpen, Keyboard } from 'lucide-react';
 
-export function HelpPanel({ repository, onNewProject, onOpenProject, onOpenGit, onOpenStyle }: { repository: RepositoryInfo | null; onNewProject(): void; onOpenProject(): void; onOpenGit(): void; onOpenStyle(): void }) {
-  return <div className="page help-page">
-    <header><span className="eyebrow">作者使用指南</span><h2>不用先学会 Git，也能从一句灵感开始</h2><p>工作台负责把文件、Agent、评论、恢复和版本管理翻译成作者能直接操作的流程。</p></header>
-    <section className="help-start"><div><span>01</span><h3>建立作品</h3><p>选择独立小说或系列作品，填写暂定名、一句话灵感和篇幅，工作台会创建第一章、正典、规划和 Git 仓库。</p></div><div><span>02</span><h3>确定方向</h3><p>先定题材承诺、主角目标与最小设定，再逐步补全主角成长、世界或力量路线、分卷转折和终局。创作旅程会提示尚未记录的高影响问题；AI 提出候选，作者决定哪些生效。</p></div><div><span>03</span><h3>开始写作</h3><p>可在大纲未齐时探索式开写。启动 Writer 前会提示具体缺口，由作者选择先补规划或本次先写；候选设定不能自动变成正典。</p></div><div><span>04</span><h3>审查与回写</h3><p>Writer 完成后默认自动审阅；核对实际正文与评论，再把新增事实、人物变化和后续承诺更新到正典及滚动规划。每卷收束时复核全书路线，再拆下一卷目标。</p></div></section>
-    <div className="help-actions"><button className="primary" onClick={onNewProject}><BookOpen size={16} />新建小说</button><button onClick={onOpenProject}><Archive size={16} />打开已有仓库</button></div>
-    <div className="help-grid">
-      <section><Bot /><h3>什么时候交给 Agent</h3><dl><div><dt>Writer</dt><dd>续写、重写、润色，直接修改明确授权的正文。</dd></div><div><dt>Navigator / Story Architect</dt><dd>规划下一步或处理卡文，只给候选，不替作者确认。</dd></div><div><dt>Researcher</dt><dd>联网考据时单次授权，只写研究资料，不自动升级正典。</dd></div><div><dt>记忆整理员</dt><dd>从多条正文与反馈证据中提炼可确认的长期风格规则。</dd></div></dl></section>
-      <section><MessageSquareText /><h3>评论在哪里</h3><p>评论和 Agent 会话始终位于右侧面板，不在左侧重复占一个空页面。关闭右栏后，可从右上角重新展开。</p><p>旧文字变化后，评论会重定位或过期；“修改后复查”会把结果写回同一线程。</p></section>
-      <section><GitBranch /><h3>保存、Git 与提交</h3><p>保存 ≠ Git 提交。Git 变更用行号、增删颜色和事件摘要展示；只有点击“明确提交”并勾选文件后才会提交。</p><button onClick={onOpenGit}>查看 Git 变更</button></section>
-      <section><Sparkles /><h3>风格与能力</h3><p>作者级规则可跨作品导入导出；候选规则必须有多条证据，经确认后生效，并支持编辑与删除。</p><button onClick={onOpenStyle}>管理写作风格</button></section>
-      <section><Trash2 /><h3>删除与恢复</h3><p>正文、大纲、研究、人物与世界、决定、目录和系列单部作品都先分析影响，再移入工作台回收站。结构化记录使用取消、拒绝或废弃状态；整个仓库只会移入 macOS 废纸篓。</p></section>
-      <section><ShieldCheck /><h3>换电脑与安全边界</h3><p>正文、正典、任务、重要评论和 Agent 摘要随 Git 仓库迁移；登录凭据、完整终端日志和未保存恢复点不进仓库。</p></section>
+interface Props {
+  location: string;
+  onNewProject(): void;
+  onOpenProject(): void;
+  onOpenGit(): void;
+  onOpenStyle(): void;
+  onStory(): void;
+  onImport(): void;
+  onSettings(): void;
+  onReview(): void;
+  onStart(): void;
+}
+
+export function HelpPanel(props: Props) {
+  const mod = window.workbench.platform === 'darwin' ? '⌘' : 'Ctrl';
+  return (
+    <div className="page help-page guide">
+      <header>
+        <h2>从哪儿开始</h2>
+      </header>
+      <div className="help-actions">
+        <button className="primary" onClick={props.onNewProject}>
+          <BookOpen size={16} />
+          新建作品
+        </button>
+        <button onClick={props.onImport}>导入稿件</button>
+        <button onClick={props.onOpenProject}>
+          <FolderOpen size={16} />
+          打开已有作品
+        </button>
+      </div>
+      <section>
+        <h3>写第一章或续写旧稿</h3>
+        <p>
+          新作只要一个暂定名。想自己写，就点“自己写第一章”。有个模糊的念头，可以先推演几种开头。想看一段成稿，选择“试写开头”，把必须保留的事和不想写明的事告诉助手。
+        </p>
+        <p>
+          已有叙舟作品可以直接打开。普通 TXT、Markdown
+          或分卷文件夹用“导入稿件”。先看顺序和分章。若出现旧稿预览，核对熟悉的原句，有乱码时切换读法。导入只转换新副本，原件保持原样。
+        </p>
+        <button onClick={props.onStart}>回到写作首页</button>
+      </section>
+      <section>
+        <h3>让助手只动一段</h3>
+        <p>
+          在正文里选中文字，在文稿下方点润色、扩写、精简、调整对白或重写。也可按 Shift + F10
+          进入选段工具，用方向键选择，按 Esc
+          回到原文。助手面板会标出选段。还有哪句不能动，可以在原范围里选中它，点“保留选中原句”。可以一次选多行，空行不计，最多保留八处。改掉这些原句时整轮都不写入。整章续写只在末尾增加文字。发起前点“本轮材料”查看模型、可改范围和实际采用的写作方法。你可以按章号找资料，逐条加入或排除。
+        </p>
+        <p>
+          发起任务会把所选稿件和相关材料交给当前模型服务，可能消耗你的额度。写作助手交稿后可以自动精读，这与随写审阅是两项独立设置。只想自己写时，两项都可以关掉。在任务页展开“本项用量”查看重试与关联审阅的等待和消耗。
+        </p>
+        <p>
+          只想听听看法，可以选“核对设定”“结构诊断”或“揣摩文风”。随手查一句选“较快”，想看不同读法选“深入”。勾选“只读本章原文”可以排除邻章和故事资料。点“继续问本章”能查看或取消上轮摘要，改稿后要按新稿提问。
+        </p>
+        <p>
+          “整理资料”默认只读。允许联网时请另填可公开检索的问题。工作台只传这个问题，不会附带作品材料。请自行核对来源。需要记到书里时再选择要保存的内容。
+        </p>
+        <button onClick={props.onSettings}>打开设置</button>
+      </section>
+      <section>
+        <h3>处理意见和检查改稿</h3>
+        <p>
+          在正文旁可以看审阅进度。整章先独立阅读，再核对资料和引文。“读时推想”是读者脑中补出的画面，不当作设定。两遍没读完时，暂时没有意见也要等报告。点意见回到原句。“请解释”只用这条意见、原句附近和有效的原文旁证，回答留在原处。采纳后可用“采纳理由”写明改到什么程度。选“我来改”自己动笔，也可以勾选多条意见交给助手。若是有意留白，可以标记为有意保留并写下理由。
+        </p>
+        <p>
+          点旧意见可对照现稿。原句已改时，只有两侧原文能确定位置才会显示中间的新文字。同章待核实的意见可以一起复查。“历史取舍”保留旧稿的复查依据。点标题可对照仍唯一的原句。即使没有意见，也可以按你的读后感退回改稿。默认只改主章中指出的问题。</p>
+        <p>
+          分卷和全书检查时，可以选“读完本组暂停”，也能立即停止。没读完的组需要重新读。在审改页点“查看剩余组”，按现稿核对章节、交界章和用量，点检查后才会继续。已读但有缺口的组单列，不算完整审阅。原报告若有“沿用首读”，可保留初读的感受和疑点，只用现有资料复核一次。重读这些组或复查依据有变化的组，需另行勾选。
+        </p>
+        <p>
+          助手建议保留或需要补问时，你可以补充要求，或结束这次委托。任务中断时如果发现文件变化，请先比较两稿。核对后可以保留现稿并结束本轮，软件不会重新写入。
+        </p>
+        <button onClick={props.onReview}>查看审改</button>
+      </section>
+      <section>
+        <h3>写得久了，怎么记住细节</h3>
+        <p>
+          选中人名或物件后点“查前文”，可以就地回看前几次出现的原话。故事资料里可查看大纲、时间线、人物知道什么、还有哪些伏笔没回收。把猜想和已经确定的事实分开。助手的风格建议须经你确认后才会作为偏好使用。
+        </p>
+        <p>
+          有旧稿时，选“从正文提取”。将要对照的章节加入“指定参考章节”。先核对引句，再决定哪些线索值得留下。推断和疑点只保留在分析结果里。
+        </p>
+        <p>
+          “结构诊断”给出具体的场景调整建议。“揣摩文风”可以带着原句准备局部试改。看过范围、改法和要保留的地方，再决定是否动笔。
+        </p>
+        <p>
+          选中正文里的原句，点“记下线索”。存疑的想法不会当作事实。选中兑现处可关联待回收的伏笔。到故事记录里选“到当前章”，查看当时已有的依据。需要暂时排除一条，展开“本轮故事记录”取消勾选。
+        </p>
+        <button onClick={props.onStory}>打开故事记录</button>
+        <button onClick={props.onOpenStyle}>查看写作偏好</button>
+      </section>
+      <section>
+        <h3>找回旧稿、保留版本</h3>
+        <p>
+          想跨章改名，在全局搜索旁选“替换”。按章或逐句勾选，只改本部正文。最近一批可从同一入口查看撤销范围。之后又改过稿时，请逐章对照本机备份。
+        </p>
+        <p>
+          未发出的写作要求可以在本书的助手里找回。开启本机暂存后，重新打开这份作品也可以从首页找回。“只读本章”会保留范围和阅读深度。先前的问答、参考材料和修改权限需重新选择。
+        </p>
+        <p>
+          保存失败时请先保留文字，检查磁盘空间或权限，再点“重试保存”。点编辑器上方的历史按钮比较旧稿。若别处也改了同一章，先比较两边的文字。拿不准哪份是原底稿时，选一份手动整理。合并期间对方又改稿，可备份手改再重新选择。
+        </p>
+        <p>
+          误删章节可从目录底部的“作品与回收站”恢复。原稿被移走或打不开时，到“版本”点“找回本机备份”。如果有备份，先核对全文，再另存到作品目录外的新文件。
+        </p>
+        <p>
+          想留下一个稳定版本，在版本页逐个查看文件，加入本次版本，再写一句说明并确认。只在本机记录。换电脑前请备份整个作品目录，包括隐藏的作品记录。只在本机保存的恢复点不会跟随作品迁移。
+        </p>
+        <p>
+          “复盘与交稿”可以回看每章发生的变化，核对原句并记下下次要写的事。也可以在本机检查章序、空章、未决意见和伏笔。先看导出预览，再另存纯文本或复制。软件不会替你发布。
+        </p>
+        <button onClick={props.onOpenGit}>查看版本</button>
+        {props.location && <p className="file-location">当前作品位置　{props.location}</p>}
+      </section>
+      <section>
+        <h3>
+          <Keyboard size={17} /> 常用快捷键
+        </h3>
+        <dl>
+          {[
+            [mod + ' S', '保存当前文件'],
+            [mod + ' F', '文内查找。可预览批量替换，取消勾选保留原句'],
+            [mod + ' G', '查找时跳到下一处，按住 ⇧ 回到上一处'],
+            [mod + ' Z', '在正文里撤销上一次编辑或文内替换'],
+            ['⌥ ↑ / ↓', '移到段首或段末，按住 ⇧ 选择文字'],
+            [mod + ' B', '显示或隐藏目录'],
+            [mod + ' ⇧ F', '搜索正文和资料，用上下键选择，回车定位'],
+            [mod + ' Enter', '在助手输入框发起任务'],
+            ['Esc', '退出专注或关闭弹窗'],
+            [mod + ' Alt 1 / 2', '紧凑窗口或宽窗口'],
+          ].map(([a, b]) => (
+            <div key={a}>
+              <dt>
+                <kbd>{a}</kbd>
+              </dt>
+              <dd>{b}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
     </div>
-    <section className="help-repository"><LifeBuoy /><div><h3>当前仓库</h3><code>{repository?.root || '浏览器演示不连接真实目录'}</code><p>{repository?.remote ? `远端：${repository.remote}` : '尚未配置远端；删除本地仓库前请先提交并备份。'}</p></div></section>
-    <section className="help-shortcuts"><Keyboard /><div><h3>常用快捷键</h3><p><kbd>⌘ S</kbd> 保存当前文件　<kbd>⌘ Enter</kbd> 在 Agent 任务框中开始任务　<kbd>Esc</kbd> 关闭普通弹窗　<kbd>Tab</kbd> 在弹窗控件间移动</p></div></section>
-  </div>;
+  );
 }

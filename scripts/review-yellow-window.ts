@@ -1,10 +1,10 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 import { makeAnchor } from '../electron/main/observer.js';
 import type { ObserverComment } from '../src/shared/types.js';
 import { now, uid } from '../electron/main/utils.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const mode = process.argv[3] || 'open';
 const filePath = 'manuscript/第五卷-地窟王庭/第316章-黄色窗口每次都比上一次短.md';
 const issueType = '撤退时间语义';

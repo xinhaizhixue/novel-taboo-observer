@@ -1,7 +1,7 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const project = new ProjectService('million-word-replan');
 const state = await project.open(root);
 const outline = await project.readFile('planning/百万字总纲.md');

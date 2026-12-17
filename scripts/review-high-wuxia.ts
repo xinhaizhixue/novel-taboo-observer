@@ -1,10 +1,10 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 import { makeAnchor } from '../electron/main/observer.js';
 import type { ObserverComment } from '../src/shared/types.js';
 import { hashText, now, uid } from '../electron/main/utils.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const filePath = 'manuscript/第一卷-灰炉余火/第006章-三万人的第一轮.md';
 const project = new ProjectService('million-word-observer-review');
 await project.open(root);

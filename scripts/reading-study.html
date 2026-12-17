@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>叙舟 · 两稿之间</title>
+<style>
+:root{color-scheme:light;--canvas:#f5f3ec;--paper:#fffefa;--ink:#272e2b;--muted:#59635e;--line:#dbded6;--accent:#14594e;--soft:#e8f0e9;--rust:#91462a;--old:#f9e9dd;--serif:"Songti SC","Source Han Serif SC","STSong","Noto Serif CJK SC",serif;--body:18px}
+*{box-sizing:border-box}body{font:15px/1.72 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:var(--canvas);color:var(--ink)}
+.wrap{max-width:1320px;margin:auto;padding:0 clamp(14px,4vw,60px)}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:16px;justify-content:space-between;border-bottom:1px solid var(--line);padding:20px 0}
+h1,h2,h3,p{margin:0}h1{font:600 27px/1.35 var(--serif);letter-spacing:.06em}h2{font:600 clamp(23px,3vw,33px)/1.4 var(--serif)}h3{font-size:17px}strong{color:var(--accent)}
+.logo{display:inline-flex;gap:10px;align-items:center}.logo svg{width:40px;height:40px;color:var(--accent)}
+p+p{margin-top:.7em}small,.hint{color:var(--muted);font-size:13px;line-height:1.75}.hint{display:block}
+button,textarea{font:inherit;color:inherit}button,summary,label{cursor:pointer}button{border:1px solid var(--line);padding:7px 15px;background:var(--paper);border-radius:7px;}button:hover{border-color:var(--accent);color:var(--accent)}button:disabled{color:var(--muted);cursor:default;opacity:.52}
+.primary,button[aria-current=step]{background:var(--accent);color:var(--paper);border-color:var(--accent)}.primary:hover,button[aria-current=step]:hover{color:var(--paper);filter:brightness(1.12)}
+:focus-visible{outline:3px solid #b67324;outline-offset:3px}.actions,nav,.buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+nav{padding:20px 0}nav button{font-size:14px}nav button:not([aria-current=step]){background:transparent;border-color:transparent}nav button:not([aria-current=step]):hover{border-color:var(--line)}
+.intro{padding:10px 0 22px}.kicker{font-size:13px;letter-spacing:.1em;color:var(--accent);font-weight:600;margin-bottom:6px}.brief{max-width:960px;margin:12px 0 8px;line-height:1.8}
+details{margin-top:12px}summary{color:var(--accent);width:fit-content}details>p{padding:8px 0 4px}section{scroll-margin-top:18px}
+.paper,.questions{background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.columns{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:18px}
+article,.questions,.audit{padding:clamp(18px,3vw,38px)}
+article h3{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:13px;margin-bottom:19px;border-bottom:1px solid var(--line);color:var(--accent)}
+.copy{font:var(--body)/1.98 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere;text-align:justify;text-justify:inter-ideograph}
+.copy p{margin:.58em 0;text-indent:2em;white-space:pre-wrap}
+.questions,.audit{margin-top:20px}
+.rank{display:grid;grid-template-columns:minmax(11em,1fr) 2fr;gap:15px;border:0;border-bottom:1px solid var(--line);align-items:center;margin:0;padding:12px 0}
+.choices{display:flex;flex-wrap:wrap;gap:8px}.choices label{position:relative;display:block}.choices span{display:block;padding:5px 16px;background:var(--canvas);border-radius:6px;white-space:nowrap;border:1px solid transparent}.choices input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.choices input:focus-visible+span{outline:2px solid #b67324;outline-offset:2px}.choices input:checked+span{color:var(--accent);background:var(--soft);border-color:var(--accent);font-weight:600}
+textarea{display:block;width:100%;resize:vertical;border:1px solid #b8c1b8;padding:13px 15px;background:var(--paper);border-radius:6px;margin:10px 0 16px;min-height:98px;line-height:1.7}
+.form-end{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+footer{padding:26px 0 32px}.evidence{margin-top:22px}.evidence h3{margin:24px 0 8px}.evidence li{margin:.45em 0}
+.scroll{overflow:auto}table{border-spacing:0;text-align:left;font-size:14px;width:100%;font-variant-numeric:tabular-nums}td,th{padding:10px 14px 10px 0;white-space:nowrap;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}
+ins{background:#daeee2;text-decoration:none;color:#124735}del{background:var(--old);color:var(--rust)}.diff{margin:16px 0;white-space:pre-wrap;font:var(--body)/1.88 var(--serif);max-height:65vh;overflow:auto}.issue{margin:14px 0;padding:2px 18px;border-left:3px solid var(--accent)}
+code{word-break:break-all}.reveal{background:var(--soft);padding:11px 16px;margin-bottom:14px;border-radius:6px}.mono{font-variant-numeric:tabular-nums}
+@media(max-width:780px){.columns{grid-template-columns:1fr}.rank{display:block}.choices{margin-top:8px}.choices span{padding:5px 10px}header{gap:10px}nav{gap:5px}nav button{padding:6px 9px}article,.questions{padding:18px}}
+@media print{header .actions,nav,footer button,.form-end,.choices input{display:none}.paper,.questions{border:none}.wrap{max-width:none;padding:0}.diff{max-height:none}.columns{gap:2mm}.copy,.diff{font-size:11pt}article,.audit{padding:3mm}body{background:#fff}details> :not(summary){display:block}}
+.recall{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));gap:14px;margin:4px 0 18px}.recall textarea,.issue textarea{font-size:15px;min-height:85px;line-height:1.55;width:100%;border-radius:6px}
+.issue select{font:inherit;color:var(--ink);padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--paper);max-width:100%}.issue label{display:block;margin:12px 0 6px}.issue textarea{padding:10px;border:1px solid var(--line);background:var(--paper)}
+#responses{margin-bottom:18px}
+#responses input {font:inherit;max-width:100%;margin:8px 0}
+#responses h3 {margin:18px 0 6px}
+#responses summary {font-weight:600;cursor:pointer}
+.known {display:flex;gap:6px;align-items:flex-start;margin:8px 0 12px}
+.known input {margin-top:5px;accent-color:var(--accent)}
+@media print{#responses input,#responses label{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="logo"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 30h32l-7 8H15Z M25 6 11 25h14Zm5 7 8 12h-8Z M5 43q8-3 16 0t22-1"/></svg><h1>叙舟 · 两稿之间</h1></div>
+<div class="actions"><button id="size" aria-pressed="false">放大文字</button><button id="reveal">查看来源和实测</button><button id="export">导出读感</button></div></header>
+<nav aria-label="选择阅读组" id="steps"></nav>
+<section id="responses" hidden>
+  <details class="paper">
+    <summary>汇总本机读感</summary>
+    <p class="hint">只看每次打开时各篇最先看到的一组。排除先前读过的样本、看过其他版本后新增的选择和已揭示来源后的判断。保留“相近”和“无法判断”。</p>
+    <p class="hint">一次可选最多 60 份本页导出的读感，每份不超过 4 MB。请一次选齐。同一次打开重复导出只取最新一份。不同次打开仍可能来自同一人。文件不离开这台电脑，不展示笔记或姓名。</p>
+    <label>选择本页读感 <input type="file" multiple accept=".json,application/json" id="files"/></label>
+    <p role="status" id="summary-status" class="hint"></p>
+    <div id="counts"></div>
+  </details>
+</section>
+<main id="content" tabindex="-1"></main>
+<footer><p class="hint">离线读稿 · 每次打开重新排列。选择与笔记只保留在本页，关闭前可导出。没有上传、追踪或自动打分。</p><p class="hint" id="status" role="status"></p></footer>
+</div>
+<script type="application/json" id="samples"><!--SAMPLES--></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('samples').textContent);
+const names=['通用提示','工作台初稿','审改后'];
+const questions=['更想继续读哪一稿','人物的口气更好辨认','行动和转折更有来由','事实、时间和视角更连贯','语言更自然，节奏更舒服','更贴合委托，留白更合适'];
+const answers=['甲稿','乙稿','相近','无法判断'];
+const decisionNames={open:'撤回决定',deferred:'稍后处理',accepted:'采纳',rejected:'拒绝',intentional:'有意保留','review-requested':'请求复查'};
+const status={resolved:'已解决',partial:'部分解决',unresolved:'仍有问题',obsolete:'已不适用',unknown:'无法判断'};
+const make=(tag,text,cls,parent)=>{
+  const node=document.createElement(tag);
+  if(text!=null)node.textContent=text;
+  if(cls)node.className=cls;
+  if(parent)parent.append(node);
+  return node;
+};
+const study='<!--IDENTITY-->';
+const session=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+let exportNumber=0;
+const familiar=data.map(()=>false);
+const visited=data.map(()=>new Set());
+const pairs=[
+  {title:'初读',type:'同题初读',pair:[0,1]},
+  {title:'全程对读',type:'同题对读',pair:[0,2]},
+  {title:'修订对读',type:'局部修订',pair:[1,2]}
+];
+// Distribute the first comparison across all three pairs. Phase and source
+// labels remain hidden until reveal. Revisiting a card never gives another vote.
+function randomBelow(max){
+  let value;
+  do{value=crypto.getRandomValues(new Uint8Array(1))[0];}while(value>=256-256%max);
+  return value%max;
+}
+const bySample=data.map((sample,i)=>{
+  const pool=pairs.filter((_,phase)=>!phase||sample.revisions||sample.versions[1].hash!==sample.versions[2].hash);
+  const rows=[];
+  while(pool.length){
+    const [{title,type,pair}]=pool.splice(randomBelow(pool.length),1);
+    const order=pair.slice();
+    if(randomBelow(2))order.reverse();
+    rows.push({i,title,type,order,label:(i+1)+' · 第'+(rows.length+1)+'组',choices:{},first:{},notes:'',
+       recall:['',''],recallShown:[false,false],recallFirst:['',''],exposed:false});
+  }
+  return rows;
+});
+const rounds=pairs.flatMap((_,n)=>bySample.flatMap(row=>row[n]?[row[n]]:[]));
+function isFirst(round){
+  return !shown&&!familiar[round.i]&&visited[round.i].size===1&&visited[round.i].has(round);
+}
+const appraisals=data.map(sample=>sample.issues.map(()=>({judgment:'未判断',why:''})));
+let index=0,shown=false;
+const fmt=n=>n==null?'未记录':n.toLocaleString('zh-CN');
+const time=n=>n==null?'未记录':n.toFixed(1)+' 秒';
+function table(parent,headers,rows){
+  const wrap=make('div','','scroll',parent),list=make('table',null,'',wrap);
+  const head=make('tr',null,'',make('thead',null,'',list));
+  headers.forEach(c=>make('th',c,'',head));
+  const body=make('tbody',null,'',list);
+  for(const row of rows){const tr=make('tr',null,'',body);row.forEach(c=>make('td',c,'',tr));}
+}
+function details(parent,title){
+  const panel=make('details',null,'',parent);
+  make('summary',title,'',panel);
+  return panel;
+}
+function article(parent,version,title){
+  const paper=make('article',null,'paper',parent);
+  const head=make('h3',title,'',paper);
+  make('small',fmt(version.characters)+' 字','mono',head);
+  const body=make('div',null,'copy',paper);
+  for(const line of version.text.split(/\r\n?|\n/)){
+    if(!line.trim())continue;
+    if(/^#+\s/.test(line)){make('strong',line.replace(/^#+\s*/,''),'',body);continue;}
+    make('p',line,'',body);
+  }
+}
+function evidence(parent,sample){
+ const a=make('section',null,'paper evidence audit',parent);
+ a.id='evidence';
+ make('h2','修改与代价','',a);
+ make('p','通用组经同一工作台发送作者要求、同一份起稿和必要的交付格式。它没有使用叙舟写作技法。这是同模型通用提示对照，不能代表软件外所有 AI 产品。','brief',a);
+ if(sample.prior?.length){
+   make('h3','初稿有没有取到前文','',a);
+   table(a,['共同前文','通用组','工作台初稿'],sample.prior.map(row=>[row.title,'未带入',!row.included?'未带入':(row.truncated?'节选 ':'全文 ')+fmt(row.used)+' 字符']));
+   make('p','两本书的前文在整理时按文件版本核对。工作台自动取材会改变输入条件，不能单独归因为写作指令。材料被提供也不能证明读者或模型已经理解。','hint',a);
+ }
+ make('h3','同一章，三种结果','',a);
+ table(a,['稿件','正文','调用','任务累计','输入令牌','其中缓存','输出令牌'],sample.cost.map((m,i)=>[names[i],fmt(sample.versions[i].characters)+' 字',fmt(m.calls),time(m.seconds),fmt(m.input),fmt(m.cached),fmt(m.output)]));
+ make('p','第三行包含第二行。时间按工作台任务起止时间求和，含适配器与落盘，不包含作者读稿或操作。令牌取自适配器回执，缓存属于输入。','hint',a);
+ if(sample.intervals){
+  table(a,['稿件','流程经过','任务占用','调用耗时','任务外间隔','结束至验收'],sample.intervals.map((m,i)=>[names[i],time(m?.wall),time(m?.busy),time(m?.inCalls),time(m?.outside),time(m?.untilDecision)]));
+  make('p','流程从第一次发起算至最后一个任务结束，完整组有作者验收时算到验收。重叠时间只记一次。任务外间隔包含读稿、操作、暂停与调试，不能当作作者净操作时间。调用耗时含适配器通信。','hint',a);
+ }
+ const calls=details(a,'逐次核对模型、技法和用量');
+ table(calls,['任务','标记','模型设置','指令版本','请求','任务耗时','输入 / 输出'],sample.detail.map(d=>[d.role,d.id,d.adapter+' · '+d.model+' · '+d.effort,d.version,fmt(d.calls),time(d.seconds),fmt(d.input)+' / '+fmt(d.output)]));
+ sample.detail.forEach(d=>make('p',d.role+' '+d.id+'　'+(d.skills.join('、')||'未记录技法'),'hint',calls));
+ const hashes=details(a,'核对版本指纹');
+ make('p','已核对两组起稿相同，交付版本、备份及最终文件相符。以下为 SHA-256。','hint',hashes);
+ [sample.seed,...sample.versions].forEach((v,i)=>{const p=make('p',i===0?'起稿　':names[i-1]+'　','hint',hashes);make('code',v.hash,'',p);});
+ make('h3','修订 '+sample.revisions+' 轮 · '+sample.issues.length+' 条意见','',a);
+ if(sample.edits){
+  const m=sample.edits;
+  make('p','相对工作台初稿，最终稿新增 '+fmt(m.added)+' 个字符，删去 '+fmt(m.removed)+' 个字符。'+(m.perThousand!=null?'折合每千字增删 '+fmt(m.perThousand)+' 个字符。':'')+'增删分开统计，按非空白字符计。改动量不能说明效果。','hint',a);
+ }
+ for(const [i,issue] of sample.issues.entries()){
+  const box=make('div',null,'issue',a);
+  make('p','原文　'+issue.quote,'',box);make('p','审阅　'+issue.summary,'',box);
+  if(issue.decisions?.length)make('p','操作记录　'+issue.decisions.map(v=>decisionNames[v]||status[v]||'另一次处理').join(' → '),'hint',box);
+  if(issue.after)make('p','复查引文　'+issue.after,'',box);
+  make('p','复查　'+(status[issue.result]||'未匹配逐条结论')+(issue.reason?'。'+issue.reason:''),'',box);
+  const rating=appraisals[data.indexOf(sample)][i];
+  const label=make('label','你如何看这条意见　','',box);
+  const judgment=make('select',null,'',label);
+  for(const option of ['未判断','有用，改后更好','问题成立，改法还需调整','原稿有意如此','误报','越改越差','证据不足'])make('option',option,'',judgment);
+  judgment.value=rating.judgment;
+  judgment.onchange=()=>{rating.judgment=judgment.value;};
+  const why=make('textarea',null,'',box);
+  why.setAttribute('aria-label','意见 '+(i+1)+' 的判断依据');
+  why.placeholder='用一句话说明原稿和改稿的得失。这里是看过来源后的判断。';
+  why.value=rating.why;why.oninput=()=>{rating.why=why.value;};
+ }
+ sample.instructions.forEach((v,i)=>make('p','第 '+(i+1)+' 轮作者补充　'+v,'hint',a));
+ if(sample.changes){
+  const block=details(a,'逐字看改动 · 划线为删去的文字，绿色为新增');
+  const diff=make('div',null,'diff',block);
+  for(const d of sample.changes)make(d.kind==='same'?'span':d.kind==='add'?'ins':'del',d.value,'',diff);
+ }
+ make('p',sample.accepted?'模拟作者已在可见工作台验收对应稿件与报告。验收只代表当次取舍，文学效果仍由读者判断。':'未查到与这份稿件及报告同时匹配的验收。','hint',a);
+ if(sample.basis?.length){
+  make('h3','审阅依据还能核对吗','',a);
+  for(const [i,check] of sample.basis.entries()){
+   const round=i?'修订 '+i+' 后':'初稿';
+   const text=check.total?'另有 '+check.total+' 项资料版本可比对。'+check.matched+' 项一致，'+check.changed+' 项已变化，'+check.unknown+' 项无法核对。':'没有附带可单独比对版本的资料。';
+   make('p',round+' · 正文和审阅引文已核对。'+text+(check.story?'其中 '+check.story+' 项为单条故事记录。':'未记录逐条故事依据。')+(check.directions?'另核对了 '+check.directions+' 项创作目标。':''),'hint',a);
+  }
+  make('p','按当次稿件和生成此页时的资料核对。验收记录只说明当时的决定。发生变化或缺少依据时，请在工作台重新核对。','hint',a);
+ }
+ if(sample.observations.length){
+  make('h3','实测者的读稿笔记','',a);
+  const list=make('ul',null,'',a);
+  for(const note of sample.observations)make('li',note,'',list);
+  make('p','这些意见来自本次实测，未做独立多人盲评。样本少，不能据此推出普遍胜率。','hint',a);
+ }
+}
+function draw(move=false){
+ const round=rounds[index],sample=data[round.i];
+ if(!shown)visited[round.i].add(round);
+ const root=$('content');
+ root.replaceChildren();$('steps').replaceChildren();
+ rounds.forEach((row,i)=>{
+   const b=make('button',(shown?((row.i+1)+' · '+row.title):row.label)+(Object.keys(row.choices).length===questions.length?' ✓':''),'',$('steps'));
+   if(index===i)b.setAttribute('aria-current','step');
+   b.onclick=()=>{index=i;draw(true);};
+ });
+ const intro=make('section',null,'intro',root);
+ make('div','第 '+(index+1)+' / '+rounds.length+' 组　'+(shown?round.type:visited[round.i].size>1?'本篇对读':'本篇首次展示'),'kicker',intro);
+ make('h2',sample.label,'',intro);
+ make('p',sample.intent,'brief',intro);
+ for(const row of sample.prior??[]){
+   const prior=details(intro,'核对共同前文 · '+row.title+' · '+row.characters+' 字');
+   make('p',row.text,'copy',prior);
+ }
+ const seed=details(intro,'查看两稿相同的起稿 · '+sample.seed.characters+' 字');
+ make('p',sample.seed.text||'空稿','copy',seed);
+ make('p','两稿左右随机排列。先通读，再记下想保留或不信服的一句。本篇换组后保留初读选择，后续判断另记。','hint',intro);
+ if(shown){
+   const badge=make('p','甲稿是'+names[round.order[0]]+'　·　乙稿是'+names[round.order[1]]+'　','reveal',intro);
+   const to=make('button','跳到实测记录','',badge);
+   to.onclick=()=>$('evidence').scrollIntoView();
+ }
+ const pages=make('section',null,'columns',root);
+ round.order.forEach((id,n)=>article(pages,sample.versions[id],answers[n]+(shown?' · '+names[id]:'')));
+ const form=make('section',null,'paper questions',root);
+ make('h3',shown?'你的读感 · 来源已揭示':'你读完的第一感觉','',form);
+ make('p','先试着各用一句话复述人物想要什么、做了什么选择、有何后果。每项可选，不求总分。再次读到熟悉的稿件时，可在笔记说明。','hint',form);
+ if(!shown){
+  const label=make('label',null,'known',form);
+  const check=make('input',null,'',label); check.type='checkbox';check.checked=familiar[round.i];
+  check.onchange=()=>{familiar[round.i]=check.checked;};
+  make('span','在打开本页之前，已经看过这篇作品的某个版本。此篇不计入初读汇总。','hint',label);
+ }
+ const recall=make('div',null,'recall',form);
+ answers.slice(0,2).forEach((label,i)=>{
+   const field=make('textarea',null,'',recall);field.setAttribute('aria-label',label+'复述');
+   field.placeholder=label+' · 谁因为什么做了哪件事，后来怎样？';
+   field.value=round.recall[i];
+   field.oninput=()=>{round.recall[i]=field.value;round.recallShown[i]=shown;if(isFirst(round))round.recallFirst[i]=field.value;};
+ });
+ questions.forEach((q,i)=>{
+   const row=make('div',null,'rank',form);row.setAttribute('role','group');
+   const prompt=make('span',q,'',row);prompt.id='q'+i;row.setAttribute('aria-labelledby',prompt.id);
+   const list=make('div',null,'choices',row);
+   answers.forEach((ans,j)=>{
+     const label=make('label',null,'',list);
+     const r=make('input',null,'',label);r.type='radio';r.name='q'+i;r.value=String(j);
+     r.checked=round.choices[i]?.answer===j;
+     r.onchange=()=>{round.choices[i]={answer:j,exposed:shown};if(isFirst(round))round.first[i]=j;ready();};
+     make('span',ans,'',label);
+   });
+ });
+ const notes=make('textarea',null,'',form);
+ notes.setAttribute('aria-label','本组读感');notes.placeholder='哪一句让你停住？有没有想保留的原句、误报或漏掉的问题？';notes.value=round.notes;
+ notes.oninput=()=>{round.notes=notes.value;round.exposed=shown;ready();};
+ const bar=make('div',null,'form-end',form),count=make('small','','',bar);
+ const buttons=make('div',null,'buttons',bar);
+ const prev=make('button','上一组','',buttons);prev.disabled=index===0;
+ prev.onclick=()=>{index--;draw(true);};
+ const end=index===rounds.length-1;
+ const next=make('button',end?(shown?'导出读感':'揭示来源和实测'):'下一组','primary',buttons);
+ next.onclick=()=>{if(end){if(shown)$('export').click();else reveal();}else{index++;draw(true);}};
+ function ready(){
+   const n=Object.keys(round.choices).length;
+   count.textContent='已记录 '+n+' / '+questions.length+' 项'+(round.notes?'，另有笔记':'');
+   $('steps').children[index].textContent=(shown?((round.i+1)+' · '+round.title):round.label)+(n===questions.length?' ✓':'');
+ }
+ ready();
+ if(shown)evidence(root,sample);
+ if(move){root.focus({preventScroll:true});window.scrollTo({top:0});}
+}
+function reveal(){
+ if(shown){$('evidence').scrollIntoView();return;}
+ shown=true;$('responses').hidden=false;$('reveal').textContent='跳到实测记录';draw(true);
+}
+$('reveal').onclick=reveal;
+$('size').onclick=event=>{
+ const b=event.currentTarget,zoom=b.getAttribute('aria-pressed')!=='true';
+ b.setAttribute('aria-pressed',String(zoom));b.textContent=zoom?'还原字号':'放大文字';
+ document.documentElement.style.setProperty('--body',zoom?'21px':'18px');
+};
+$('export').onclick=()=>{
+ const rows=rounds.map(row=>({
+   sample:data[row.i].label,sampleIndex:row.i,trial:shown?row.title:row.label,
+   knownBefore:familiar[row.i],firstDisplayed:visited[row.i].values().next().value===row,
+   firstPass:questions.map((_,i)=>row.first[i]??null),firstRecall:row.recallFirst,
+   recall:row.recall.map((text,i)=>({side:answers[i],text,sourceVisible:row.recallShown[i]})),
+   order:row.order.map(k=>({source:shown?names[k]:null,sha256:data[row.i].versions[k].hash})),
+   judgments:questions.flatMap((dimension,i)=>{
+     const entry=row.choices[i];if(!entry)return [];
+     return [{dimension,selected:answers[entry.answer],source:shown&&entry.answer<2?names[row.order[entry.answer]]:null,sourceVisible:entry.exposed}];
+   }),notes:row.notes,notesEditedAfterReveal:row.exposed
+ }));
+ const content=JSON.stringify({format:3,study,session,exportNumber:++exportNumber,comparison:'叙舟 · 两稿之间',sourceRevealed:shown,rows,
+  afterReveal:shown?appraisals.map((items,i)=>({sample:data[i].label,items})):undefined},null,2);
+ const blob=new Blob([content],{type:'application/json'});
+ const link=make('a');link.href=URL.createObjectURL(blob);link.download='叙舟读感-'+Date.now()+'.json';link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),1500);
+ $('status').textContent='已请求保存读感、复述、笔记和版本标识。'+(shown?'含来源及揭示后的审阅判断。':'未揭示稿件来源，可继续盲读。')+'包含初读记录及手写内容。';
+};
+function checkedVotes(value){
+ const fail=()=>{throw Error('这份记录不匹配');};
+ if(value?.format!==3||value.study!==study||!/^[0-9a-f]{32}$/.test(value.session)||
+     !Number.isSafeInteger(value.exportNumber)||value.exportNumber<1||
+     !Array.isArray(value.rows)||value.rows.length!==rounds.length)fail();
+ const seen=new Set(), result=[];let known=0,ambiguous=0;
+ for(const row of value.rows){
+   const i=row.sampleIndex;
+   if(!Number.isInteger(i)||!data[i]||row.sample!==data[i].label||
+      typeof row.firstDisplayed!=='boolean'||typeof row.knownBefore!=='boolean'||
+      !Array.isArray(row.firstPass)||row.firstPass.length!==questions.length||
+      !row.firstPass.every(n=>n===null||(Number.isInteger(n)&&n>=0&&n<answers.length)))fail();
+   const hasData=row.firstPass.some(n=>n!==null);
+   if(!row.firstDisplayed){
+      if(hasData)fail();
+      continue;
+   }
+   if(seen.has(i))fail();
+   seen.add(i);
+   if(row.knownBefore){known++;continue;}
+   if(!hasData)continue;
+   if(!Array.isArray(row.order)||row.order.length!==2)fail();
+   const hashes=data[i].versions.map(v=>v.hash);
+   const order=row.order.map(item=>hashes.indexOf(item.sha256));
+   if(order.includes(-1))fail();
+   if(order[0]===order[1]||bySample[i].length>1&&row.order.some(item=>hashes.indexOf(item.sha256)!==hashes.lastIndexOf(item.sha256))){
+      ambiguous++;continue;
+   }
+   const pair=pairs.find(p=>p.pair.every(v=>order.includes(v)));
+   if(!pair)fail();
+   result.push({i,pair,marks:row.firstPass.map(n=>n===null||n>=2?n:pair.pair.indexOf(order[n]))});
+ }
+ return {session:value.session,version:value.exportNumber,result,known,ambiguous};
+}
+let loadNumber=0;
+$('files').onchange=async event=>{
+ if(!shown)return;
+ const request=++loadNumber;
+ const picked=Array.from(event.currentTarget.files||[]), area=$('counts'), note=$('summary-status');
+ area.replaceChildren();
+ const sessions=new Map();
+ let skipped=0,duplicates=0;
+ if(picked.length>60||!picked.length){note.textContent=picked.length?'一次最多选 60 份读感。':'';return;}
+ note.textContent='正在核对样本与稿件版本…';
+ for(const file of picked){
+   if(request!==loadNumber)return;
+   try{
+     if(file.size>4*1024*1024)throw Error();
+     const entry=checkedVotes(JSON.parse(await file.text()));
+     const previous=sessions.get(entry.session);
+     if(previous)duplicates++;
+     if(!previous||entry.version>previous.version)sessions.set(entry.session,entry);
+   }catch{skipped++;}
+ }
+ if(request!==loadNumber)return;
+ let included=0,known=0,ambiguous=0;
+ const groups=new Map();
+ for(const session of sessions.values()){
+   known+=session.known;ambiguous+=session.ambiguous;
+   for(const {i,pair,marks} of session.result){
+     const key=i+'/'+pair.title;
+     if(!groups.has(key))groups.set(key,{i,pair,total:0,counts:questions.map(()=>[0,0,0,0,0])});
+     const group=groups.get(key);
+     group.total++;included++;
+     marks.forEach((answer,j)=>{group.counts[j][answer??4]++;});
+   }
+ }
+ note.textContent='核对 '+sessions.size+' 次打开，计入 '+included+' 组初读。已合并重复导出 '+duplicates+' 份，先前读过 '+known+' 组，版本无法区分 '+ambiguous+' 组，格式或样本不符等跳过 '+skipped+' 份。';
+ if(!included){make('p','没有可汇总的初读判断。揭示后的取舍和文字笔记仍保留在各自的读感文件里。','hint',area);return;}
+ const sorted=[...groups.values()].sort((a,b)=>a.i-b.i||pairs.indexOf(a.pair)-pairs.indexOf(b.pair));
+ for(const {i,pair,total,counts} of sorted){
+    make('h3',data[i].label+' · '+pair.title+' · '+total+' 组','',area);
+    table(area,['初读判断',...pair.pair.map(index=>names[index]),'相近','无法判断','未选'],
+      questions.map((q,j)=>[q,...counts[j]]));
+ }
+ make('p','按每份稿件的版本核对左右顺序。表内为选择次数，不同题材、不同版本组合分开看。没有核实读者身份或先前接触情况，不能据此认定哪一种写法普遍更好。','hint',area);
+};
+
+draw();
+</script>
+</body></html>

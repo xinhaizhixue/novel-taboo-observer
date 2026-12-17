@@ -1,16 +1,56 @@
 import type { CreativeTask, ReviewReport } from '../shared/types';
+import { reportCanBeReturned, revisionChapters } from '../shared/author-revision';
 import { fileTitle } from './format';
 
-export function readabilityRewriteTask(report: ReviewReport, reason: string): Partial<CreativeTask> {
-  const paths = [...new Set(report.sources.filter((source) => !source.referenceOnly).map((source) => source.filePath))];
-  if (!paths.length) throw new Error('本报告没有可修订的正文范围。');
+export type AuthorRevision = Partial<CreativeTask> & {
+  mode: 'revise' | 'rewrite';
+  authorReviewId: string;
+  description: string;
+  writePaths: string[];
+};
+
+export function revisionCriteria(mode: AuthorRevision['mode']) {
+  return [
+    mode === 'revise'
+      ? '只改作者指出的问题，保留其他段落和有意留白'
+      : '可重排场景，核对重写处前后的人物位置、动机与因果',
+    '当前版本仍须作者亲自顺读确认',
+  ];
+}
+
+export function readabilityRewriteTask(
+  report: ReviewReport,
+  reason: string,
+  selected = [report.primaryFile],
+  mode: AuthorRevision['mode'] = 'revise'
+): AuthorRevision {
+  const allowed = revisionChapters(report);
+  if (!allowed.length) throw new Error('本报告没有可修订的正文范围。');
+  if (!reportCanBeReturned(report)) throw new Error('请按当前稿重新选择审阅报告。');
+  if (!reason.trim()) throw new Error('请写下想改的地方。');
+  if (
+    !selected.length ||
+    new Set(selected).size !== selected.length ||
+    selected.some((path) => !allowed.includes(path))
+  )
+    throw new Error('请选择报告实际主读的章节。');
+  const paths = allowed.filter((path) => selected.includes(path));
+  const action = mode === 'rewrite' ? '重写' : '修订';
   return {
-    title: `重写${paths.map(fileTitle).join('、')}：让读者顺读场景`,
-    description: `作者读后退回：${reason}\n允许重建场景顺序和段落，不限于润色原句；保持已确认的核心设定，改动事实须回写正典与滚动规划。`,
-    level: paths.length > 1 ? 'work' : 'chapter', status: 'now', kind: 'revision', assignee: 'writer', source: 'author', priority: 'critical',
-    whyNow: '作者实际阅读判定当前正文难以理解；模型审阅通过不能代替作者验收。',
-    aiPreAnalysis: `author-readability:${report.id}`, authorDecision: reason, requiresAuthorReadability: true,
-    completionCriteria: ['首次阅读能说清各场景中谁在哪里、想做什么、行动如何引出结果', '场景和章节之间的人物位置及因果能够直接接上', '句子与对话自然，不靠道具清单和读者脑补推进', '当前版本经独立审阅后仍须作者亲自顺读确认'],
-    links: paths
+    title: action + paths.map(fileTitle).join('、'),
+    description: reason.trim(),
+    authorReviewId: report.id,
+    mode,
+    level: paths.length > 1 ? 'work' : 'chapter',
+    status: 'now',
+    kind: 'revision',
+    assignee: 'writer',
+    source: 'author',
+    priority: 'critical',
+    authorDecision: reason.trim(),
+    requiresAuthorReadability: true,
+    completionCriteria: revisionCriteria(mode),
+    links: paths,
+    writePaths: paths,
   };
 }

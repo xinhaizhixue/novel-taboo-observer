@@ -13,6 +13,28 @@ export function combineStoryRoutes(routes: StoryRoute[], note: string, id: strin
     risks: [...new Set(routes.flatMap((item) => item.risks))],
     followUpImpact: routes.map((item) => item.followUpImpact).filter(Boolean).join('；'),
     requiredSetup: [...new Set(routes.flatMap((item) => item.requiredSetup))],
-    firstChapterGoal: routes[0].firstChapterGoal
+    // Explicit combination instructions can reject the first route's opening.
+    firstChapterGoal: undefined
   };
+}
+
+/** A route may carry forward the author's story constraints, never the agent's
+ * paraphrase or permission to change a file. Keep complete clauses including negation. */
+export function authorConstraints(objective:string,excerpts:unknown){
+  if(!Array.isArray(excerpts))return [];
+  const boundary=/[，,。！？!?\n；;：:]/;
+  const result=new Set<string>();
+  for(const raw of excerpts){
+    if(typeof raw!=='string')continue;
+    const clause=raw.trim();
+    if(!clause||clause.length>180||/授权|目标文件|联网|调用|写入文件|[Cc][Ll][Ii]|只[给说提].{0,6}建议|(?:不要|不|别|不得|不能)(?:动|写|改|修改)(?:文件|正文|稿件)/u.test(clause))continue;
+    const start=objective.indexOf(clause);
+    if(start<0)continue;
+    const left=objective.slice(0,start).trimEnd(),right=objective.slice(start+clause.length).trimStart();
+    if(left&&!boundary.test(left.at(-1)!))continue;
+    if(right&&!boundary.test(right[0])&&!boundary.test(clause.at(-1)!))continue;
+    result.add(clause);
+    if(result.size===5)break;
+  }
+  return [...result];
 }

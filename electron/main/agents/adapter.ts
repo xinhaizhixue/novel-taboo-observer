@@ -3,6 +3,8 @@ import type { AgentAdapterInfo, AgentEvent } from '../../../src/shared/types.js'
 
 export interface AdapterRunOptions {
   pureText?: boolean;
+  /** All production tasks run outside the project. Only the workbench may publish verified changes. */
+  isolateTools?: boolean;
   model?: string;
   taskId: string;
   root: string;
@@ -10,17 +12,22 @@ export interface AdapterRunOptions {
   readOnly: boolean;
   schemaPath?: string;
   outputPath: string;
+  validateOutput?: () => Promise<void>;
   sessionId?: string;
   env?: NodeJS.ProcessEnv;
   /** Maximum time to wait for the first meaningful model output before terminating a stuck startup. */
   startupTimeoutMs?: number;
+  /** Restarted only by structured progress, never by a heartbeat on stderr. */
+  activityTimeoutMs?: number;
+  terminationGraceMs?: number;
+  outputLimitBytes?: number;
   /** Use a latency-oriented reasoning level for roles such as Observer without changing global Agent settings. */
   reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
   /** Isolate read-only roles from unrelated user MCP/plugin configuration while preserving Agent authentication. */
   ignoreUserConfig?: boolean;
   /** Grant network access only for the current task when the adapter supports a scoped override. */
   networkAccess?: boolean;
-  /** Persist raw CLI output as it arrives so diagnostics survive a crash or forced stop. */
+  /** Observe incoming frames for metering. Persistent diagnostics exclude the raw content. */
   recordRaw?: (line: string) => void;
   /** Surface a resumable session as soon as the CLI announces it, before the process exits. */
   onSessionId?: (sessionId: string) => void;

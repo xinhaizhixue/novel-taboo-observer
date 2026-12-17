@@ -1,9 +1,9 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 import type { CreativeTask, Goal, StoryFact } from '../src/shared/types.js';
 import { now, uid } from '../electron/main/utils.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2], true);
 const project = new ProjectService('million-word-bootstrap');
 const idea = '在星兽压城、武道被门阀垄断的高武时代，下城殓火工江砚能进入战死者最后一招的记忆，继承的不是力量，而是他们未能完成的战斗经验。';
 await project.create({ root, title: '万劫铸身', kind: 'novel', idea, targetCharacters: 1_100_000 });

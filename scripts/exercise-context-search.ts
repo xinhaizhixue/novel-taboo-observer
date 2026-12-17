@@ -1,8 +1,8 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 import { ContextAssembler } from '../electron/main/context.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const task = process.argv[3] || '续写第三节点封闸战，保持余烬碑限制、人物知识边界和卷一目标';
 const filePath = process.argv[4] || 'manuscript/第一卷-灰炉余火/第009章-主席台上的手.md';
 const searchQuery = process.argv[5] || '死亡确认书';

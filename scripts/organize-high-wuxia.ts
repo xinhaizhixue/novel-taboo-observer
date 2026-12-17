@@ -1,7 +1,7 @@
-import path from 'node:path';
+import { workspaceArgument } from './workspace-argument.js';
 import { ProjectService } from '../electron/main/project.js';
 
-const root = path.resolve(process.argv[2] || path.join(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen'));
+const root = await workspaceArgument(process.argv[2]);
 const from = 'manuscript/第一章.md';
 const to = 'manuscript/第一卷-灰炉余火/第001章-死人教我出拳.md';
 const project = new ProjectService('million-word-file-organizer');

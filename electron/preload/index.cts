@@ -2,65 +2,101 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { AgentEvent, WorkbenchApi } from '../../src/shared/types.js';
 
 const invoke = <T,>(name: keyof WorkbenchApi, ...args: unknown[]) => ipcRenderer.invoke(`workbench:${String(name)}`, ...args) as Promise<T>;
+// Use a fixed channel and return only the outcome. The editor sends its
+// draft through updateBufferState, with the same work and copy checks as typing.
+let confirmDraft: Parameters<WorkbenchApi['onPrepareClose']>[0] | undefined;
+ipcRenderer.on('workbench:prepare-close', async (_event, request: string, choice?: unknown) => {
+  if (typeof request !== 'string' || !request) return;
+  let result = 'failed';
+  try {
+    const state = confirmDraft ? await (choice==='keep'||choice==='discard' ? confirmDraft(choice) : confirmDraft()) : choice ? 'changed' : 'ready';
+    if (state === 'ready' || state === 'changed' || state === 'composing' || state==='unsent' || state==='unsent-error') result = state;
+  } catch { /* Keep the window open without forwarding editor details. */ }
+  ipcRenderer.send('workbench:close-result', request, result);
+});
 const api: WorkbenchApi = {
   platform: process.platform,
+  inspectImport: mode => invoke('inspectImport',mode),
+  suggestLocation: title=>invoke('suggestLocation',title),
   chooseProject: () => invoke('chooseProject'),
   createProject: (input) => invoke('createProject', input),
   openProject: (root) => invoke('openProject', root),
-  addWork: (title) => invoke('addWork', title),
-  activateWork: (workId) => invoke('activateWork', workId),
-  refreshProject: () => invoke('refreshProject'),
-  readFile: (path) => invoke('readFile', path),
-  searchProject: (query) => invoke('searchProject', query),
+  addWork: (...args) => invoke('addWork', ...args),
+  activateWork: (...args) => invoke('activateWork', ...args),
+  refreshProject: (...args) => invoke('refreshProject', ...args),
+  syncProject: (...args) => invoke('syncProject', ...args),
+  readFile: (...args) => invoke('readFile', ...args),
+  previewReplacement: (...args) => invoke('previewReplacement', ...args),
+  lastReplacement: (...args) => invoke('lastReplacement', ...args),
+  applyReplacement: (...args) => invoke('applyReplacement', ...args),
+  searchProject: (...args) => invoke('searchProject', ...args),
+  previousMentions: (...args) => invoke('previousMentions', ...args),
   writeFile: (input) => invoke('writeFile', input),
   moveFile: (input) => invoke('moveFile', input),
-  repositoryInfo: () => invoke('repositoryInfo'),
-  updateGitPolicy: (policy) => invoke('updateGitPolicy', policy),
-  revealProjectFolder: () => invoke('revealProjectFolder'),
+  repositoryInfo: (...args) => invoke('repositoryInfo', ...args),
+  updateWritingPlan: (input) => invoke('updateWritingPlan',input),
+  updateGitPolicy: (...args) => invoke('updateGitPolicy', ...args),
+  revealProjectFolder: (...args) => invoke('revealProjectFolder', ...args),
+  previewSubmission: input => invoke('previewSubmission', input),
+  exportSubmission: input => invoke('exportSubmission', input),
   copyText: (text) => invoke('copyText', text),
-  analyzeTrash: (input) => invoke('analyzeTrash', input),
-  trashProjectItem: (input) => invoke('trashProjectItem', input),
-  listTrash: () => invoke('listTrash'),
-  restoreTrash: (id) => invoke('restoreTrash', id),
-  trashCurrentProject: (input) => invoke('trashCurrentProject', input),
+  analyzeTrash: (...args) => invoke('analyzeTrash', ...args),
+  trashProjectItem: (...args) => invoke('trashProjectItem', ...args),
+  listTrash: (...args) => invoke('listTrash', ...args),
+  restoreTrash: (...args) => invoke('restoreTrash', ...args),
+  trashCurrentProject: (...args) => invoke('trashCurrentProject', ...args),
   createRecovery: (input) => invoke('createRecovery', input),
-  listRecovery: (path) => invoke('listRecovery', path),
-  restoreRecovery: (id) => invoke('restoreRecovery', id),
-  appendEvent: (type, payload, source) => invoke('appendEvent', type, payload, source),
-  gitStatus: () => invoke('gitStatus'),
-  gitDiff: (path, staged) => invoke('gitDiff', path, staged),
-  gitFileVersions: (path) => invoke('gitFileVersions', path),
-  gitCommit: (input) => invoke('gitCommit', input),
+  listRecovery: (...args) => invoke('listRecovery', ...args),
+  readBackup: (...args) => invoke('readBackup', ...args),
+  exportBackup: (...args) => invoke('exportBackup', ...args),
+  restoreRecovery: (...args) => invoke('restoreRecovery', ...args),
+  decideStory: (input) => invoke('decideStory', input),
+  runVersions: (...args) => invoke('runVersions',...args),
+  gitFileVersions: (...args) => invoke('gitFileVersions',...args),
+  gitCommit: (...args) => invoke('gitCommit', ...args),
   listAgents: () => invoke('listAgents'),
   runAgent: (input) => invoke('runAgent', input),
+  reviewBatch: (input) => invoke('reviewBatch',input),
   runObserver: (input) => invoke('runObserver', input),
   cancelAgent: (id) => invoke('cancelAgent', id),
-  stopAllAgents: () => invoke('stopAllAgents'),
-  sendAgentMessage: (id, message) => invoke('sendAgentMessage', id, message),
+  stopAllAgents: (...args) => invoke('stopAllAgents', ...args),
+  sendAgentMessage: (id, message, scope) => invoke('sendAgentMessage', id, message, scope),
   createContextPack: (input) => invoke('createContextPack', input),
-  observerSession: (action) => invoke('observerSession', action),
-  relocateComments: (input) => invoke('relocateComments', input),
-  commentFeedback: (input) => invoke('commentFeedback', input),
-  analyzeCanonImpact: (input) => invoke('analyzeCanonImpact', input),
-  updateTask: (input) => invoke('updateTask', input),
-  updateGoal: (input) => invoke('updateGoal', input),
-  decideProposal: (input) => invoke('decideProposal', input),
-  getAuthorProfile: () => invoke('getAuthorProfile'),
-  upsertStyleRule: (input) => invoke('upsertStyleRule', input),
-  deleteStyleRule: (id) => invoke('deleteStyleRule', id),
-  exportAuthorProfile: () => invoke('exportAuthorProfile'),
-  importAuthorProfile: () => invoke('importAuthorProfile'),
+  observerSession: (...args) => invoke('observerSession', ...args),
+  commentFeedback: (...args) => invoke('commentFeedback', ...args),
+  analyzeCanonImpact: (...args) => invoke('analyzeCanonImpact', ...args),
+  acknowledgeChange: (input) => invoke('acknowledgeChange',input),
+  acceptDelivery: (input) => invoke('acceptDelivery',input),
+  updateTask: (...args) => invoke('updateTask', ...args),
+  updateGoal: (...args) => invoke('updateGoal', ...args),
+  decideProposal: (...args) => invoke('decideProposal', ...args),
+  getAuthorProfile: (...args) => invoke('getAuthorProfile', ...args),
+  upsertStyleRule: (...args) => invoke('upsertStyleRule', ...args),
+  deleteStyleRule: (...args) => invoke('deleteStyleRule', ...args),
+  exportAuthorProfile: (...args) => invoke('exportAuthorProfile', ...args),
+  importAuthorProfile: (...args) => invoke('importAuthorProfile', ...args),
   getSettings: () => invoke('getSettings'),
   updateSettings: (input) => invoke('updateSettings', input),
+  listRecent:()=>invoke('listRecent'),
+  forgetRecent:root=>invoke('forgetRecent',root),
+  resumeSession: () => invoke('resumeSession'),
+  backupDrafts: () => invoke('backupDrafts'),
   getRecentProject: () => invoke('getRecentProject'),
   updateBufferState: (input) => invoke('updateBufferState', input),
+  readUnsent: (...args) => invoke('readUnsent', ...args),
+  saveUnsent: (...args) => invoke('saveUnsent', ...args),
+  askUnsent: (...args) => invoke('askUnsent', ...args),
+  onPrepareClose: (listener) => {
+    confirmDraft = listener;
+    return () => { if (confirmDraft === listener) confirmDraft = undefined; };
+  },
   onAgentEvent: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AgentEvent) => listener(payload);
     ipcRenderer.on('workbench:agent-event', handler);
     return () => ipcRenderer.off('workbench:agent-event', handler);
   },
   onExternalFileChange: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: { path: string; hash: string; content: string }) => listener(payload);
+    const handler = (_event: Electron.IpcRendererEvent, payload: Parameters<typeof listener>[0]) => listener(payload);
     ipcRenderer.on('workbench:external-file-change', handler);
     return () => ipcRenderer.off('workbench:external-file-change', handler);
   },
@@ -72,3 +108,9 @@ const api: WorkbenchApi = {
 };
 
 contextBridge.exposeInMainWorld('workbench', api);
+
+if(process.argv.includes('--xuzhou-reading-check')){
+  contextBridge.exposeInMainWorld('onReadingCheck',(callback:()=>void)=>{
+    ipcRenderer.on('validation:reading-check',()=>callback());
+  });
+}

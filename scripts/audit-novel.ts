@@ -1,43 +1,35 @@
+import { activeWork } from '../src/shared/work-scope.js';
+import { manuscriptBody } from '../src/shared/manuscript.js';
+import { cleanChapter } from '../src/shared/submission.js';
+import { workspaceArgument } from './workspace-argument.js';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
 import { ProjectService } from '../electron/main/project.js';
-import { exists, hashText } from '../electron/main/utils.js';
+import { hashText } from '../electron/main/utils.js';
 
-const projectArgument = process.argv[2];
-const directRoot = projectArgument ? path.resolve(projectArgument) : path.resolve(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen');
-const workspaceRoot = projectArgument ? path.resolve(import.meta.dirname, '..', 'workspaces', projectArgument) : directRoot;
-const root = projectArgument && !(await exists(directRoot)) && await exists(workspaceRoot) ? workspaceRoot : directRoot;
+const root = await workspaceArgument(process.argv[2]);
 const allowIncomplete = process.env.NOVEL_ALLOW_INCOMPLETE === '1';
 const project = new ProjectService('novel-audit');
-const state = await project.open(root);
-let plannedChapters = 0;
-try {
-  const outline = await readFile(path.join(root, 'planning', '百万字总纲.md'), 'utf8');
-  plannedChapters = Number([
-    /合计约\s*(\d+)\s*章/,
-    /全书(?:共计|合计|计划)?\s*约?\s*(\d+)\s*章/,
-    /计划(?:章节|章数)?[^\d]{0,8}(\d+)\s*章/
-  ].map((pattern) => outline.match(pattern)?.[1]).find(Boolean) || 0);
-} catch { /* optional planning file */ }
-let chapterRange = { min: 1_000, max: undefined as number | undefined, source: 'default' };
-try {
-  const style = await readFile(path.join(root, 'canon', '作品风格.md'), 'utf8');
-  const range = style.match(/(?:目标区间|常规章节)[^\d]{0,12}(\d{3,5})\s*[—–~-]\s*(\d{3,5})/);
-  if (range) chapterRange = { min: Number(range[1]), max: Number(range[2]), source: 'canon/作品风格.md' };
-} catch { /* optional style file */ }
+const state = await project.inspect(root);
+const workRoot = activeWork(state.manifest).manuscriptRoot;
+const plan = state.files.find(file => file.category === 'planning' && /总纲|全书路线/.test(file.name));
+const outline = plan ? (await project.readFile(plan.path)).content : '';
+const plannedChapters = Number(outline.match(/(?:合计|全书(?:共计|合计|计划)?|计划(?:章节|章数)?)[^\d\n]{0,8}(\d+)\s*章/)?.[1] || 0);
+const style = state.files.find(file => file.category === 'canon' && /^作品风格\./.test(file.name));
+const range = style && (await project.readFile(style.path)).content.match(/(?:目标区间|常规章节)[^\d\n]{0,12}(\d{2,6})\s*[—–~-]\s*(\d{2,6})/);
+const chapterRange = { min: Number(range?.[1] || 0), max: Number(range?.[2] || 0), source: range ? style?.path : null };
 const chapters = state.files.filter((item) => item.category === 'manuscript');
 const details = await Promise.all(chapters.map(async (item) => {
-  const content = await readFile(path.join(root, item.path), 'utf8');
-  const characters = content.replace(/\s/g, '').length;
-  const heading = content.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  const volume = item.path.split('/').length > 2 ? item.path.split('/')[1] : '未分卷';
-  return { path: item.path, volume, heading, characters, hash: hashText(content.replace(/\s/g, '')) };
+  const {content}=await project.indexedText(item);
+  const characters=item.bodyCharacters??0;
+  const heading=cleanChapter(content).title;
+  const volume=path.posix.dirname(item.path.slice(workRoot.length+1));
+  return {path:item.path,volume:volume==='.'?'未分卷':volume,heading,characters,hash:hashText(manuscriptBody(content).replace(/\s/g,''))};
 }));
 const hashes = new Map<string, string[]>();
-for (const item of details) hashes.set(item.hash, [...(hashes.get(item.hash) || []), item.path]);
+for (const item of details) if(item.characters) hashes.set(item.hash, [...(hashes.get(item.hash) || []), item.path]);
 const duplicateGroups = [...hashes.values()].filter((items) => items.length > 1);
-const shortChapters = details.filter((item) => item.characters < chapterRange.min);
-const longChapters = chapterRange.max ? details.filter((item) => item.characters > chapterRange.max! * 1.15) : [];
+const shortChapters = details.filter((item) => !item.characters || item.characters < chapterRange.min);
+const longChapters = chapterRange.max ? details.filter((item) => item.characters > chapterRange.max) : [];
 const missingHeadings = details.filter((item) => !item.heading);
 const volumes = Object.entries(Object.groupBy(details, (item) => item.volume)).map(([volume, items]) => ({ volume, chapters: items?.length || 0, characters: items?.reduce((sum, item) => sum + item.characters, 0) || 0 }));
 const report = {
@@ -48,7 +40,7 @@ const report = {
   completion: Number((state.manuscriptStats.progress * 100).toFixed(2)),
   chapters: details.length,
   averageCharactersPerChapter: details.length ? Math.round(state.manuscriptStats.totalCharacters / details.length) : 0,
-  recommendedPlannedChaptersWith3PercentBuffer: details.length ? Math.ceil(state.manuscriptStats.targetCharacters / (state.manuscriptStats.totalCharacters / details.length) * 1.03) : 0,
+  projectedChaptersAtTarget: state.manuscriptStats.totalCharacters ? Math.ceil(state.manuscriptStats.targetCharacters / (state.manuscriptStats.totalCharacters / details.length)) : 0,
   plannedChapters,
   projectedCharactersAtPlannedChapters: details.length && plannedChapters ? Math.round(state.manuscriptStats.totalCharacters / details.length * plannedChapters) : 0,
   chapterRange,

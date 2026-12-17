@@ -1,16 +1,13 @@
+import { workspaceArgument } from './workspace-argument.js';
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AgentHub } from '../electron/main/agents/hub.js';
 import { ContextAssembler } from '../electron/main/context.js';
-import { AuthorProfileStore } from '../electron/main/profile.js';
 import { ProjectService } from '../electron/main/project.js';
-import { exists, hashText, now } from '../electron/main/utils.js';
+import { hashText, now } from '../electron/main/utils.js';
 
-const projectArgument = process.argv[2];
-const directRoot = projectArgument ? path.resolve(projectArgument) : path.resolve(import.meta.dirname, '..', 'workspaces', 'wan-jie-zhu-shen');
-const workspaceRoot = projectArgument ? path.resolve(import.meta.dirname, '..', 'workspaces', projectArgument) : directRoot;
-const root = projectArgument && !(await exists(directRoot)) && await exists(workspaceRoot) ? workspaceRoot : directRoot;
+const root = await workspaceArgument(process.argv[2]);
 const mode = process.argv[3] || 'navigator';
 if (!['navigator', 'observer', 'writer'].includes(mode)) throw new Error('模式必须是 navigator、observer 或 writer');
 
@@ -20,9 +17,7 @@ const filePath = process.env.REAL_AGENT_FILE || initial.continueCard.lastFile;
 if (!filePath) throw new Error('项目没有当前正文文件');
 const file = await project.readFile(filePath);
 const appData = await mkdtemp(path.join(os.tmpdir(), `novel-observer-real-${mode}-`));
-const profile = new AuthorProfileStore(appData);
-if (initial.manifest.authorProfile?.snapshot) await profile.importSnapshot(initial.manifest.authorProfile.snapshot);
-const hub = new AgentHub(appData, project, profile);
+const hub = new AgentHub(appData, project);
 const codex = (await hub.list()).find((item) => item.id === 'codex');
 if (!codex?.available) throw new Error(codex?.reason || 'Codex CLI不可用');
 const context = await new ContextAssembler(project).build({ task: process.env.REAL_AGENT_OBJECTIVE || initial.continueCard.focus, filePath, content: file.content, budget: 28_000 });

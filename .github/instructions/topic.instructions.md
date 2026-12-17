@@ -1,5 +1,5 @@
 ---
-applyTo: '**'
+applyTo: 'examples/progression-fantasy/**/*.md'
 ---
 ## Project Constraint: Chinese Web Novel (CN Webnovel) Paradigm
 

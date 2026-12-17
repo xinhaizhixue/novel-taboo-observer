@@ -1,80 +1,117 @@
-import { mkdir, readFile, rename, stat } from 'node:fs/promises';
+import { chapterSubtitle } from '../../src/shared/chapter-subtitle.js';
+import { requireEditableText } from '../../src/shared/text-position.js';
+import { taskOrder } from '../../src/shared/task-progress.js';
+import { primaryGoal } from '../../src/shared/creative-goals.js';
+import {writingLocation} from './writing-location.js';
+import {precedingText, type PriorRequest} from '../../src/shared/prior-text.js';
+import { checkedTarget, currentPhase, nextWritingNote, type WritingPlanInput } from '../../src/shared/writing-plan.js';
+import type { FileDelivery } from './agents/delivery.js';
+import { RetainedChanges } from './write-outcome.js';
+import { factWithCurrentEvidence } from '../../src/shared/story.js';
+import { matchesInFile,sortMatches,titleRanker } from './search.js';
+import { taskBlockers } from '../../src/shared/delivery-state.js';
+import { projectComments } from '../../src/shared/recheck.js';
+import { commentNeedsAction } from '../../src/shared/comments.js';
+import { manuscriptCharacters } from '../../src/shared/manuscript.js';
+import { moveDocument, currentLocations, scopedJournal } from './relocation.js';
+import { lstat,mkdir, readFile, rmdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import fg from 'fast-glob';
+import { bookLayout, initializeBook, prepareNewDirectory, seedFiles } from './book-creation.js';
 import { DATA_VERSION, MANIFEST_PATH, PROJECT_FOLDERS, SUPPORTED_TEXT_EXTENSIONS } from '../../src/shared/constants.js';
-import { auditPlanning, hasDraftedChapter, STORY_PLAN_TEMPLATE, storyPlanPath } from '../../src/shared/planning-audit.js';
-import { compareNaturalPath } from '../../src/shared/natural-sort.js';
-import type { AgentTaskRecord, AuthorProfile, ContinueCard, CreativeTask, GitPolicy, Goal, NavigationProposal, NovelEvent, ObserverComment, ProjectFile, ProjectManifest, ProjectState, StoryFact } from '../../src/shared/types.js';
+import { auditPlanning, STORY_PLAN_TEMPLATE, storyPlanPath } from '../../src/shared/planning-audit.js';
+import { TextIndex,UnreadableText,revisionOf } from './text-index.js';
+import type { AuthorProfile, ContinueCard, CreativeTask, GitPolicy, Goal, ProjectFile, ProjectManifest, ProjectState } from '../../src/shared/types.js';
 import { relocateComment } from './observer.js';
-import { reviewIsStale } from './literary-review.js';
-import type { ReviewReport } from '../../src/shared/types.js';
-import { EventStore } from './events.js';
+import { chapterPositions } from '../../src/shared/review-plan.js';
+import { projectExplanations } from './agents/explanation.js';
+import { guidanceForWork } from './author-guidance.js';
+import { chapterTargets } from '../../src/shared/preference-scope.js';
+import { projectReviewDesk } from './review-projection.js';
+import {reduceEvents} from './project-journal.js';
+import { EventStore, type EventChanges } from './events.js';
 import { GitService } from './git.js';
-import { atomicWrite, exists, fileInfo, hashText, now, readJson, safeRelative, uid, writeJson } from './utils.js';
+import { editableFile, requireEditableFile, validRelativeFile } from '../../src/shared/work-scope.js';
+import { nextWorkNumber, publishManifest, validateManifest } from './manifest.js';
+import { checkedPath, SerialQueue, atomicWrite, exists, fileInfo, hashText, now, readJson, safeRelative, uid } from './utils.js';
 
-interface ReducedState {
-  reviews: ReviewReport[];
-  goals: Goal[];
-  tasks: CreativeTask[];
-  comments: ObserverComment[];
-  facts: StoryFact[];
-  proposals: NavigationProposal[];
-  agentTasks: AgentTaskRecord[];
-  lastFile?: string;
-  stage?: string;
-  focus?: string;
-  focusOrder?: number;
-  focusSource?: NovelEvent['source'];
-  taskOrder: Record<string, number>;
-  fileOrigins: Record<string, 'author' | 'external'>;
+// A project id travels with a Git clone. Local drafts and removed files
+// belong to a particular on-disk directory, even if that directory is renamed.
+async function directoryKey(root:string){
+ const info=await lstat(root,{bigint:true});
+ if(!info.isDirectory()||info.isSymbolicLink())throw new Error('请重新选择原作品目录。');
+ return hashText([info.ino,info.birthtimeNs,info.birthtimeNs===0n?info.dev:''].join('/'));
 }
 
-function category(relative: string): ProjectFile['category'] {
-  if (relative.startsWith('manuscript/')) return 'manuscript';
-  if (relative.startsWith('canon/')) return 'canon';
-  if (relative.startsWith('planning/')) return 'planning';
-  if (relative.startsWith('research/')) return 'research';
-  if (relative.startsWith('decisions/')) return 'decision';
-  if (relative.startsWith('.novel/')) return 'system';
-  return 'other';
-}
-
-function replaceById<T extends { id: string }>(items: T[], item: T) {
-  const index = items.findIndex((candidate) => candidate.id === item.id);
-  if (index === -1) items.push(item); else items[index] = item;
-}
-
-function reduceEvents(events: NovelEvent[]): ReducedState {
-  const state: ReducedState = { reviews: [], goals: [], tasks: [], comments: [], facts: [], proposals: [], agentTasks: [], fileOrigins: {}, taskOrder: {} };
-  for (const [order, event] of events.entries()) {
-    const payload = event.payload as unknown as Record<string, unknown>;
-    if (event.type === 'review.report') replaceById(state.reviews, payload as unknown as ReviewReport);
-    if (event.type === 'goal.upsert') replaceById(state.goals, payload as unknown as Goal);
-    if (event.type === 'task.upsert') { replaceById(state.tasks, payload as unknown as CreativeTask); state.taskOrder[String(payload.id)] = order; }
-    if (event.type === 'fact.upsert') replaceById(state.facts, payload as unknown as StoryFact);
-    if (event.type === 'proposal.created' || event.type === 'proposal.updated') replaceById(state.proposals, payload as unknown as NavigationProposal);
-    if (event.type === 'agent.task') replaceById(state.agentTasks, payload as unknown as AgentTaskRecord);
-    if (event.type === 'comment.created' || event.type === 'comment.updated') replaceById(state.comments, payload as unknown as ObserverComment);
-    if (event.type === 'project.position') {
-      state.lastFile = String(payload.filePath ?? state.lastFile ?? '');
-      state.stage = String(payload.stage ?? state.stage ?? '逐章创作');
-      if (typeof payload.focus === 'string') { state.focus = payload.focus; state.focusOrder = order; state.focusSource = event.source; }
-    }
-    if (event.type === 'file.changed' && typeof payload.path === 'string' && (payload.origin === 'author' || payload.origin === 'external')) state.fileOrigins[payload.path] = payload.origin;
-  }
-  return state;
-}
+export type AuthorReplacement = FileDelivery & {revision:string;chapterKey:string};
 
 export class ProjectService {
+  private copyKey='';
+  get localCopyId(){return this.copyKey;}
+
+  async verifyDirectory(manifest=false){
+    const root=this.activeRoot;
+    const key=this.copyKey;
+    if(!key||key!==await directoryKey(root).catch(()=>null)||root!==this.root||key!==this.copyKey)
+      throw new Error('原作品目录已移动或被替换。请重新打开作品，未写入新目录。');
+    if(manifest){
+      const current=await readJson<ProjectManifest>(await checkedPath(root,MANIFEST_PATH));
+      if(root!==this.root||key!==this.copyKey||JSON.stringify(current)!==JSON.stringify(this.activeManifest))
+        throw new Error('作品清单已被其他窗口更改，请重新打开作品再试。');
+    }
+  }
+
+  deactivate(){
+    this.root='';this.copyKey='';
+    this.manifest=undefined;this.events=undefined;this.git=undefined;this.index=undefined;
+    this.openedDirty.clear();this.agentEdits.clear();this.authorEdits.clear();
+    this.authorRevision++;
+  }
   private root = '';
+  private index?: TextIndex;
+  private get textIndex() {
+    if (!this.index) throw new Error('尚未打开作品。');
+    return this.index;
+  }
+  get indexStats() { return {...this.textIndex.stats, ...this.eventStore.stats}; }
+  async indexedText(file: ProjectFile) {
+    if (!editableFile(this.activeManifest, file.path)) throw new Error('请选择当前作品中的文件。');
+    const index = this.textIndex;
+    const value = await index.read(file);
+    if (index !== this.textIndex || (file.hash && file.hash !== value.hash))
+      throw new Error('作品或文件已变化，请刷新材料。');
+    return value;
+  }
   private manifest?: ProjectManifest;
   private events?: EventStore;
   private git?: GitService;
   private openedDirty = new Set<string>();
+  private readonly changes = new SerialQueue();
   private authorRevision = 0;
-  private readonly agentEdits = new Map<string, { taskId: string; revision: number; hash: string }>();
-  private readonly authorEdits = new Map<string, { revision: number; hash: string }>();
+
+  private mutate<T>(operation: () => Promise<T>) {
+    const root = this.activeRoot, index=this.textIndex;
+    return this.changes.run(async () => {
+      await this.verifyDirectory(true);
+      if (root !== this.activeRoot || index!==this.textIndex) throw new Error('作品已切换，未执行旧操作。');
+      return operation();
+    });
+  }
+
+  private async saveManifest(next: ProjectManifest) {
+    await publishManifest(this.activeRoot, this.activeManifest, next);
+    this.manifest = next;
+  }
+  private agentEdits = new Map<string, { taskId: string; revision: number; hash: string }>();
+  private authorEdits = new Map<string, { revision: number; hash: string }>();
   constructor(private readonly sessionId: string) {}
+
+  /** Keep the old book live until opening, re-reading and watching the new book have all succeeded. */
+  async switchRoot<T>(load:()=>Promise<T>) {
+    const old={root:this.root,copyKey:this.copyKey,manifest:this.manifest,index:this.index,git:this.git,events:this.events,
+      agentEdits:this.agentEdits,authorEdits:this.authorEdits,openedDirty:this.openedDirty,authorRevision:this.authorRevision};
+    try{return await load();}
+    catch(error){Object.assign(this,old);throw error;}
+  }
 
   get isActive() { return Boolean(this.root && this.manifest); }
   get activeRoot() { if (!this.root) throw new Error('尚未打开作品仓库'); return this.root; }
@@ -103,19 +140,19 @@ export class ProjectService {
     this.authorEdits.set(file, { revision: ++this.authorRevision, hash });
   }
 
-  async create(input: { root: string; title: string; kind: 'series' | 'novel'; idea?: string; targetCharacters?: number }) {
+  async create(input: { root: string; title: string; kind: 'series' | 'novel'; idea?: string; targetCharacters?: number },imported:import('./import.js').ImportedFile[] = []) {
     if (!path.isAbsolute(input.root.trim())) throw new Error('仓库位置必须是绝对路径。可以填写尚不存在的新目录。');
+    if (imported.some(file=>!validRelativeFile(file.path)) || new Set(imported.map(file=>file.path.normalize('NFC').toLowerCase())).size!==imported.length)
+      throw new Error('导入路径无效或同名，未创建作品。');
+    const targetCharacters = checkedTarget(input.targetCharacters ?? 0);
     const root = path.resolve(input.root.trim());
-    await mkdir(root, { recursive: true });
-    const entries = await fg('*', { cwd: root, dot: true, onlyFiles: false, deep: 1 });
-    if (entries.some((entry) => entry !== '.git')) throw new Error('目标目录已有内容，请填写新目录或空目录；接管已有作品请使用“打开其他仓库”。');
-    for (const folder of PROJECT_FOLDERS) await mkdir(path.join(root, folder), { recursive: true });
-    await mkdir(path.join(root, '.novel', 'events'), { recursive: true });
-    await mkdir(path.join(root, '.novel', 'roles'), { recursive: true });
+    await prepareNewDirectory(root);
     const timestamp = now();
     const workId = 'work-1';
     const manuscriptRoot = input.kind === 'series' ? 'manuscript/work-1' : 'manuscript';
-    const firstChapter = `${manuscriptRoot}/第一章.md`;
+    const firstChapter = manuscriptRoot + '/' + (imported[0]?.path || '第一章.md');
+    const latest = [...imported].reverse().find(file=>manuscriptCharacters(file.content)>0);
+    const startPath = latest ? manuscriptRoot + '/' + latest.path : firstChapter;
     const manifest: ProjectManifest = {
       schemaVersion: DATA_VERSION,
       projectId: uid('novel'),
@@ -124,123 +161,222 @@ export class ProjectService {
       language: 'zh-CN',
       createdAt: timestamp,
       updatedAt: timestamp,
-      targetCharacters: Math.max(50_000, input.targetCharacters || 1_000_000),
+      targetCharacters,
       gitPolicy: 'author-checkpoints',
       activeWorkId: workId,
-      works: [{ id: workId, title: input.title.trim() || '未命名作品', manuscriptRoot, status: 'planning' }]
+      works: [{ id: workId, title: input.title.trim() || '未命名作品', manuscriptRoot, status: latest ? 'serializing' : 'planning' }]
     };
-    await writeJson(path.join(root, MANIFEST_PATH), manifest);
-    await atomicWrite(path.join(root, firstChapter), `# 第一章\n\n${input.idea ? `<!-- 创作灵感：${input.idea.replaceAll('-->', '—>')} -->\n\n` : ''}`);
-    await atomicWrite(path.join(root, 'canon', '故事正典.md'), '# 故事正典\n\n> AI 推断与建议不得自动升级为作者确认。\n\n## 人物\n\n## 世界规则\n\n## 时间线\n\n## 知识边界\n\n## 伏笔与承诺\n');
-    await atomicWrite(path.join(root, 'planning', '滚动规划.md'), `# ${manifest.title} · 滚动规划\n\n## 初始灵感（待确认）\n\n${input.idea || '待探索'}\n\n## 全书方向与结局假设\n\n待探索\n\n## 当前卷骨架\n\n## 未来一至三章\n`);
-    await atomicWrite(path.join(root, storyPlanPath(manifest)), STORY_PLAN_TEMPLATE);
-    await atomicWrite(path.join(root, 'research', 'README.md'), '# 研究资料\n\nResearcher 可以在任务授权范围内写入这里。区分来源事实、合理推断和待核实问题；研究资料不会自动升级为作品正典。\n');
-    await atomicWrite(path.join(root, 'decisions', 'README.md'), '# 已确认决定\n\n高影响创作决定写在这里，保留日期、理由和影响范围。\n');
-    await atomicWrite(path.join(root, 'canon', '作品风格.md'), '# 作品风格与角色声音\n\n## 已确认规则\n\n## 候选规则（需作者确认）\n\n## 角色声音\n\n## 临时例外\n');
-    await atomicWrite(path.join(root, 'AGENTS.md'), `# 小说 Agent 协作规则\n\n这是中文长篇网文仓库，不是软件项目。\n\n- 正文位于 \`manuscript/\`，正典位于 \`canon/\`，滚动规划位于 \`planning/\`，研究资料位于 \`research/\`。\n- Writer 可在作者或工作台明确给出的任务范围内直接修改 Markdown/TXT 正文；Researcher 只能写入授权的 \`research/\` 范围。\n- 不得执行 \`git add\`、\`git commit\`、\`git push\`、\`git pull\`、merge 或 rebase；这些动作必须由作者另行明确授权。\n- 不得把 AI 推断或建议升级为作者确认的正典。核心正典变化只提出候选、证据和影响分析。\n- 保留人物知识边界、时间线、伏笔与正文证据。上下文不足时明确说明，不编造已经发生的事实。\n- 不建立隐藏正文草稿；修改直接留在工作区，供作者通过 Git diff 审查。\n- 不修改 \`.novel/events/\` 的历史行；平台事件只追加。\n`);
-    await atomicWrite(path.join(root, '.novel', 'roles', 'writer.md'), '# Writer\n\n直接完成授权范围内的续写、重写、扩写、压缩或润色。先读取工作台上下文包，遵守正典、当前目标、POV、角色知识边界和作品声音。最终报告实际文件变化与仍需作者决定的事项。\n');
-    await atomicWrite(path.join(root, '.novel', 'roles', 'observer.md'), '# Observer\n\n只审查不可变文本快照，不改正文。评论必须逐字锚定原文，区分建议、警告和阻塞问题；正文变化后按快照哈希重定位或过期，不把旧意见冒充当前意见。\n');
-    await atomicWrite(path.join(root, '.novel', 'README.md'), '# .novel 数据目录\n\n`manifest.json` 标识项目与数据版本。`events/YYYY-MM/session-*.jsonl` 是目标、任务、评论、反馈和 Agent 摘要的只追加事件流，随 Git 迁移。完整 Agent 日志、界面缓存、登录凭据与未保存恢复点不放在这里。\n');
-    await atomicWrite(path.join(root, '.gitignore'), ['.DS_Store', '*.swp', '*.tmp', ''].join('\n'));
+    const seeds=seedFiles(manifest,imported,input.idea);
+    const position = latest ? {filePath:startPath,stage:'逐章创作与修订',focus:'从导入的最后一章接着写'} :
+      {filePath:firstChapter,stage:'灵感与创作意图',focus:'把一句灵感发展为可开书方向'};
+    await initializeBook(root,manifest,this.sessionId,seeds,[
+      {type:'goal.upsert',payload:this.defaultGoal(input.idea),source:'navigator'},
+      {type:'task.upsert',payload:this.defaultTask(input.idea, firstChapter),source:'navigator'},
+      {type:'project.position',payload:position,source:'system'}
+    ],true);
+    await this.activate(root,manifest);
+    return this.state();
+  }
+
+  /** Read-only diagnostics for an existing work. Never initialize, seed, watch or repair. */
+  async inspect(root: string) {
+    if (!path.isAbsolute(root)) throw new Error('请选择作品的完整目录。');
+    const manifest = await readJson<ProjectManifest>(await checkedPath(root, MANIFEST_PATH));
+    validateManifest(root, manifest);
+    if (manifest.schemaVersion !== DATA_VERSION) throw new Error('数据版本不同，无法可靠审计。');
+    for (const dir of PROJECT_FOLDERS) await checkedPath(root, dir);
     await this.activate(root, manifest);
-    await this.gitService.ensureRepository();
-    const goal = this.defaultGoal(input.idea);
-    const task = this.defaultTask(input.idea, firstChapter);
-    await this.eventStore.append('goal.upsert', goal as never, 'navigator');
-    await this.eventStore.append('task.upsert', task as never, 'navigator');
-    await this.eventStore.append('project.position', { filePath: firstChapter, stage: '灵感与创作意图', focus: '把一句灵感发展为可开书方向' }, 'system');
     return this.state();
   }
 
   async open(rootInput: string) {
+    if (!path.isAbsolute(rootInput)) throw new Error('请选择作品的完整目录。');
     const root = path.resolve(rootInput);
     if (!(await exists(root))) throw new Error('作品目录不存在');
+    for (const dir of ['.novel', MANIFEST_PATH, ...PROJECT_FOLDERS]) await checkedPath(root, dir);
     const git = new GitService(root);
-    await git.ensureRepository();
-    const openedDirty = new Set((await git.status()).files.map((file) => file.path));
     const manifestPath = path.join(root, MANIFEST_PATH);
     let manifest: ProjectManifest;
-    if (await exists(manifestPath)) {
+    const layout=await bookLayout(root);
+    if(layout==='import')throw new Error('这是原稿目录。请用“导入稿件”复制到新作品，原目录不会改动。');
+    let openedDirty:Set<string>;
+    if (layout==='book') {
       manifest = await readJson<ProjectManifest>(manifestPath);
+      validateManifest(root, manifest);
+      for (const work of manifest.works) await checkedPath(root, work.manuscriptRoot);
       if (manifest.schemaVersion > DATA_VERSION) throw new Error(`项目数据版本 ${manifest.schemaVersion} 高于当前支持版本 ${DATA_VERSION}，请升级工作台`);
       if (manifest.schemaVersion < DATA_VERSION) throw new Error(`项目数据版本 ${manifest.schemaVersion} 低于当前支持版本 ${DATA_VERSION}。工作台没有静默改写：请先备份仓库，再使用对应版本的显式迁移器升级。`);
+      await git.ensureRepository();
+      openedDirty=new Set((await git.status()).files.map(file=>file.path));
+      for (const folder of PROJECT_FOLDERS) await mkdir(path.join(root, folder), { recursive: true });
     } else {
       const title = path.basename(root);
       const timestamp = now();
       manifest = { schemaVersion: DATA_VERSION, projectId: uid('novel'), title, kind: 'novel', language: 'zh-CN', createdAt: timestamp, updatedAt: timestamp, activeWorkId: 'work-1', works: [{ id: 'work-1', title, manuscriptRoot: 'manuscript', status: 'serializing' }] };
-      await mkdir(path.dirname(manifestPath), { recursive: true });
-      await writeJson(manifestPath, manifest);
-    }
-    for (const folder of PROJECT_FOLDERS) await mkdir(path.join(root, folder), { recursive: true });
-    const existingTexts = await fg(['**/*.md', '**/*.markdown', '**/*.txt'], { cwd: root, dot: true, onlyFiles: true, ignore: ['.git/**', '.novel/**', 'node_modules/**'] });
-    if (!existingTexts.length) {
-      await atomicWrite(path.join(root, 'manuscript', '第一章.md'), '# 第一章\n\n');
-      await atomicWrite(path.join(root, 'planning', '滚动规划.md'), `# ${manifest.title} · 滚动规划\n\n## 初始灵感（待确认）\n\n待探索\n\n## 全书方向与结局假设\n\n待探索\n\n## 当前卷骨架\n\n## 未来一至三章\n`);
-      await atomicWrite(path.join(root, storyPlanPath(manifest)), STORY_PLAN_TEMPLATE);
-      await atomicWrite(path.join(root, 'canon', '故事正典.md'), '# 故事正典\n\n> AI 推断与建议不得自动升级为作者确认。\n\n## 人物\n\n## 世界规则\n\n## 时间线\n\n## 知识边界\n\n## 伏笔与承诺\n');
+      openedDirty=await initializeBook(root,manifest,this.sessionId,
+        layout==='empty'?seedFiles(manifest,[],'',false):[],[
+          {type:'goal.upsert',payload:this.defaultGoal(),source:'navigator'},
+          {type:'task.upsert',payload:this.defaultTask(),source:'navigator'}
+        ],false);
     }
     await this.activate(root, manifest, openedDirty);
-    const events = await this.eventStore.all();
-    if (!events.length) {
-      await this.eventStore.append('goal.upsert', this.defaultGoal() as never, 'navigator');
-      await this.eventStore.append('task.upsert', this.defaultTask() as never, 'navigator');
+    const events = await this.eventStore.view();
+    if (!events.length && !this.eventStore.diagnostics.length) {
+      const active=manifest.works.find(work=>work.id===manifest.activeWorkId)??manifest.works[0];
+      const first=(await this.files()).find(item=>item.path.startsWith(active.manuscriptRoot+'/'))?.path;
+      await this.eventStore.appendBatch([
+        {type:'goal.upsert',payload:this.defaultGoal(),source:'navigator'},
+        {type:'task.upsert',payload:this.defaultTask('',first || active.manuscriptRoot+'/第一章.md'),source:'navigator'}
+      ]);
     }
     return this.state();
   }
 
   async addWork(titleInput: string) {
+    return this.mutate(() => this.applyAddWork(titleInput));
+  }
+
+  private async applyAddWork(titleInput: string) {
     if (this.activeManifest.kind !== 'series') throw new Error('独立小说不需要添加系列作品');
     const title = titleInput.trim();
     if (!title) throw new Error('作品名不能为空');
     const id = uid('work');
-    const manuscriptRoot = `manuscript/work-${this.activeManifest.works.length + 1}`;
-    const work = { id, title, manuscriptRoot, status: 'planning' as const };
-    this.manifest = { ...this.activeManifest, activeWorkId: id, updatedAt: now(), works: [...this.activeManifest.works, work] };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
-    await atomicWrite(path.join(this.activeRoot, manuscriptRoot, '第一章.md'), '# 第一章\n\n');
-    await atomicWrite(path.join(this.activeRoot, storyPlanPath(this.manifest)), STORY_PLAN_TEMPLATE);
+    const root = this.activeRoot;
+    let number = nextWorkNumber(this.activeManifest);
+    // Older manifests have no counter. Reserve even a removed last volume from their event history.
+    if (!this.activeManifest.nextWorkNumber) {
+      for (const event of await this.eventStore.view()) {
+        if (event.type !== 'file.trashed') continue;
+        const old = Number(/^manuscript\/work-(\d+)$/.exec(String((event.payload as { originalPath?: string })?.originalPath))?.[1]);
+        if (Number.isSafeInteger(old) && old >= number) number = old + 1;
+      }
+    }
+    await checkedPath(root, 'manuscript');
+    await mkdir(path.join(root, 'manuscript'), { recursive: true });
+    let manuscriptRoot: string;
+    for (;;) {
+      if (!Number.isSafeInteger(number + 1)) throw new Error('作品清单的分部序号异常，未覆盖任何文件。');
+      manuscriptRoot = 'manuscript/work-' + number++;
+      try { await mkdir(path.join(root, manuscriptRoot)); break; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+    }
+    const work = { id, title, manuscriptRoot, status: 'planning' as const, targetCharacters:0 };
+    const next = { ...this.activeManifest, nextWorkNumber: number, activeWorkId: id, updatedAt: now(), works: [...this.activeManifest.works, work] };
+    const chapter = path.join(root, manuscriptRoot, '第一章.md');
+    const created: Array<[string, string]> = [];
+    try {
+      const plan = await checkedPath(root, storyPlanPath(next));
+      for (const [file, value] of [[chapter, '# 第一章\n\n'], [plan, STORY_PLAN_TEMPLATE]]) {
+        await atomicWrite(file, value, { exclusive: true });
+        created.push([file, value]);
+      }
+      await this.saveManifest(next);
+    } catch (error) {
+      for (const [file, value] of created) {
+        if (await readFile(file, 'utf8').catch(() => null) === value) await unlink(file).catch(() => {});
+      }
+      await rmdir(path.join(root, manuscriptRoot)).catch(() => {});
+      throw error;
+    }
     this.recordAuthorEdit(`${manuscriptRoot}/第一章.md`, hashText('# 第一章\n\n'));
-    this.recordAuthorEdit(storyPlanPath(this.manifest), hashText(STORY_PLAN_TEMPLATE));
+    this.recordAuthorEdit(storyPlanPath(this.activeManifest), hashText(STORY_PLAN_TEMPLATE));
     await this.eventStore.append('project.position', { filePath: `${manuscriptRoot}/第一章.md`, stage: '灵感与创作意图', focus: `为《${title}》确定可开书方向` }, 'system');
     return this.state();
   }
 
   async activateWork(workId: string) {
+    return this.mutate(() => this.applyActivateWork(workId));
+  }
+
+  private async applyActivateWork(workId: string) {
     const work = this.activeManifest.works.find((item) => item.id === workId);
     if (!work) throw new Error('作品不存在');
-    this.manifest = { ...this.activeManifest, activeWorkId: workId, updatedAt: now() };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
-    const firstFile = (await this.files()).find((file) => file.path.startsWith(`${work.manuscriptRoot}/`));
+    await this.saveManifest({ ...this.activeManifest, activeWorkId: workId, updatedAt: now() });
+    const previous = reduceEvents(currentLocations(await this.eventStore.view(), this.activeManifest)).lastFile;
+    const available = await this.files();
+    const firstFile = available.find(file => file.path === previous && file.path.startsWith(work.manuscriptRoot + '/')) ?? available.find((file) => file.path.startsWith(`${work.manuscriptRoot}/`));
     await this.eventStore.append('project.position', { filePath: firstFile?.path || '', stage: work.status === 'planning' ? '灵感与创作意图' : '逐章创作与修订', focus: `继续《${work.title}》` }, 'system');
     return this.state();
   }
 
+  async updateWritingPlan(input:WritingPlanInput) {
+    return this.mutate(async () => {
+      const manifest = this.activeManifest;
+      const work = manifest.works.find(item => item.id === (manifest.activeWorkId || manifest.works[0].id))!;
+      if (input.projectRoot!==this.activeRoot || input.workId!==work.id) throw new Error('作品已切换，请重新打开写作计划。');
+      const state=await this.state();
+      const stats=state.manuscriptStats;
+      if (!input.expectedPlan || input.expectedPlan!==stats.planVersion) throw new Error('写作计划已更新，请重新打开后再保存。');
+      const nextNote=nextWritingNote(work.nextNote,input);
+      if(input.action==='finish-note'||input.action==='restore-note'){
+        await this.saveManifest({ ...manifest, updatedAt:now(),
+          works:manifest.works.map(item=>item.id===work.id?{...work,nextNote}:item) });
+        return this.state();
+      }
+      const targetCharacters=checkedTarget(input.targetCharacters);
+      if(input.status==='completed'&&state.files.some(file=>file.category==='manuscript'&&file.unreadable))
+        throw new Error('还有不可读的章节，请先核对原稿再标记完结。');
+      if (!stats.draftedChapterCount && input.status!=='planning') throw new Error('有了正文后再标记阶段。');
+      if (stats.draftedChapterCount && !['serializing','revision','completed'].includes(input.status)) throw new Error('请重新确认创作阶段。');
+      if (input.status==='completed' && input.manuscriptVersion!==stats.version)
+        throw new Error('正文已变化，请核对当前稿后再标记完结。');
+      const updated = { ...work, targetCharacters, status:input.status, nextNote,
+        completedVersion:input.status==='completed' ? stats.version : undefined };
+      await this.saveManifest({ ...manifest, updatedAt:now(),
+        ...(manifest.kind==='novel'?{targetCharacters}:{}),
+        works:manifest.works.map(item=>item.id===work.id?updated:item) });
+      return this.state();
+    });
+  }
+
   async updateGitPolicy(policy: GitPolicy) {
+    return this.mutate(() => this.applyUpdateGitPolicy(policy));
+  }
+
+  private async applyUpdateGitPolicy(policy: GitPolicy) {
     if (policy !== 'author-checkpoints' && policy !== 'local-only') throw new Error('不支持的 Git 提交策略');
     const previous = this.activeManifest.gitPolicy ?? 'author-checkpoints';
     if (previous === policy) return this.state();
-    this.manifest = { ...this.activeManifest, gitPolicy: policy, updatedAt: now() };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
-    await this.eventStore.append('project.policy.updated', { git: policy, previousGit: previous, updatedAt: this.manifest.updatedAt }, 'author');
+    await this.saveManifest({ ...this.activeManifest, gitPolicy: policy, updatedAt: now() });
+    await this.eventStore.append('project.policy.updated', { git: policy, previousGit: previous, updatedAt: this.activeManifest.updatedAt }, 'author');
     return this.state();
   }
 
   async markWorkSerializing(filePath?: string) {
+    return this.mutate(() => this.applyMarkWorkSerializing(filePath));
+  }
+
+  private async applyMarkWorkSerializing(filePath?: string) {
     const normalized = filePath?.replaceAll('\\', '/');
     const target = normalized
       ? this.activeManifest.works.find((work) => normalized === work.manuscriptRoot || normalized.startsWith(`${work.manuscriptRoot.replace(/\/$/, '')}/`))
       : this.activeManifest.works.find((work) => work.id === this.activeManifest.activeWorkId);
     if (!target || target.status !== 'planning') return this.activeManifest;
-    this.manifest = {
+    await this.saveManifest({
       ...this.activeManifest,
       updatedAt: now(),
       works: this.activeManifest.works.map((work) => work.id === target.id ? { ...work, status: 'serializing' as const } : work)
-    };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
+    });
     return this.activeManifest;
   }
 
-  async removeWorkForTrash(workId: string) {
+  // Keep the manifest and its associated event group in one serialized
+  // operation. publishManifest also checks for edits by another window.
+  private changeTrashedWork<T>(change:()=>Promise<T>,commit?:()=>Promise<unknown>) {
+    return this.mutate(async()=>{
+      const before=this.activeManifest;
+      const result=await change();
+      try {await commit?.();}
+      catch(error){await this.saveManifest(before);throw error;}
+      return result;
+    });
+  }
+
+  async removeWorkForTrash(workId: string,commit?:()=>Promise<unknown>) {
+    return this.changeTrashedWork(() => this.applyRemoveWorkForTrash(workId),commit);
+  }
+
+  private async applyRemoveWorkForTrash(workId: string) {
     if (this.activeManifest.kind !== 'series') throw new Error('只有系列仓库可以单独移除其中一部作品');
     if (this.activeManifest.works.length <= 1) throw new Error('系列仓库至少保留一部作品；如需删除全部内容，请从作品中心处理整个仓库');
     const index = this.activeManifest.works.findIndex((item) => item.id === workId);
@@ -248,218 +384,443 @@ export class ProjectService {
     const item = this.activeManifest.works[index];
     const wasActive = this.activeManifest.activeWorkId === item.id;
     const works = this.activeManifest.works.filter((work) => work.id !== item.id);
-    this.manifest = { ...this.activeManifest, works, activeWorkId: wasActive ? works[0].id : this.activeManifest.activeWorkId, updatedAt: now() };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
+    await this.saveManifest({ ...this.activeManifest, nextWorkNumber: nextWorkNumber(this.activeManifest), works, activeWorkId: wasActive ? works[0].id : this.activeManifest.activeWorkId, updatedAt: now() });
     return { item, index, wasActive };
   }
 
-  async restoreWorkFromTrash(backup: { item: ProjectManifest['works'][number]; index: number; wasActive: boolean }) {
+  async restoreWorkFromTrash(backup: { item: ProjectManifest['works'][number]; index: number; wasActive: boolean },commit?:()=>Promise<unknown>) {
+    return this.changeTrashedWork(() => this.applyRestoreWorkFromTrash(backup),commit);
+  }
+
+  private async applyRestoreWorkFromTrash(backup: { item: ProjectManifest['works'][number]; index: number; wasActive: boolean }) {
     if (this.activeManifest.kind !== 'series') throw new Error('当前仓库不是系列作品，无法恢复该作品条目');
     if (this.activeManifest.works.some((item) => item.id === backup.item.id || item.manuscriptRoot === backup.item.manuscriptRoot)) throw new Error('同一系列作品或正文目录已经存在，未覆盖任何内容');
     const works = [...this.activeManifest.works];
     works.splice(Math.max(0, Math.min(backup.index, works.length)), 0, backup.item);
-    this.manifest = { ...this.activeManifest, works, activeWorkId: backup.wasActive ? backup.item.id : this.activeManifest.activeWorkId || backup.item.id, updatedAt: now() };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
+    await this.saveManifest({ ...this.activeManifest, works, activeWorkId: backup.wasActive ? backup.item.id : this.activeManifest.activeWorkId || backup.item.id, updatedAt: now() });
   }
 
   async linkAuthorProfile(profile: AuthorProfile) {
+    const workId=this.activeManifest.activeWorkId;
+    return this.mutate(() => {
+      if(this.activeManifest.activeWorkId!==workId) throw new Error('分部发生变化，未保存规则。');
+      return this.applyLinkAuthorProfile(profile);
+    });
+  }
+
+  private async applyLinkAuthorProfile(profile: AuthorProfile) {
     // Keep every rule and its status portable. Runtime prompts distinguish
     // confirmed constraints from candidates and rejected proposals.
     const snapshot: AuthorProfile = { ...profile, rules: [...profile.rules] };
-    this.manifest = { ...this.activeManifest, authorProfile: { id: profile.id, snapshot: JSON.stringify(snapshot) }, updatedAt: now() };
-    await writeJson(path.join(this.activeRoot, MANIFEST_PATH), this.manifest);
-    await this.eventStore.append('author-profile.linked', {
+    const manifest=this.activeManifest;
+    const workId=manifest.activeWorkId??manifest.works[0].id;
+    const link={ id: profile.id, snapshot: JSON.stringify(snapshot) };
+    const change=manifest.kind==='novel'||workId==='work-1'?{authorProfile:link}:{workProfiles:{...manifest.workProfiles,[workId]:link}};
+    await this.saveManifest({ ...manifest, ...change, updatedAt: now() });
+    try {await this.eventStore.append('author-profile.linked', {
       id: profile.id,
       totalRuleCount: snapshot.rules.length,
       confirmedRuleCount: snapshot.rules.filter((rule) => rule.status === 'confirmed').length,
       candidateRuleCount: snapshot.rules.filter((rule) => rule.status === 'candidate').length,
       updatedAt: profile.updatedAt
-    }, 'author');
+    }, 'author');}
+    catch{return '偏好已保存，但本次历史记录未写入。请检查磁盘空间和写入权限。';}
   }
 
   private async activate(root: string, manifest: ProjectManifest, openedDirty = new Set<string>()) {
-    this.authorEdits.clear();
+    this.agentEdits=new Map();
+    this.authorEdits=new Map();
     this.authorRevision += 1;
+    this.copyKey=await directoryKey(root);
     this.root = root;
+    this.index = new TextIndex(root);
     this.manifest = manifest;
-    this.events = new EventStore(root, this.sessionId);
+    const copy=this.copyKey;
+    this.events = new EventStore(root, this.sessionId, () => this.activeManifest.activeWorkId, async()=>{
+      if(await directoryKey(root).catch(()=>null)!==copy)throw new Error('原作品目录已移动或被替换，未追加记录。');
+    });
     this.git = new GitService(root);
     this.openedDirty = openedDirty;
   }
 
-  async state(): Promise<ProjectState> {
-    const [{ files, manuscriptContents, planningDocuments }, events, git] = await Promise.all([this.textSnapshot(), this.eventStore.all(), this.gitService.status()]);
+  // The recovery service needs links as recorded, before active grants are
+  // withheld. Never use this snapshot for a model call or editor action.
+  async recordsForRestore(pending: EventChanges) {
+    const store = this.eventStore;
+    const manifest = this.activeManifest;
+    const rows = await store.view();
+    if (store !== this.eventStore || manifest !== this.activeManifest) throw new Error('作品已切换，请重新选择。');
+    const next = pending.preview(store.sessionId,manifest.activeWorkId);
+    const {tasks,comments,facts} = reduceEvents(currentLocations([...rows,...next],manifest));
+    return {tasks,comments,facts};
+  }
+
+  async state(allWorks = false): Promise<ProjectState> {
+    const index=this.textIndex;
+    const work=this.activeManifest.activeWorkId;
+    await this.verifyDirectory();
+    const [{ files, currentTexts, planningDocuments }, events, git] = await Promise.all([this.textSnapshot(allWorks), this.eventStore.view(), this.gitService.status()]);
+    if (index!==this.textIndex || work!==this.activeManifest.activeWorkId) throw new Error('作品已切换。');
     const planningScope = this.activeManifest.kind === 'series' ? `planning/${this.activeManifest.activeWorkId || 'work-1'}/` : 'planning/';
     const planningAudit = auditPlanning(planningDocuments.filter((doc) => this.activeManifest.kind !== 'series' || doc.path.startsWith(planningScope) || doc.path.startsWith(`canon/${this.activeManifest.activeWorkId || 'work-1'}/`)));
-    const reduced = reduceEvents(events);
-    const manuscriptPaths = files.filter((file) => file.category === 'manuscript').map((file) => file.path);
-    const currentTexts = new Map(manuscriptPaths.map((file, index) => [file, manuscriptContents[index]]));
-    reduced.comments = reduced.comments.map((comment) => {
-      if (!comment.anchor.filePath.startsWith('manuscript/')) return comment;
-      const relocated = relocateComment(comment, currentTexts.get(comment.anchor.filePath) ?? '');
-      return { ...relocated, updatedAt: comment.updatedAt };
-    });
-    if (reduced.reviews.length) {
-      const manuscriptFiles = files.filter((file) => file.category === 'manuscript');
-      const hashes = Object.fromEntries(manuscriptFiles.map((file, index) => [file.path, hashText(manuscriptContents[index] ?? '')]));
-      const references = [...new Set(reduced.reviews.flatMap((report) => report.sources.map((source) => source.filePath)))].filter((file) => hashes[file] === undefined);
-      for (const file of references) { try { hashes[file] = (await this.readFile(file)).hash; } catch { /* Missing references make the report stale. */ } }
-      reduced.reviews = reduced.reviews.map((report) => {
-        if (!report.protocolVersion && ['clear', 'findings'].includes(report.status)) report = { ...report, status: 'incomplete', gaps: [...report.gaps, '早期报告没有逐章阅读证据，不能计入完整覆盖。'] };
-        const task = reduced.agentTasks.find((item) => item.id === report.taskId);
-        const ended = report.status === 'running' && task && ['failed', 'cancelled', 'interrupted'].includes(task.state);
-        return { ...report, ...(ended ? { status: task.state === 'cancelled' ? 'cancelled' as const : 'failed' as const, summary: task.error || '上次审阅中断，请重新检查。' } : {}), stale: reviewIsStale(report, hashes) };
+    const journal=scopedJournal(events,this.activeManifest);
+    const reduced=reduceEvents(journal.rows);
+    const archivedComments: ProjectState['comments'] = [];
+    if (journal.removedComments.size) {
+      reduced.comments = reduced.comments.filter(comment => {
+        if (!journal.removedComments.has(comment.id)) return true;
+        archivedComments.push({...comment,status:'stale',version:'historical'});
+        return false;
       });
     }
-    const goal = [...reduced.goals].filter((item) => item.status === 'active').sort((a, b) => ['author-pinned', 'active-task', 'confirmed-plan', 'agent-suggestion'].indexOf(a.authority) - ['author-pinned', 'active-task', 'confirmed-plan', 'agent-suggestion'].indexOf(b.authority))[0];
+    // A missing member invalidates the whole grant. Keep unaffected links
+    // for navigation, but do not silently narrow or transfer a writer task.
+    reduced.tasks = reduced.tasks.map(task => task.removedLinks?.length ? {
+      ...task,
+      links:task.links.filter(name=>!task.removedLinks!.includes(name)),
+      writePaths:[], readPaths:[],
+      status:task.status==='next'||task.status==='now'?'blocked':task.status
+    } : task);
+    const dataWarnings=[...this.eventStore.diagnostics];
+    const unreadable=files.filter(file=>file.unreadable&&editableFile(this.activeManifest,file.path));
+    if(unreadable.length)dataWarnings.push(unreadable.length+' 份稿件或资料不可读，未纳入字数、搜索和写作材料。请保留原件并转换为 UTF-8 副本。'+unreadable.slice(0,3).map(file=>file.path).join('、'));
+    const skipped=this.textIndex.skippedDirectories;
+    if(skipped.length)dataWarnings.push('已跳过 '+skipped.length+' 个独立作品或版本库，未把它们作为本书稿件。'+skipped.slice(0,3).join('、'));
+    if(journal.ambiguous)dataWarnings.push('有 '+journal.ambiguous+' 条记录的分部和材料不一致，已保留历史原件，未用于当前稿件。');
+    const activeFiles = files.filter(file => file.category === 'manuscript' && editableFile(this.activeManifest, file.path));
+    const drafted = activeFiles.filter(file => file.bodyCharacters);
+    const totalCharacters = drafted.reduce((sum,file) => sum + file.bodyCharacters!, 0);
+    if (drafted.length) {
+      const launched = new Set(reduced.agentTasks.map(run=>run.creativeTaskId));
+      // Retire only the built-in prompt. Leave edited, manually assigned and previously accepted tasks alone.
+      reduced.tasks = reduced.tasks.map(task => task.source === 'navigator' && task.assignee === 'navigator'
+        && !task.requiresAuthorReadability && !task.latestRunId && !launched.has(task.id) && ['next','now','blocked'].includes(task.status)
+        && task.title === '完成开书最小准备' && task.description === '确认故事承诺、主角、核心冲突和第一章目标。'
+        ? { ...task, status: 'completed' } : task);
+      if (!reduced.stage || ['灵感与创作意图', '全书路线与结局假设', '开篇和前三章', '逐章创作'].includes(reduced.stage)) reduced.stage = '逐章创作与修订';
+      if (/^(把一句灵感发展为可开书方向|为《.+》确定可开书方向|完成开书最小准备)$/.test(reduced.focus ?? '')) reduced.focus = undefined;
+    }
+    const hashes: Record<string,string> = Object.fromEntries(files.filter(file=>file.hash && !file.unreadable && editableFile(this.activeManifest,file.path)).map(file => [file.path,file.hash!]));
+    reduced.facts=reduced.facts.map(fact=>factWithCurrentEvidence(fact,currentTexts,hashes));
+    reduced.comments = reduced.comments.map((comment) => {
+      if (comment.status!=='open'||!comment.anchor.filePath.startsWith('manuscript/')||comment.anchor.snapshotHash===hashes[comment.anchor.filePath]) return comment;
+      const relocated = relocateComment(comment, currentTexts.get(comment.anchor.filePath) ?? '', hashes[comment.anchor.filePath]);
+      // The original offsets belong to the snapshot. The editor locates the
+      // selected quote in its own (possibly unsaved) text when requested.
+      return relocated.status===comment.status ? comment : {...comment,status:relocated.status, originalStatus:comment.status};
+    });
+    if (reduced.reviews.length) {
+      const byId = new Map(reduced.agentTasks.map(run=>[run.id,run]));
+      const positions=chapterPositions(activeFiles);
+      const texts = new Map(currentTexts);
+      for(const item of planningDocuments)texts.set(item.path,item.content);
+      const references = [...new Set(reduced.reviews.flatMap((report) => report.sources.map((source) => source.filePath)))].filter((file) => !texts.has(file) && editableFile(this.activeManifest,file));
+      for (const file of references) {
+        try {
+          const reference = await this.readFile(file);
+          hashes[file]=reference.hash;
+          texts.set(file,reference.content);
+        } catch { delete hashes[file]; /* Unreadable references make a report stale. */ }
+      }
+      const guidance=guidanceForWork(this.activeManifest);
+      const hasChoice=reduced.reviews.some(r=>r.coldResolutions?.some(a=>a.decision==='author-choice'));
+      const context={tasks:byId,hashes,positions,texts,comments:hasChoice?new Map(reduced.comments.map(row=>[row.id,row])):undefined,reports:new Map(reduced.reviews.map(row=>[row.id,row])),goals:new Map(reduced.goals.map(row=>[row.id,row])),facts:new Map(reduced.facts.map(row=>[row.id,row])),guidanceFor:(paths:string[])=>guidance(chapterTargets(paths,journal.chapterKeys)).hash};
+      const desk=projectReviewDesk(reduced.comments,reduced.reviews,context);
+      reduced.reviews=desk.reviews;
+      reduced.comments=desk.comments;
+    } else {
+      reduced.comments=projectComments(reduced.comments,[],hashes);
+    }
+    reduced.comments = projectExplanations(reduced.comments,reduced.agentTasks,reduced.reviews);
     const current = reduced.tasks.filter((item) => item.status === 'now');
-    const activeWork = this.activeManifest.works.find((work) => work.id === this.activeManifest.activeWorkId);
+    const activeWork = this.activeManifest.works.find((work) => work.id === this.activeManifest.activeWorkId) ?? this.activeManifest.works[0];
     const taskAppliesToWork = (task: CreativeTask) => !activeWork || !task.links.some((file) => file.startsWith('manuscript/')) || task.links.some((file) => file === activeWork.manuscriptRoot || file.startsWith(`${activeWork.manuscriptRoot}/`));
-    const currentForWork = current.filter(taskAppliesToWork);
-    const next = [...currentForWork, ...reduced.tasks.filter((item) => item.status === 'next' && taskAppliesToWork(item))].slice(0, 3);
-    const importantComments = reduced.comments.filter((item) => item.status === 'open' && item.severity !== 'suggestion').slice(0, 5);
+    const currentForWork = current.filter(taskAppliesToWork).sort(taskOrder);
+    const next = [...currentForWork, ...reduced.tasks.filter((item) => item.status === 'next' && taskAppliesToWork(item))].sort(taskOrder).slice(0, 3);
+    const importantComments = reduced.comments.filter(commentNeedsAction).sort((a,b)=>Number(b.status === 'accepted') - Number(a.status === 'accepted') || b.updatedAt.localeCompare(a.updatedAt)).slice(0,5);
     const activeTask = currentForWork[0];
-    const manuscriptFiles = files.filter((file) => file.category === 'manuscript' && (!activeWork || file.path === activeWork.manuscriptRoot || file.path.startsWith(`${activeWork.manuscriptRoot}/`)));
+    const manuscriptFiles = files.filter((file) => !file.unreadable && file.category === 'manuscript' && (!activeWork || file.path === activeWork.manuscriptRoot || file.path.startsWith(`${activeWork.manuscriptRoot}/`)));
     const taskFile = activeTask?.kind === 'writing'
-      ? activeTask.links.find((file) => manuscriptFiles.some((item) => item.path === file)) || manuscriptFiles.find((file) => file.path === reduced.lastFile)?.path || manuscriptFiles[0]?.path
-      : activeTask?.links.find((file) => files.some((item) => item.path === file));
-    const continueFile = taskFile || reduced.lastFile || manuscriptFiles[0]?.path;
+      ? (activeTask.writePaths??activeTask.links).find((file) => !activeTask.readPaths?.includes(file)&&manuscriptFiles.some((item) => item.path === file)) || manuscriptFiles.find((file) => file.path === reduced.lastFile)?.path || manuscriptFiles[0]?.path
+      : activeTask?.links.find((file) => files.some((item) => !item.unreadable && item.path === file));
+    const lastChapter = activeFiles.find(file => !file.unreadable&&file.path === reduced.lastFile);
+    const continueFile = taskFile || (lastChapter && (lastChapter.bodyCharacters || !drafted.length || reduced.focusSource === 'author') ? lastChapter.path : undefined)
+      || drafted.at(-1)?.path || activeFiles.find(file=>!file.unreadable)?.path;
+    const goal=primaryGoal(reduced.goals,continueFile);
     const taskFocusIsNewer = Boolean(activeTask && (reduced.taskOrder[activeTask.id] ?? -1) > (reduced.focusOrder ?? -1));
-    const finishedReviewFocus = !activeTask && reduced.focusSource === 'agent' && /^审查.+并推进下一章$/.test(reduced.focus || '');
+    const finishedReviewFocus = !activeTask && !reduced.agentTasks.some(task => task.role === 'writer' && task.state === 'completed' && !task.creativeTaskId && task.changedFiles.includes(continueFile!)) && reduced.focusSource === 'agent' && /^审查.+并推进下一章$/.test(reduced.focus || '');
     const card: ContinueCard = {
-      location: this.locationFrom(files, continueFile),
-      stage: planningAudit.attention.length === 0 && !manuscriptContents.some(hasDraftedChapter) && (!reduced.stage || ['灵感与创作意图', '全书路线与结局假设'].includes(reduced.stage)) ? '开篇和前三章' : reduced.stage || (files.some((item) => item.category === 'manuscript' && item.size > 50) ? '逐章创作与修订' : '灵感与创作意图'),
+      ...writingLocation(journal.rows,manuscriptFiles),
+      location: this.locationFrom(manuscriptFiles, continueFile),
+      stage: !drafted.length && !planningAudit.attention.length && (!reduced.stage || ['灵感与创作意图', '全书路线与结局假设'].includes(reduced.stage)) ? '开篇和前三章' : reduced.stage || '灵感与创作意图',
       lastFile: continueFile,
       goal,
-      focus: activeTask
+      focus: !activeTask && drafted.length && !reduced.focus && !next.length ? '接着上次的正文写' : activeTask
         ? (taskFocusIsNewer ? activeTask.title : reduced.focus || activeTask.title)
         : (finishedReviewFocus ? next[0]?.title || goal?.title || reduced.focus : reduced.focus || next[0]?.title || goal?.title) || '确定下一步创作重点',
       next,
-      blockers: reduced.tasks.filter((item) => item.status === 'blocked' && taskAppliesToWork(item)),
+      blockers: taskBlockers(reduced.tasks,reduced.agentTasks).filter(taskAppliesToWork).sort(taskOrder),
       importantComments
     };
     const agentFiles = new Set(reduced.agentTasks.flatMap((task) => task.changedFiles));
     const attributedGit = { ...git, files: git.files.map((file) => ({ ...file, origin: this.openedDirty.has(file.path) ? 'pre-existing' as const : agentFiles.has(file.path) ? 'agent' as const : reduced.fileOrigins[file.path] ?? file.origin })) };
-    const draftedChapters = manuscriptContents.filter(hasDraftedChapter);
-    const totalCharacters = draftedChapters.reduce((sum, content) => sum + content.replace(/\s/g, '').length, 0);
-    const targetCharacters = this.activeManifest.targetCharacters || 1_000_000;
-    const manuscriptStats = { totalCharacters, targetCharacters, chapterCount: manuscriptContents.length, draftedChapterCount: draftedChapters.length, progress: Math.min(1, totalCharacters / targetCharacters) };
-    return { root: this.activeRoot, manifest: this.activeManifest, files, ...reduced, dataWarnings: this.eventStore.diagnostics, manuscriptStats, planningAudit, continueCard: card, git: attributedGit };
+    const targetCharacters = activeWork.targetCharacters ?? this.activeManifest.targetCharacters ?? 0;
+    const version = hashText(JSON.stringify(activeFiles.map(file=>[file.path,file.hash])));
+    const phase = currentPhase(activeWork,version,drafted.length);
+    if (phase==='revision'||phase==='completed') card.stage = phase==='completed'?'完结与交稿':'修订与复盘';
+    const planVersion=hashText(JSON.stringify([activeWork.id,activeWork.nextNote,activeWork.status,activeWork.completedVersion,targetCharacters]));
+    const manuscriptStats = { version, planVersion, phase, totalCharacters, targetCharacters, chapterCount: activeFiles.length,
+      draftedChapterCount: drafted.length, progress: targetCharacters>0 ? Math.min(1, totalCharacters / targetCharacters) : 0 };
+    if (index!==this.textIndex || work!==this.activeManifest.activeWorkId) throw new Error('作品已切换。');
+    return { root: this.activeRoot, localCopyId:this.copyKey,manifest: this.activeManifest, chapterKeys:journal.chapterKeys, files: allWorks ? files : files.filter(file => editableFile(this.activeManifest, file.path)), goals:reduced.goals, tasks:reduced.tasks, facts:reduced.facts,
+      comments:reduced.comments, archivedComments:archivedComments.length?archivedComments:undefined, reviews:reduced.reviews, agentTasks:reduced.agentTasks, proposals:reduced.proposals, ignoredNotes:reduced.ignoredNotes,
+      dataWarnings, manuscriptStats, planningAudit, continueCard: card, git: attributedGit };
   }
 
-  async files() {
-    const entries = await fg(['**/*.md', '**/*.markdown', '**/*.txt'], { cwd: this.activeRoot, dot: true, onlyFiles: true, ignore: ['.git/**', 'node_modules/**'] });
-    const files: ProjectFile[] = [];
-    for (const relative of entries) {
-      const extension = path.extname(relative).toLowerCase();
-      if (!SUPPORTED_TEXT_EXTENSIONS.has(extension)) continue;
-      let info;
-      try { info = await stat(path.join(this.activeRoot, relative)); }
-      catch (error) {
-        // Chokidar can request a refresh between an Agent's atomic rename,
-        // move or trash operation and the next directory scan. A path that
-        // disappeared after fast-glob listed it belongs to the next snapshot,
-        // not to a fatal project error.
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw error;
-      }
-      files.push({ path: relative, name: path.basename(relative), extension, category: category(relative), size: info.size, modifiedAt: info.mtime.toISOString() });
-    }
-    return files.sort((a, b) => compareNaturalPath(a.path, b.path));
-  }
+  async files() { return this.textIndex.files(); }
 
-  private async textSnapshot() {
-    let lastMissing: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const files = await this.files();
+  private async textSnapshot(allWorks: boolean) {
+    const index = this.textIndex;
+    const manifest = this.activeManifest;
+    for (let attempt=0; ;attempt++) {
       try {
-        const manuscriptContents = await Promise.all(files
-          .filter((item) => item.category === 'manuscript')
-          .map((item) => readFile(path.join(this.activeRoot, item.path), 'utf8')));
-        const planningDocuments = await Promise.all(files
-          .filter((item) => item.category === 'planning' || item.category === 'canon')
-          .map(async (item) => ({ path: item.path, content: await readFile(path.join(this.activeRoot, item.path), 'utf8') })));
-        return { files, manuscriptContents, planningDocuments };
+        return await index.snapshot(await this.files(),manifest,allWorks);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        lastMissing = error;
-        // Yield once so the atomic rename/move can settle, then rebuild both
-        // the file tree and character totals from the same fresh snapshot.
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (attempt >= 2 || !['ESTALE','ENOENT'].includes((error as NodeJS.ErrnoException).code || '')) throw error;
+        // External editors often rename while the directory is being enumerated.
+        await new Promise(resolve=>setTimeout(resolve,0));
       }
     }
-    throw lastMissing;
   }
 
   async readFile(requested: string) {
-    const relative = safeRelative(this.activeRoot, requested);
-    if (!SUPPORTED_TEXT_EXTENSIONS.has(path.extname(relative).toLowerCase())) throw new Error('只支持 Markdown 和 TXT 正文/资料');
-    return { path: relative, ...(await fileInfo(path.join(this.activeRoot, relative))) };
+    const root=this.activeRoot, index=this.textIndex, work=this.activeManifest.activeWorkId;
+    const relative=requireEditableFile(this.activeManifest, requested);
+    await this.verifyDirectory();
+    const data=await fileInfo(await checkedPath(root, relative));
+    if(index!==this.textIndex||work!==this.activeManifest.activeWorkId)throw new Error('作品已切换，请重新选择文件。');
+    return { path: relative, ...data };
   }
 
-  async search(queryInput: string) {
-    const query = queryInput.trim().toLocaleLowerCase('zh-CN');
+  async previousMentions(input:PriorRequest) {
+    const index=this.textIndex, manifest=this.activeManifest;
+    if(typeof input?.term!=='string'||!input.path?.startsWith('manuscript/'))throw new Error('请选择正文中的人名、物件或短语。');
+    requireEditableFile(manifest,input.path);
+    const assertCurrent=()=>{
+      if(index!==this.textIndex||manifest.activeWorkId!==this.activeManifest.activeWorkId)
+        throw new Error('作品已切换，请回到正文重新查找。');
+    };
+    const files=(await this.files()).filter(file=>editableFile(manifest,file.path));
+    const result=await precedingText(input,files,async file=>{
+      assertCurrent();
+      try{return await this.indexedText(file);}
+      catch(error){if(error instanceof UnreadableText)return;throw error;}
+    });
+    assertCurrent();
+    return result;
+  }
+
+  async search(queryInput:string,buffer?:{path:string;content:string}) {
+    const query = queryInput.trim();
     if (!query) return [];
-    const results: Array<{ path: string; line: number; excerpt: string; rank: number }> = [];
-    for (const file of await this.files()) {
-      if (file.category === 'system') continue;
-      const content = await readFile(path.join(this.activeRoot, file.path), 'utf8');
-      const lines = content.split('\n');
-      const pathLower = file.path.toLocaleLowerCase('zh-CN');
-      const titleLower = path.basename(file.path, path.extname(file.path)).toLocaleLowerCase('zh-CN');
-      const matchingLines = lines.map((line, index) => ({ line, index })).filter((item) => item.line.toLocaleLowerCase('zh-CN').includes(query));
-      const pathRank = titleLower.includes(query) ? 0 : pathLower.includes(query) ? 1 : null;
-      if (pathRank !== null) {
-        const bestLine = matchingLines[0];
-        results.push({ path: file.path, line: (bestLine?.index ?? 0) + 1, excerpt: (bestLine?.line.trim() || path.basename(file.path)).slice(0, 180), rank: pathRank });
-      }
-      for (const match of matchingLines.slice(0, 4)) {
-        if (pathRank !== null && match.index === matchingLines[0]?.index) continue;
-        results.push({ path: file.path, line: match.index + 1, excerpt: match.line.trim().slice(0, 180), rank: match.line.trimStart().startsWith('#') ? 2 : 3 });
-      }
+    const results:ReturnType<typeof matchesInFile> = [];
+    const index=this.textIndex, manifest=this.activeManifest;
+    const unchanged=()=>{
+      if(index!==this.textIndex||manifest.activeWorkId!==this.activeManifest.activeWorkId)
+        throw new Error('作品已切换，请重新搜索。');
+    };
+    const rank=titleRanker(query);
+    const files=(await this.files()).filter(file=>editableFile(manifest, file.path))
+      .map(file=>{
+        const subtitle=buffer?.path===file.path?chapterSubtitle(file.path,buffer.content):file.chapterSubtitle;
+        return {file,order:rank(file.path,subtitle),subtitle};
+      }).sort((a,b)=>a.order-b.order);
+    for(const {file,order,subtitle} of files){
+      unchanged();
+      const doc=buffer?.path===file.path ? {content:buffer.content,chapterSubtitle:subtitle}
+        : file.unreadable?undefined:await this.indexedText(file).catch(error=>{
+            if(error instanceof UnreadableText)return;
+            throw error;
+          });
+      if(!doc)continue;
+      const name=doc.chapterSubtitle;
+      results.push(...matchesInFile(file.path,doc.content,query,300-results.length,name&&!subtitle?rank(file.path,name):order,name));
+      if (results.length>=300) break;
     }
-    return results
-      .sort((left, right) => left.rank - right.rank || compareNaturalPath(left.path, right.path) || left.line - right.line)
-      .slice(0, 100)
-      .map(({ rank: _rank, ...result }) => result);
+    unchanged();
+    return sortMatches(results);
   }
 
   async writeFile(requested: string, content: string, expectedHash?: string, createOnly = false) {
-    const relative = safeRelative(this.activeRoot, requested);
-    if (!SUPPORTED_TEXT_EXTENSIONS.has(path.extname(relative).toLowerCase())) throw new Error('只支持 Markdown 和 TXT 正文/资料');
-    const target = path.join(this.activeRoot, relative);
-    if (await exists(target)) {
-      if (createOnly) throw new Error(`文件“${relative}”已经存在，未覆盖原内容`);
-      const disk = await fileInfo(target);
-      if (expectedHash && disk.hash !== expectedHash) return { path: relative, ...disk, conflict: { diskContent: disk.content, expectedHash, actualHash: disk.hash } };
-    }
-    await atomicWrite(target, content);
-    this.recordAuthorEdit(relative, hashText(content));
-    return { path: relative, ...(await fileInfo(target)) };
+    const work=this.activeManifest.activeWorkId;
+    const file=requireEditableFile(this.activeManifest,requested);
+    requireEditableText(content);
+    return this.mutate(() => {
+      if(work!==this.activeManifest.activeWorkId)throw new Error('分部已切换，未执行旧操作。');
+      return this.applyWriteFile(file, content, expectedHash, createOnly);
+    });
   }
 
-  async moveFile(fromRequested: string, toRequested: string) {
-    const from = safeRelative(this.activeRoot, fromRequested);
-    const to = safeRelative(this.activeRoot, toRequested);
-    if (!SUPPORTED_TEXT_EXTENSIONS.has(path.extname(from).toLowerCase()) || !SUPPORTED_TEXT_EXTENSIONS.has(path.extname(to).toLowerCase())) throw new Error('只支持移动或重命名 Markdown/TXT 文件');
-    const source = path.join(this.activeRoot, from);
-    const target = path.join(this.activeRoot, to);
-    if (!(await exists(source))) throw new Error(`源文件“${from}”不存在`);
-    if (await exists(target)) throw new Error(`目标文件“${to}”已经存在，未覆盖任何内容`);
-    const sourceHash = hashText(await readFile(source));
-    await mkdir(path.dirname(target), { recursive: true });
-    await rename(source, target);
-    this.recordAuthorEdit(from, 'missing');
-    this.recordAuthorEdit(to, sourceHash);
-    return { from, to };
+  async publishDelivery(taskId: string, edits: FileDelivery[], check: () => void, verifyReferences?:()=>Promise<void>) {
+    await this.publishEdits(edits,check,verifyReferences,taskId);
+  }
+
+  async manuscriptRevision(relative:string) {
+    if(!relative.startsWith('manuscript/'))throw new Error('只能核对正文章节。');
+    return this.fileRevision(requireEditableFile(this.activeManifest,relative));
+  }
+
+  private async fileRevision(relative:string){
+    return revisionOf(await lstat(await checkedPath(this.activeRoot,relative),{bigint:true}));
+  }
+
+  async publishReplacements(edits:AuthorReplacement[], check:()=>void, protect:()=>Promise<void>) {
+    const journal=this.eventStore;
+    const work=this.activeManifest.activeWorkId;
+    const verify=async()=>{
+      check();
+      if(journal!==this.eventStore || work!==this.activeManifest.activeWorkId)throw new Error('已切换作品，请重新预览。');
+      const keys=scopedJournal(await journal.view(),this.activeManifest).chapterKeys;
+      for(const entry of edits){
+        if((keys[entry.path]??entry.path)!==entry.chapterKey)throw new Error('原章已移动或重建。请重新预览。');
+      }
+    };
+    if(!edits.length || edits.some(entry=>!entry.revision || !entry.path.startsWith('manuscript/') || hashText(entry.before)!==entry.hash) ||
+        new Set(edits.map(entry=>entry.path)).size!==edits.length)throw new Error('请选择预览里的正文章节。');
+    return this.publishEdits(edits,check,async()=>{
+      await verify();
+      await protect();
+      await verify();
+    },undefined,verify);
+  }
+
+  private async publishEdits(edits:(FileDelivery & { revision?:string })[], check:()=>void,
+    prepare?:()=>Promise<void>, taskId?:string, verify?:()=>Promise<void>) {
+    return this.mutate(async () => {
+      check();
+      const revisions = new Map<string,string>();
+      for (const edit of edits) {
+        requireEditableText(edit.after);
+        if ((await this.readFile(edit.path)).hash !== edit.hash ||
+            (edit.revision && await this.fileRevision(edit.path)!==edit.revision))
+          throw new Error('执行期间原稿已变化，未覆盖新内容。请查看差异再试。');
+      }
+      // Author saves, the final version checks, and the whole publication
+      // share one lock. Never start to publish if a backup failed.
+      await prepare?.();
+      const published: typeof edits = [];
+      try {
+        for (const edit of edits) {
+          check();
+          const result = await this.applyWriteFile(edit.path, edit.after, edit.hash, false, {
+            taskId, check, revision:edit.revision, published:()=>published.push(edit)
+          });
+          if ('conflict' in result) throw new Error('原稿已变化，停止写入。');
+          if(verify)revisions.set(edit.path,await this.fileRevision(edit.path));
+        }
+        if(verify){
+          await verify();
+          for(const [name,revision] of revisions) {
+            if(await this.fileRevision(name)!==revision)throw new Error('替换期间又有修改，请核对章节。');
+          }
+          check();
+        }
+        return revisions;
+      } catch (error) {
+        // Only undo our own exact bytes. Never undo an intervening author edit.
+        const retained: string[] = [];
+        for (const edit of published.reverse()) {
+          const restored = await this.applyWriteFile(edit.path, edit.before, hashText(edit.after), false, {
+            taskId, revision:revisions.get(edit.path), check: () => {}
+          }).catch(() => null);
+          if (!restored || 'conflict' in restored) retained.push(edit.path);
+        }
+        if (retained.length) throw new RetainedChanges(retained);
+        throw error;
+      }
+    });
+  }
+
+  private async applyWriteFile(requested: string, content: string, expectedHash?: string, createOnly = false, publication?: { taskId?: string; revision?:string; check(): void; published?():void }) {
+    const relative = safeRelative(this.activeRoot, requested);
+    if (!SUPPORTED_TEXT_EXTENSIONS.has(path.extname(relative).toLowerCase())) throw new Error('只支持 Markdown 和 TXT 正文/资料');
+    const root = this.activeRoot;
+    const target = await checkedPath(root, relative);
+    const disk = async () => fileInfo(target).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return { content: '', hash: 'missing', modifiedAt: now(), size: 0 };
+    });
+    const previous = await disk();
+    const conflict = (current: typeof previous) => ({ path: relative, ...current, conflict: { diskContent: current.content, expectedHash: expectedHash ?? previous.hash, actualHash: current.hash } });
+    if (createOnly && previous.hash !== 'missing') throw new Error('文件“' + relative + '”已经存在，未覆盖原内容');
+    if (expectedHash && previous.hash !== expectedHash) return conflict(previous);
+    const changed = new Error('原稿已变更');
+    try {
+      await atomicWrite(target, content, {
+        exclusive: previous.hash === 'missing',
+        beforePublish: async () => {
+          if (root !== this.activeRoot) throw new Error('作品已切换，未写入。');
+          await this.verifyDirectory(true);
+          await checkedPath(root, relative);
+          if ((await disk()).hash !== previous.hash) throw changed;
+          if(publication?.revision && await this.fileRevision(relative)!==publication.revision)throw changed;
+          publication?.check();
+        }
+      });
+    } catch (error) {
+      if (error !== changed && (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (createOnly) throw new Error('文件“' + relative + '”已经存在，未覆盖原内容');
+      return conflict(await disk());
+    }
+    // Even if the following verification read fails, this path
+    // has already been replaced. Rollback needs to account for it.
+    publication?.published?.();
+    this.textIndex.forget(relative);
+    const saved = await disk();
+    if (saved.hash !== hashText(content)) return conflict(saved);
+    if (publication?.taskId) this.recordAgentEdits(publication.taskId, { [relative]: saved.hash });
+    else this.recordAuthorEdit(relative, saved.hash);
+    return { path: relative, ...saved };
+  }
+
+  async moveFile(from: string, to: string, expectedHash?: string) {
+    return this.mutate(async () => {
+      const hash=await moveDocument(this.activeRoot,this.activeManifest,from,to,expectedHash,
+        async version => {await this.eventStore.append('file.moved',{from,to,hash:version},'author');});
+      this.textIndex.forget(from);
+      this.textIndex.forget(to);
+      this.recordAuthorEdit(from, 'missing');
+      this.recordAuthorEdit(to, hash);
+      return { from, to };
+    });
+  }
+
+  async changeSnapshot(work?:ProjectManifest) {
+    const index=this.textIndex;
+    for(let attempt=0;;attempt++){
+      try {
+        const hashes=await index.changeSnapshot(work);
+        if(index!==this.textIndex)throw new Error('作品已切换。');
+        return hashes;
+      } catch(error) {
+        if(attempt>=2||!['ESTALE','ENOENT'].includes((error as NodeJS.ErrnoException).code||''))throw error;
+      }
+    }
   }
 
   async hashFiles(requested: string[]) {
+    const root=this.activeRoot, index=this.textIndex, work=this.activeManifest.activeWorkId;
+    const files=[...new Set(requested)].map(item=>requireEditableFile(this.activeManifest,item));
+    await this.verifyDirectory();
     const result: Record<string, string> = {};
-    for (const item of requested) {
-      try { result[item] = hashText(await readFile(path.join(this.activeRoot, safeRelative(this.activeRoot, item)))); }
-      catch { result[item] = 'missing'; }
+    for (const item of files) {
+      try { result[item] = hashText(await readFile(await checkedPath(root, item))); }
+      catch (error) {
+        if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
+        result[item] = 'missing';
+      }
     }
+    if(index!==this.textIndex||work!==this.activeManifest.activeWorkId)throw new Error('作品已切换，请重新核对版本。');
     return result;
   }
 
@@ -469,14 +830,15 @@ export class ProjectService {
   }
 
   private defaultGoal(idea = ''): Goal {
-    return { id: uid('goal'), level: 'work', title: idea ? '把核心灵感发展为可持续连载的故事发动机' : '明确当前作品方向', description: idea || '让 Navigator 根据现有正文和计划提出建议。', authority: 'agent-suggestion', status: 'active', updatedAt: now() };
+    return { id: uid('goal'), level: 'work', title: idea ? '最初的灵感' : '自由创作', description: idea, authority: 'agent-suggestion', status: 'active', updatedAt: now() };
   }
 
   private defaultTask(idea = '', firstChapter = 'manuscript/第一章.md'): CreativeTask {
     const timestamp = now();
     return {
-      id: uid('task'), title: '完成开书最小准备', description: '确认故事承诺、主角、核心冲突和第一章目标。', level: 'work', status: 'now', kind: 'writing', assignee: 'navigator', source: 'navigator', priority: 'high',
-      whyNow: '只确认少量高影响方向，就可以尽快进入第一章。', known: idea ? [`初始灵感：${idea}`] : [], missingDecisions: ['读者会持续追看的核心承诺是什么？', '主角最迫切的目标与失败代价是什么？'], aiPreAnalysis: 'Navigator 可以先读取现有资料并给出多个候选，不需要填写长问卷。', authorDecision: '选择、组合或否定候选方向。', agentWork: '生成故事发动机、最小设定、前三章路线和第一章目标。', completionCriteria: ['已选定核心故事承诺', '已明确主角与核心冲突', '第一章有可执行目标'], links: ['planning/滚动规划.md', firstChapter], dependencies: [], createdAt: timestamp, updatedAt: timestamp
+      id: uid('task'), starter: true, title: '完成开书最小准备', description: '确认故事承诺、主角、核心冲突和第一章目标。', level: 'work', status: 'now', kind: 'writing', assignee: 'navigator', source: 'navigator', priority: 'high',
+      whyNow: '可以随时开写，遇到犹豫再讨论。', known: idea ? ['初始灵感 · '+idea] : [], missingDecisions: ['谁正要做什么？', '什么会让眼下的选择变难？'],
+      aiPreAnalysis: '想先动笔可以直接试写。需要帮助时，找方向给出一个建议，推演剧情可以比较几种走法。', authorDecision: '决定先写哪一个场面。', agentWork: '结合已有资料，提出一个能写下去的场面，说明人物为什么在此刻行动。', completionCriteria: ['找到可以试写的开场'], links: ['planning/滚动规划.md', firstChapter], dependencies: [], createdAt: timestamp, updatedAt: timestamp
     };
   }
 }
