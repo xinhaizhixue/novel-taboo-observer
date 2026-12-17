@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { ReadingRoom } from '../src/components/blind/ReadingRoom';
 import {
+  continueReading,
   newReader,
   readerStore,
   submitVote,
@@ -49,8 +50,8 @@ function click(name: string) {
   expect(el, name).toBeTruthy();
   act(() => el.click());
 }
-function enter(key = 1) {
-  act(() => root.render(<ReadingRoom key={key} book={book} />));
+function enter(key = 1, contents = book) {
+  act(() => root.render(<ReadingRoom key={key} book={contents} />));
   const input = host.querySelector('input')!;
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '读者');
@@ -144,4 +145,83 @@ it('导出包含首次判断和原句定位，不导出两稿全文、答案或�
   const data = await sent!.text();
   expect(JSON.parse(data).votes.one.choice).toBe('tie');
   expect(data).not.toMatch(/未公开|甲页文字|匿名阅读/);
+});
+
+const anthology: ReadingBook = {
+  ...book,
+  expected: 2,
+  spreads: [book.spreads[0], { ...book.spreads[0], id: 'two', title: '新故事' }],
+};
+function switchTo(position: number) {
+  const select = host.querySelector<HTMLSelectElement>('[aria-label="阅读篇目"]')!;
+  act(() => {
+    select.value = String(position);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+it('暂时换篇或切到单稿阅读，未提交的选择、标记和本稿位置仍在，本机没有抢先记票', () => {
+  enter(1, anthology);
+  const article = host.querySelector('article')!;
+  article.scrollTop = 340;
+  click('右稿');
+  click('并排');
+  expect(host.querySelector('article')?.scrollTop).toBe(340);
+  const range = document.createRange();
+  range.setStart(article.firstChild!, 1);
+  range.setEnd(article.firstChild!, 4);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  act(() => {
+    article.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  click('标出这句');
+  click('记录偏好');
+  click('各有所长');
+  switchTo(1);
+  expect(host.querySelector('mark')).toBeNull();
+  switchTo(0);
+  expect(host.querySelector('mark')?.textContent).toBe('页文字');
+  click('记录偏好');
+  expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toBe('各有所长');
+  expect(readerStore(localStorage, anthology, '读者').session?.votes).toEqual({});
+  click('保存首次判断');
+  expect(host.textContent).not.toContain('揭晓来源');
+  click('下一篇');
+  expect(host.querySelector('mark')).toBeNull();
+});
+it('篇目增加时保留原有顺序和第一票，不能在新增篇目判断前揭晓', () => {
+  enter();
+  click('记录偏好');
+  click('左稿更好');
+  click('保存首次判断');
+  const previous = readerStore(localStorage, book, '读者').session!;
+  enter(2, anthology);
+  expect(host.textContent).toContain('新故事');
+  expect(host.textContent).not.toContain('揭晓来源');
+  const next = readerStore(localStorage, anthology, '读者').session!;
+  expect(next.order).toHaveLength(2);
+  expect(next.order[0]).toEqual(previous.order[0]);
+  expect(next.votes).toEqual(previous.votes);
+  const closed = reveal(previous);
+  expect(continueReading(anthology, closed)).toBe(closed);
+});
+it('读票不能恢复无效身份、未列篇目、伪造时间或知情状态缺失的判断', () => {
+  const first = submitVote(newReader(book, '读者', 'reader'), book.spreads[0], pick);
+  const v = first.votes.one;
+  const invalid = [
+    { ...first, source: 'other' },
+    { ...first, votes: { ...first.votes, extra: v } },
+    { ...first, revealed: '1999-01-01T00:00:00.000Z' },
+    ...[{ seen: undefined }, { saved: 'x' }, { reason: null }, { dimensions: { next: 'skip' } }].map(
+      (change) => ({
+        ...first,
+        votes: { one: { ...v, ...change } },
+      })
+    ),
+  ];
+  for (const session of invalid) {
+    expect(() =>
+      readerStore({ getItem: () => JSON.stringify(session), setItem: vi.fn() }, book, '读者')
+    ).toThrow();
+  }
 });

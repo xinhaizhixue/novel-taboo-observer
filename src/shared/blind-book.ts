@@ -1,5 +1,6 @@
 import { choices, type ReadingChoice } from './reading-votes.js';
 import {
+  lenses,
   pairOf,
   pairings,
   sampleLabels,
@@ -147,6 +148,16 @@ export function newReader(
     }
   return { version: 1, book: book.id, source, reader: reader.trim(), order, votes: {} };
 }
+/** An unfinished reading can grow as later pairs arrive. Never redraw a side,
+ * discard an earlier vote or reopen a session whose sources have been shown. */
+export function continueReading(book: ReadingBook, session: ReaderSession) {
+  if (session.revealed || session.order.length === book.spreads.length) return session;
+  const known = new Set(session.order.map((o) => o.id));
+  const spreads = book.spreads.filter((s) => !known.has(s.id));
+  const extra = newReader({ ...book, spreads }, session.reader, session.source);
+  return { ...session, order: [...session.order, ...extra.order] };
+}
+
 export function facing(spread: Spread, swap: boolean): [Paper, Paper] {
   return swap ? [spread.papers[1], spread.papers[0]] : spread.papers;
 }
@@ -155,6 +166,18 @@ export function submitVote(session: ReaderSession, spread: Spread, choice: Prefe
     throw Error('这次阅读已经记录，首次判断不能覆盖。');
   const order = session.order.find((x) => x.id === spread.id);
   if (!order || !choices.includes(choice.choice)) throw Error('请先选择一项阅读感受。');
+  if (
+    typeof choice.seen !== 'boolean' ||
+    typeof choice.reason !== 'string' ||
+    typeof choice.dimensions !== 'object' ||
+    !choice.dimensions ||
+    Array.isArray(choice.dimensions) ||
+    Object.entries(choice.dimensions).some(
+      ([key, value]) => !Object.hasOwn(lenses, key) || !['left', 'right', 'tie', 'unknown'].includes(value)
+    ) ||
+    !Array.isArray(choice.marks)
+  )
+    throw Error('这份判断缺少阅读状态，或分项记录无效。');
   const [left, right] = facing(spread, order.swap);
   if (
     choice.marks.some(
@@ -206,8 +229,16 @@ export function readerStore(
       session.version !== 1 ||
       session.book !== book.id ||
       session.reader !== reader.trim() ||
+      !['reader', 'author', 'test'].includes(session.source) ||
+      !Array.isArray(session.order) ||
       !session.order.length ||
-      new Set(session.order.map((x) => x.id)).size !== session.order.length
+      new Set(session.order.map((x) => x.id)).size !== session.order.length ||
+      !session.votes ||
+      typeof session.votes !== 'object' ||
+      Array.isArray(session.votes) ||
+      Object.keys(session.votes).some((k) => !session.order.some((s) => s.id === k)) ||
+      (session.revealed !== undefined &&
+        (typeof session.revealed !== 'string' || !Number.isFinite(Date.parse(session.revealed))))
     )
       throw Error(failure);
     for (const row of session.order) {
@@ -215,8 +246,15 @@ export function readerStore(
       if (!spread || typeof row.swap !== 'boolean') throw Error(failure);
       const vote = session.votes[row.id];
       const [left, right] = facing(spread, row.swap);
-      if (vote) {
-        if (vote.leftVersion !== left.version || vote.rightVersion !== right.version || !vote.saved)
+      if (Object.hasOwn(session.votes, row.id)) {
+        if (
+          !vote ||
+          vote.leftVersion !== left.version ||
+          vote.rightVersion !== right.version ||
+          typeof vote.saved !== 'string' ||
+          !Number.isFinite(Date.parse(vote.saved)) ||
+          (session.revealed && Date.parse(session.revealed) < Date.parse(vote.saved))
+        )
           throw Error(failure);
         submitVote({ ...session, revealed: undefined, votes: {} }, spread, vote);
       } else if (session.revealed) throw Error(failure);

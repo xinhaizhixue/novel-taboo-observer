@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import {
+  continueReading,
   facing,
   newReader,
   readerStore,
@@ -54,12 +55,14 @@ function highlighted(text: string, marks: Mark[]) {
 function Column({
   paper,
   side,
+  hidden,
   show,
   marks,
   select,
 }: {
   paper: Paper;
   side: Mark['side'];
+  hidden: boolean;
   show: boolean;
   marks: Mark[];
   select?(m: Mark): void;
@@ -70,7 +73,7 @@ function Column({
   };
   const title = side === 'left' ? '左稿' : '右稿';
   return (
-    <section className="br-column" aria-label={title}>
+    <section className="br-column" aria-label={title} hidden={hidden}>
       <div className="br-caption">
         <b>{title}</b>
         {show ? (
@@ -97,14 +100,20 @@ function Column({
   );
 }
 
+type Draft = Omit<Preference, 'choice'> & { choice?: ReadingChoice };
+
 export function OpenSpread({
   spread,
   session,
   position,
   navigate,
   save,
+  draft,
+  remember,
   known = false,
 }: {
+  draft?: Draft;
+  remember?(draft: Draft): void;
   known?: boolean;
   spread: Spread;
   session: ReaderSession;
@@ -114,12 +123,13 @@ export function OpenSpread({
 }) {
   const [left, right] = facing(spread, session.order[position].swap);
   const vote = session.votes[spread.id];
-  const [choice, setChoice] = useState<ReadingChoice | undefined>(vote?.choice);
-  const [reason, setReason] = useState(vote?.reason ?? '');
-  const [seen, setSeen] = useState(known || !!vote?.seen);
-  const [marks, setMarks] = useState<Mark[]>(vote?.marks ?? []);
+  const current = vote ?? draft;
+  const [choice, setChoice] = useState<ReadingChoice | undefined>(current?.choice);
+  const [reason, setReason] = useState(current?.reason ?? '');
+  const [seen, setSeen] = useState(known || !!current?.seen);
+  const [marks, setMarks] = useState<Mark[]>(current?.marks ?? []);
   const [selected, setSelected] = useState<Mark>();
-  const [parts, setParts] = useState<Preference['dimensions']>(vote?.dimensions ?? {});
+  const [parts, setParts] = useState<Preference['dimensions']>(current?.dimensions ?? {});
   const [panel, setPanel] = useState(false);
   const [large, setLarge] = useState(false);
   const [single, setSingle] = useState<Mark['side']>();
@@ -141,7 +151,14 @@ export function OpenSpread({
     <div className={'br-layout' + (large ? ' br-large' : '')}>
       <div className="br-meta">
         <div>
-          <select aria-label="阅读篇目" value={position} onChange={(e) => navigate(Number(e.target.value))}>
+          <select
+            aria-label="阅读篇目"
+            value={position}
+            onChange={(e) => {
+              if (!vote) remember?.({ choice, reason, seen, marks, dimensions: parts });
+              navigate(Number(e.target.value));
+            }}
+          >
             {session.order.map((row, i) => (
               <option key={row.id} value={i}>
                 第 {i + 1} 篇　{session.votes[row.id] ? '已存' : '待选'}
@@ -178,26 +195,22 @@ export function OpenSpread({
         </div>
       </div>
       <div className={'br-pair' + (single ? ' br-single' : '')}>
-        {single !== 'right' && (
-          <Column
-            key="left"
-            side="left"
-            paper={left}
-            marks={marks}
-            show={!!session.revealed}
-            select={select}
-          />
-        )}
-        {single !== 'left' && (
-          <Column
-            key="right"
-            side="right"
-            paper={right}
-            marks={marks}
-            show={!!session.revealed}
-            select={select}
-          />
-        )}
+        <Column
+          side="left"
+          hidden={single === 'right'}
+          paper={left}
+          marks={marks}
+          show={!!session.revealed}
+          select={select}
+        />
+        <Column
+          side="right"
+          hidden={single === 'left'}
+          paper={right}
+          marks={marks}
+          show={!!session.revealed}
+          select={select}
+        />
       </div>
       <div className="br-bottom">
         {error && <p role="alert">{error}</p>}
@@ -355,14 +368,16 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
   const [role, setRole] = useState<ReaderSession['source']>('reader');
   const [session, setSession] = useState<ReaderSession>();
   const [position, setPosition] = useState(0);
+  // Drafts live only in this window. Only a deliberate save becomes a vote.
+  const [drafts] = useState(() => new Map<string, Draft>());
   const [error, setError] = useState('');
   const store = useRef<ReturnType<typeof readerStore> | undefined>(undefined);
   const spread = session && book.spreads.find((s) => s.id === session.order[position].id);
   const enter = () => {
     try {
       const local = readerStore(window.localStorage, book, reader);
-      const next = local.session ?? newReader(book, reader, role);
-      if (!local.session) local.save(next);
+      const next = local.session ? continueReading(book, local.session) : newReader(book, reader, role);
+      if (next !== local.session) local.save(next);
       store.current = local;
       setPosition(
         Math.max(
@@ -386,6 +401,9 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
           <span>
             {session.source === 'author' ? '作者' : session.source === 'reader' ? '读者' : '试用'} ·{' '}
             {session.reader}
+            {session.revealed &&
+              session.order.length < book.spreads.length &&
+              ' · 此前已揭晓，只显示当时的篇目'}
           </span>
         )}
         {onExit && <button onClick={onExit}>返回试写</button>}
@@ -397,8 +415,11 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
           position={position}
           spread={spread}
           navigate={setPosition}
+          draft={drafts.get(spread.id)}
+          remember={(draft) => drafts.set(spread.id, draft)}
           save={(next) => {
             store.current!.save(next);
+            drafts.delete(spread.id);
             setSession(next);
           }}
         />
@@ -414,7 +435,7 @@ export function ReadingRoom({ book, onExit }: { book: ReadingBook; onExit?(): vo
               同一个故事，两份完整稿。先顺着自己的兴趣读，再看创作要求。左右次序随机，划选文字可以留住让你停下来的句子。
             </p>
             <p>
-              每篇只保存第一次选择。读完并存下本轮全部判断，才能揭晓来源。记录只在本机，换浏览器前请先导出。
+              每篇只保存第一次选择。换篇时保留临时标记，离开前请保存判断。全部保存后才能揭晓来源。记录只在本机，换浏览器前请先导出。
             </p>
             <label>
               读者代号
