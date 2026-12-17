@@ -131,8 +131,12 @@ function savedLength(brief: WritingBrief, text: string) {
 }
 
 export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: WritingBrief }) {
-  const [which, setWhich] = useState(0);
-  const [show, setShow] = useState(false);
+  // A lookup can precede the first text, and a later decision can retain
+  // either draft. Follow the saved version until the reader opens a page.
+  const [opened, setOpened] = useState<number>();
+  const saved = attempt.steps.findIndex((s) => s.text && s.hash && s.hash === attempt.finalHash);
+  const which = opened ?? Math.max(0, saved);
+  const show = opened !== undefined;
   const chosen = attempt.steps[which];
   return (
     <section className="study-attempt">
@@ -167,10 +171,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
             <button
               key={i}
               aria-pressed={i === which}
-              onClick={() => {
-                setWhich(i);
-                setShow(true);
-              }}
+              onClick={() => setOpened(i)}
             >
               {step.stage}
               {step.hash && step.hash === attempt.finalHash ? ' · 存稿' : ''}
@@ -179,7 +180,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
         </div>
       )}
       {chosen && (
-        <div>
+        <div key={chosen.task.id}>
           <p className="study-receipt" title="本章字数含标点，略去章题、批注和空白。汉字另计。局部改稿按选段内的实文统计。">
             {chosen.stage} · {chosen.task.state === 'completed' ? '已交付' : chosen.task.state}{' '}
             {chosen.text && ' · ' + savedLength(brief, chosen.text)}
@@ -226,7 +227,10 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
           {chosen.inherited && <p>沿用已保存结果 · {chosen.inherited}</p>}
           {chosen.issues && <p>共 {chosen.issues.total} 处意见 · 送改 {chosen.issues.accepted} 处</p>}
           {chosen.reviewedHash && <p>审阅版本 {chosen.reviewedHash.slice(0, 12)}</p>}
-          <button aria-expanded={show} onClick={() => setShow(!show)}>
+          {show && chosen.text && chosen.hash && attempt.finalHash && chosen.hash !== attempt.finalHash && (
+            <p role="status">当前查看的正文与本轮存稿不同。可在上方选带有“存稿”的步骤。</p>
+          )}
+          <button aria-expanded={show} onClick={() => setOpened(show ? undefined : which)}>
             {show ? '收起全文与意见' : '阅读全文与意见'}
           </button>
           {show && (
@@ -246,6 +250,12 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
               {chosen.explanation && (
                 <details open={!chosen.text}>
                   <summary>查看本轮说明</summary>
+                  {chosen.comparison && (
+                    <p>
+                      左稿（L）是{chosen.comparison.contender === 'left' ? '试改' : '初稿'}，右稿（R）是
+                      {chosen.comparison.contender === 'left' ? '初稿' : '试改'}。数字是本次比较的段号。
+                    </p>
+                  )}
                   <p>{chosen.explanation}</p>
                 </details>
               )}

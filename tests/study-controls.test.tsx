@@ -130,3 +130,37 @@ it.each([
   expect(holder.querySelector('.study-receipt')!.textContent).toContain(label);
   expect(holder.textContent).not.toContain('undefined');
 });
+
+it('首次读本轮存稿跳过补读与落选稿，改稿完成时不偷换正在读的页', async () => {
+  const { brief } = single().items[0];
+  const step = (id: string) => ({ id, role: 'writer' as const, state: 'completed' as const, startedAt: 'time' });
+  const attempt: StudyAttempt = {
+    id: 'a', method: 'B', briefHash: 'sha', state: 'running', model: 'fixture', effort: 'medium',
+    started: 'time', stage: '试改', finalHash: 'v1',
+    steps: [
+      { stage: '查找前文', task: step('1'), explanation: '已补读' },
+      { stage: '初稿', task: step('2'), text: '首稿内容', hash: 'v1' },
+    ],
+  };
+  const render = (a: StudyAttempt) => act(async () => root.render(<AttemptView brief={brief} attempt={a} />));
+  const article = () => holder.querySelector('article')?.textContent;
+  await render(attempt);
+  await click('阅读全文与意见');
+  expect(article()).toBe('首稿内容');
+  const final: StudyAttempt = { ...attempt, state: 'completed', finalHash: 'v2', steps: [
+    ...attempt.steps,
+    { stage: '试改', task: step('3'), text: '本轮定稿', hash: 'v2' },
+    { stage: '复核两稿', task: step('4'), reviewedHash: 'v2', text: '本轮定稿', hash: 'v2' },
+  ] };
+  await render(final);
+  expect(article()).toBe('首稿内容');
+  expect(holder.textContent).toContain('当前查看的正文与本轮存稿不同');
+  await click('收起全文与意见');
+  expect(holder.querySelector('.study-receipt')?.textContent).toContain('试改');
+  await click('阅读全文与意见');
+  expect(article()).toBe('本轮定稿');
+  expect(holder.textContent).not.toContain('与本轮存稿不同');
+  await click('查找前文');
+  expect(article()).toBeUndefined();
+  expect(holder.textContent).toContain('已补读');
+});

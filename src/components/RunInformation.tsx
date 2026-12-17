@@ -86,8 +86,13 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
       {verdict && (
         <Disclosure label={'独立比较 · ' + (verdict.adopt ? '试改获选' : '原稿优先')}>
           <p>原稿 {verdict.originalHash.slice(0,8)} · 试改 {verdict.candidateHash.slice(0,8)}</p>
-          <blockquote>原稿　{verdict.contender === 'left' ? verdict.rightQuote : verdict.leftQuote}</blockquote>
-          <blockquote>试改　{verdict.contender === 'left' ? verdict.leftQuote : verdict.rightQuote}</blockquote>
+          <blockquote>
+            原稿（{verdict.contender === 'left' ? '右稿 R' : '左稿 L'}）　{verdict.contender === 'left' ? verdict.rightQuote : verdict.leftQuote}
+          </blockquote>
+          <blockquote>
+            试改（{verdict.contender === 'left' ? '左稿 L' : '右稿 R'}）　{verdict.contender === 'left' ? verdict.leftQuote : verdict.rightQuote}
+          </blockquote>
+          <p>L 和 R 后的数字是本次比较的段号。</p>
           <p>{verdict.reason}</p>
           {verdict.risk && <p>尚需核对 · {verdict.risk}</p>}
           {verdict.stored && <p>试改另存于本地历史，按备份设置保留。</p>}

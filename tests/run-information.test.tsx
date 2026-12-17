@@ -184,3 +184,19 @@ it('写作记录能核对当时交给助手的选段，范围撤销后不再标�
   expect(holder.textContent).toContain('原授权已结束');
   expect(holder.textContent).not.toContain('只改选中部分');
 });
+
+it.each(['left', 'right'] as const)('把比较里的段号与原稿和试改对应起来 %s', async (contender) => {
+  const revisionVerdict = {
+    leftQuote: '左句', rightQuote: '右句', reason: '读到 R6', risk: '', stored: true,
+    choice: contender, contender, adopt: true, originalHash: 'before', candidateHash: 'after', requestHash: 'q',
+  };
+  await act(async () =>
+    root.render(<RunInformation record={{ ...record, role: 'writer', revisionVerdict }} active={false} />)
+  );
+  await act(async () => toggle().click());
+  await act(async () => toggle('.run-meta .disclosure > button').click());
+  const lines = [...holder.querySelectorAll('blockquote')].map((el) => el.textContent);
+  expect(lines[0]).toContain(contender === 'left' ? '原稿（右稿 R）　右句' : '原稿（左稿 L）　左句');
+  expect(lines[1]).toContain(contender === 'left' ? '试改（左稿 L）　左句' : '试改（右稿 R）　右句');
+  expect(holder.textContent).toContain('本次比较的段号');
+});
