@@ -598,3 +598,97 @@ it('独立阅读恢复原段，原始票仍可验，旧版引文按字面读取'
   expect(() => pairedReader(left, right, '').parse(raw.replace('L1', 'R1'))).toThrow('左右稿引文');
   expect(() => pairedReader(left, right, '').parse(raw.replace('R2', 'R3'))).toThrow('左右稿引文');
 });
+
+it(
+  '共同前史连续运行，失败停在原题并沿用已交稿，盲读从两边核验来源',
+  async () => {
+    const { batchPlan } = await import('../src/shared/study-batches');
+    // The default exercises the joint chain and a restart past ten chapters.
+    // Run the longer version explicitly to cover clipping in both contexts.
+    const last = process.env.XUZHOU_LONG_TEST === '1' ? 51 : 12;
+    const serial =
+      '【连载】共同前史 ' +
+      last +
+      '\n' +
+      Array.from(
+        { length: last + 1 },
+        (_, i) => '【试写】N' + (i + 1) + ' 批次测试\n【资料】工程代号' + (i + 1) + '\n【要求】测试'
+      ).join('\n');
+    const page = (i: number) =>
+      JSON.stringify({
+        action: 'write',
+        text: '锚点编号' + i + '甲。\n\n' + ('夹具占位符' + String(i).padStart(2, '0')).repeat(363) + '。',
+      });
+    const lookup = JSON.stringify({ terms: ['锚点编号1甲'], chapters: [1], order: 'first' });
+    const afterFork = [
+      lookup,
+      '另文。',
+      JSON.stringify({ revise: false, reading: '读完了' }),
+      lookup,
+      firstDraft,
+      report(),
+    ];
+    const { service, base, id, calls } = await fixture((n, prompt) => {
+      if (n === 11) return 'invalid';
+      if (n <= last + 1) return page(n > 11 ? n - 1 : n);
+      return afterFork[n - last - 2] ?? decision(prompt);
+    }, serial);
+    const book = async () => new Notebooks(base).get(id);
+    const batch = async (name: 'common' | 'core' | 'primary') => {
+      const { maximum, manifest } = batchPlan(await book(), name, 'mock', 'medium');
+      const order = { name, id, model: 'mock', effort: 'medium' as const, observer: true, maximum, manifest };
+      await service.combine(order);
+      await service.idle();
+      return maximum;
+    };
+    expect(await batch('common')).toBe(last);
+    const warning = async () => (await service.state(id)).warning;
+    expect(calls.length, await warning()).toBe(11);
+    expect((await book()).items[10].attempts[0].state).toBe('failed');
+    expect((await book()).items[11].attempts).toHaveLength(0);
+    await service.start({
+      id,
+      method: 'noLookup',
+      observer: true,
+      model: 'mock',
+      effort: 'medium',
+      numbers: ['N11'],
+      retry: true,
+    });
+    await service.idle();
+    expect(calls.length, await warning()).toBe(12);
+    expect(await batch('common')).toBe(last - 11);
+    expect(calls.length, await warning()).toBe(last + 1);
+    expect(await batch('core')).toBe(10);
+    expect(calls.length, await warning()).toBe(last + 7);
+    const items = (await book()).items;
+    expect(items.slice(0, last).map((i) => i.attempts.length)).toEqual(
+      Array.from({ length: last }, (_, i) => (i === 10 ? 2 : 1))
+    );
+    expect(items[10].attempts[0].finalHash).toBeUndefined();
+    const trio = items[last].attempts;
+    expect(
+      trio.map((a) => a.state),
+      await warning()
+    ).toEqual(['completed', 'completed', 'completed']);
+    for (const a of trio) {
+      expect(a.priorChapters).toEqual(
+        items.slice(0, last).map((i) => {
+          const y = i.attempts.at(-1)!;
+          return { number: i.brief.number, hash: y.finalHash, method: 'noLookup', attempt: y.id };
+        })
+      );
+    }
+    for (const i of [last + 2, last + 5]) {
+      expect(calls[i].prompt).toContain('锚点编号1甲');
+      expect(calls[i].prompt).toContain('锚点编号' + last + '甲');
+    }
+    expect(await batch('primary')).toBe(3);
+    expect(calls.length, await warning()).toBe(last + 10);
+    expect(
+      (await book()).items[last].judgments!.map((j) => j.state),
+      await warning()
+    ).toEqual(['completed', 'completed', 'completed']);
+  },
+  180_000
+);
