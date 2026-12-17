@@ -4,7 +4,7 @@ import type { AgentRole, AgentRunRequest, ObserverRunRequest, WritingMode } from
 import { ASSISTANTS, WRITING_ACTIONS } from '../../../src/shared/creative-actions.js';
 
 /** Only selected modules go on the wire. Permissions, version checks and evidence validation live outside prompts. */
-export const CAPABILITY_VERSION = '2026.12.17.10';
+export const CAPABILITY_VERSION = '2026.12.17.40';
 export const EXPLANATION_VERSION = '2026.12.16.6';
 // A different follow-up or revision instruction should not by itself
 // invalidate a paid reading with the same inputs and no rechecks.

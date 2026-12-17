@@ -457,6 +457,7 @@ export interface AgentTaskRecord {
   revisionNote?:string;
   contextId?: string;
   contextSources?: string[];
+  writerFormat?:'edits'|'append'|'passage';
   promptVersion?: string;
   authorNotes?: string[];
   appliedSkills?: string[];
@@ -523,6 +524,7 @@ export interface ViewScope extends ProjectScope { projectId:string; localCopyId?
 export interface ProjectScope { projectRoot:string; workId?:string }
 export type PreviewIntent=Pick<AgentRunRequest,'reasoningEffort'|'readingRef'|'creativeTaskId'|'authorReviewId'|'keepPassages'|'adapterId'|'checkAfter'|'revisionNote'|'commentIds'|'navigationScope'|'parentRunId'|'chapterReplyId'|'completionCriteria'>;
 export interface InvocationPreview {
+  writerFormat?:AgentTaskRecord['writerFormat'];
   intent:PreviewIntent;
   signature:string;
   version:string;

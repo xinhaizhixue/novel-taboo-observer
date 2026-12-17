@@ -1,3 +1,4 @@
+import { writerOutputLabels } from '../shared/creative-actions';
 import { useFileNames, type PathLabel } from '../lib/file-names';
 import { Disclosure } from './Disclosure';
 import { memoryShortfall } from '../shared/author-decisions';
@@ -33,6 +34,7 @@ function Methods({ pack }: { pack: ContextPack }) {
               : '只读')}
       </p>
       {pack.passage && <PassageScope passage={pack.passage} />}
+      {plan.writerFormat && <p>{writerOutputLabels[plan.writerFormat]}</p>}
       {previous && (
         <Disclosure
           className="context-card"

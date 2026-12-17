@@ -1,5 +1,11 @@
 import type { AgentTaskRecord, AgentRole, ProjectManifest, ProjectState, WritingMode } from './types.js';
 
+export const writerOutputLabels = {
+  append: '只接写，原稿逐字保留',
+  passage: '只替换选段，保留选段外的字句',
+  edits: '按授权范围核对逐处改动',
+} as const;
+
 export const WRITING_ACTIONS = {
   continue: { label: '接着写', hint: '从停笔处往下写，保留已有正文。' },
   revise: { label: '按意见改稿', hint: '只处理指定问题，保留其他段落。' },

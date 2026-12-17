@@ -101,6 +101,7 @@ export interface StudyStep {
     | 'calls'
     | 'appliedSkills'
     | 'promptVersion'
+    | 'writerFormat'
     | 'promptCharacters'
     | 'inputHash'
     | 'materialSummary'

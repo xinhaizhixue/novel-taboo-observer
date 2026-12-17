@@ -3,7 +3,7 @@ import { reasoningEffortFor } from './invocation.js';
 import { focusRanges, isSpotCheck, spotName, spotSchema } from './spot-check.js';
 import { readingSchema } from './reading.js';
 import { navigationSchema, OBSERVER_SCHEMA, styleSchema } from './prompts.js';
-import { DELIVERY_SCHEMA } from './delivery.js';
+import { outputSchema, writingFormat } from './writer-output.js';
 import { now } from '../utils.js';
 import type { AgentRunRequest, AgentTaskRecord, ObserverRunRequest } from '../../../src/shared/types.js';
 
@@ -134,6 +134,7 @@ export function planAttempt({
     contextGaps: input.contextPack?.gaps,
     contextSources: input.contextPack?.items.filter((item) => item.included).map((item) => item.source),
     promptCharacters: prompt.length,
+    writerFormat: input.role === 'writer' ? writingFormat(input) : undefined,
     model: input.model,
     reasoningEffort,
     id,
@@ -151,7 +152,7 @@ export function planAttempt({
   };
 
   const schema = writable
-    ? DELIVERY_SCHEMA
+    ? outputSchema(input)
     : spot
     ? spotSchema(spot.length)
     : observer

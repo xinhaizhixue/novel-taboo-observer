@@ -19,6 +19,7 @@ const hubs: AgentHub[] = [];
 function append(path: string, replacement: string) {
   return JSON.stringify({ summary: '测试交付', files: [{path, changes: [{kind: 'append', original: '', replacement}]}], notes: [] });
 }
+const continueText=(text:string)=>JSON.stringify({action:'write',text});
 const cleanReview = JSON.stringify({ summary: '快照审读完成', reviewResult: 'not-applicable', comments: [] });
 
 async function settled(hub: AgentHub) {
@@ -238,7 +239,7 @@ describe('续接与合并修订的边界',()=>{
     runs[0].finish('结论');await settled(hub);
     await expect(hub.runTask({...request,parentRunId:other.id})).rejects.toThrow(/角色|原任务/);
     const first=await hub.runTask({...request,mode:'continue'});
-    runs[1].finish(append(file,'次日。'));await settled(hub);
+    runs[1].finish(continueText('次日。'));await settled(hub);
     await project.writeFile('manuscript/work-1/第二章.md','另一个现场。',undefined,true);
     await expect(hub.runTask({...request,scope:['manuscript/work-1/第二章.md'],writePaths:['manuscript/work-1/第二章.md'],parentRunId:first.id})).rejects.toThrow(/目标|范围|原任务/);
     await project.writeFile(file,'作者已经改动。');
@@ -612,7 +613,7 @@ it('明确预览过的只读参考有变化时，在创建任务前中止。重�
   await hub.runTask({...request,contextPack:{...pack,previewed:true}});
   expect(runs[0].options.prompt).toContain('CURRENT');
   expect(runs[0].options.prompt).not.toContain('OUTDATED');
-  runs[0].finish(append(file,'临时夹具'));
+  runs[0].finish(continueText('临时夹具'));
   await settled(hub);
 });
 
@@ -630,7 +631,7 @@ it('准备期间最后一个快照发现参考文件变化，不消耗调用且�
   expect(runs).toHaveLength(0);
   await hub.runTask(request);
   expect(runs[0].options.prompt).toContain('LATEST_HINT');
-  runs[0].finish(append(file,'临时夹具'));
+  runs[0].finish(continueText('临时夹具'));
   await settled(hub);
 });
 
@@ -1088,7 +1089,7 @@ it.each(['参考章','参考章改空','设定','未保存参考','指定规划'
   expect(runs[0].options.prompt).toContain('山海已封');
   if(mode==='未保存参考')hub.draftFor=key=>key===reference?'稿件还在编辑':undefined;
   else await project.writeFile(reference,mode==='参考章改空'?'# 第二章':'山海未封。');
-  runs[0].finish(append(file,'写在旧依据之后。'));
+  runs[0].finish(continueText('写在旧依据之后。'));
   await settled(hub);
   expect((await project.readFile(file)).hash).toEqual(before.hash);
   const outcome=await hub.record(task.id);
@@ -1111,7 +1112,7 @@ it('作者继续在旁边整理未指定的工作笔记，不会阻断本轮写�
   await project.writeFile(reference,'保留笔记。');
   const task=await hub.runTask({adapterId:'codex',role:'writer',mode:'continue',objective:'接着写',scope:[file],completionCriteria:[]});
   await project.writeFile(reference,'新周记。');
-  runs[0].finish(append(file,'另一行。'));
+  runs[0].finish(continueText('另一行。'));
   await settled(hub);
   expect((await project.readFile(file)).content).toContain('另一行。');
   expect((await hub.record(task.id))?.state).toBe('completed');
@@ -1127,7 +1128,7 @@ it.each(['前章','点名原词'])('Writer 依据%s接续时，实际带入的�
   expect(runs[0].options.prompt).toContain('在档案架');
   expect(runs[0].options.prompt).toContain('交班已结束');
   await project.writeFile(target==='前章'?prior:file,'外部修订。');
-  runs[0].finish(append(current,'旧版返回'));
+  runs[0].finish(continueText('旧版返回'));
   await settled(hub);
   expect((await project.readFile(current)).content).toBe('当前内容。');
   expect(await hub.record(task.id)).toMatchObject({state:'failed',error:expect.stringMatching(/参考|依据/),changedFiles:[]});

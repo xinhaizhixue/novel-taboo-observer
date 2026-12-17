@@ -1,3 +1,4 @@
+import { writerOutputLabels } from '../../shared/creative-actions';
 import { useState } from 'react';
 import { methodLabels, parseBriefs, type StudyAttempt, type StudyItem } from '../../shared/writing-study';
 import { manuscriptCharacters } from '../../shared/manuscript';
@@ -157,6 +158,7 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
             <p>
               {chosen.task.id} · {chosen.task.promptVersion} · {chosen.task.appliedSkills?.join('、')}
             </p>
+            {chosen.task.writerFormat && <p>{writerOutputLabels[chosen.task.writerFormat]}</p>}
             {chosen.task.calls?.map((call) => (
               <p key={call.startedAt}>
                 {call.phase} · {call.promptCharacters} 字符 ·{' '}

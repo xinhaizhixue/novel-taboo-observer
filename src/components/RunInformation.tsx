@@ -1,3 +1,4 @@
+import { writerOutputLabels } from '../shared/creative-actions';
 import { useFileNames, type PathLabel } from '../lib/file-names';
 import { PassageScope } from './PassageScope';
 import { Disclosure } from './Disclosure';
@@ -41,6 +42,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
         <br />
         {record.promptVersion || '早期任务未标记版本'}
       </p>
+      {record.writerFormat && <p>{writerOutputLabels[record.writerFormat]}</p>}
       {!!record.appliedSkills?.length && <p>本轮方法 · {record.appliedSkills.join('、')}</p>}
       {record.calls?.map((call, i) => (
         <p key={i}>

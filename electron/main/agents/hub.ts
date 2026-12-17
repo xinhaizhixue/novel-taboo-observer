@@ -26,7 +26,8 @@ import path from 'node:path';
 import type { AgentAdapterInfo, AgentEvent, AgentRunRequest, AgentTaskRecord, ObserverRunRequest } from '../../../src/shared/types.js';
 import { ProjectService } from '../project.js';
 import { editableFile, requireEditableFile, validateWritePaths } from '../../../src/shared/work-scope.js';
-import { captureTargets, deliveryInstructions, prepareDelivery } from './delivery.js';
+import { captureTargets } from './delivery.js';
+import { outputInstructions,prepareWriting } from './writer-output.js';
 import { SerialQueue, hashText, now, writeJson } from '../utils.js';
 import type { AdapterRunOptions, AgentAdapter } from './adapter.js';
 import { ClaudeAdapter } from './claude.js';
@@ -291,7 +292,7 @@ export class AgentHub {
       if(selectedRuleEvidence(feedback.map(entry=>entry.id),feedback).length<2)
         throw new Error('还需要至少两处不同原文上的作者取舍理由。可以直接记录已确定的写作习惯，本次没有调用模型。');
     }
-    return this.start(launch,input, taskPrompt(input) + (modifies ? '\n\n' + deliveryInstructions(input) : ''), !modifies, undefined, structured,checkMaterials);
+    return this.start(launch,input, taskPrompt(input) + (modifies ? '\n\n' + outputInstructions(input) : ''), !modifies, undefined, structured,checkMaterials);
   }
 
   private async waitForConcurrentWriters(taskId: string) {
@@ -478,7 +479,7 @@ export class AgentHub {
       let advice:EditorialAdvice|undefined;
       if (targets && result.exitCode === 0 && record.state === 'running') {
         await checkMaterials?.();
-        const prepared = prepareDelivery(input, targets, parseObject(result.finalMessage));
+        const prepared = prepareWriting(input, targets, result.finalMessage);
         if(prepared.advice){
           advice=prepared.advice;
           record.finalMessage=prepared.summary;

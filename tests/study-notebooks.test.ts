@@ -82,7 +82,7 @@ it('由正式 AgentHub 在副本上执行，回读稿件、方法、用量和版
   const item = book.items[0];
   const attempt: import('../src/shared/writing-study').StudyAttempt = {
     id: 'run',
-    method: 'C',
+    method: 'D',
     state: 'running',
     started: 'T',
     steps: [],
@@ -113,6 +113,7 @@ it('由正式 AgentHub 在副本上执行，回读稿件、方法、用量和版
     run(options) {
       expect(options.readOnly && options.isolateTools && options.ignoreUserConfig).toBe(true);
       expect(options.prompt).toContain('原稿');
+      expect(options.prompt).not.toContain('replacement');
       expect(options.prompt).toContain('仅参考');
       expect(options.prompt).toContain('上文');
       return {
@@ -120,16 +121,7 @@ it('由正式 AgentHub 在副本上执行，回读稿件、方法、用量和版
         completed: Promise.resolve({
           exitCode: 0,
           raw: ['{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":4}}'],
-          finalMessage: JSON.stringify({
-            files: [
-              {
-                path: 'manuscript/第2章.md',
-                changes: [{ kind: 'append', original: '', replacement: '用例追加' }],
-              },
-            ],
-            summary: '追加',
-            notes: [],
-          }),
+          finalMessage: JSON.stringify({ action: 'write', text: '用例追加' }),
         }),
       };
     },

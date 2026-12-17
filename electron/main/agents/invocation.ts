@@ -17,6 +17,7 @@ import type {
 } from '../../../src/shared/types.js';
 import { selectSkills, CAPABILITY_VERSION } from './capabilities.js';
 import { hashText } from '../utils.js';
+import { writingFormat } from './writer-output.js';
 
 export function reasoningEffortFor(
   role: AgentTaskRecord['role'],
@@ -196,6 +197,7 @@ export function invocationPreview(input: AgentRunRequest): InvocationPreview {
     input;
   checkKeptLines(input, input.writePaths ?? input.scope);
   const skills = selectSkills(input);
+  const writerFormat=input.role==='writer'?writingFormat(input):undefined;
   const effort = input.reasoningEffort ?? reasoningEffortFor(input.role, navigationScope);
   const criteria = criteriaFor(input);
   const previous = input.priorRound;
@@ -203,6 +205,7 @@ export function invocationPreview(input: AgentRunRequest): InvocationPreview {
   const signature = hashText(
     JSON.stringify([
       CAPABILITY_VERSION,
+      writerFormat,
       input.role,
       input.onlyChapter,
       input.mode,
@@ -240,6 +243,7 @@ export function invocationPreview(input: AgentRunRequest): InvocationPreview {
       completionCriteria,
     },
     signature,
+    writerFormat,
     version: CAPABILITY_VERSION,
     model: input.model,
     effort,
