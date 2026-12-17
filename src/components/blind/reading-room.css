@@ -87,3 +87,8 @@
  .br-actions{padding:7px 3%;}
  .br-ballot{padding:8px 3%;}
 }
+
+.modal:has(.history-reading) {width:min(1320px,96vw);}
+.modal-body:has(.history-reading) {padding:0;}
+.history-reading.br-room {height:min(78vh,1050px);min-height:0;}
+.history-reading.br-room>header {-webkit-app-region:no-drag;padding:8px 20px;}

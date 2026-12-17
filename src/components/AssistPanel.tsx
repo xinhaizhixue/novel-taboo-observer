@@ -16,7 +16,7 @@ import {
 } from '../shared/reading-ref';
 import { linkedExclusions } from '../shared/linked-materials';
 import { PassageScope } from './PassageScope';
-import { intentChoice } from '../shared/intent-choice';
+import { intentChoice, wantsComparison } from '../shared/intent-choice';
 import { requestsAdviceOnly, asksForThisChapter } from '../lib/intent-safety';
 import { primaryShortcut } from '../lib/shortcuts';
 import { RunCard, historyIndex, type RunCardOptions } from './RunCard';
@@ -69,6 +69,7 @@ interface Props extends RunCardOptions {
   onReloadAgents(): Promise<AgentAdapterInfo[]>;
   onSave(): Promise<boolean>;
   onSubmission(): void;
+  onCompareHistory?(): void;
   onKeepLine?(): Promise<Passage | undefined>;
 }
 
@@ -1047,6 +1048,15 @@ export function AssistPanel(props: Props) {
                 {passage ? '选段' : writes.map(fileTitle).join('、')}。
                 {passage ? '只想提问时，请在原文选“问选段”。' : ''}
               </p>
+              {offerAdvice && props.onCompareHistory && wantsComparison(objective) && (
+                <>
+                  <p>单读现稿无法判断改得好不好。可以从本地历史挑一版，隐藏来源自己读两稿。</p>
+                  <button type="button" disabled={buffer?.state !== 'saved' || !!buffer.conflict}
+                    onClick={props.onCompareHistory}>
+                    {buffer?.state === 'saved' && !buffer.conflict ? '选一版匿名比较' : '先保存现稿再比较'}
+                  </button>
+                </>
+              )}
               {offerAdvice && (
                 <button
                   className="primary"

@@ -1,3 +1,4 @@
+import { intentChoice } from '../../../src/shared/intent-choice.js';
 import type { AgentRunRequest, WritingMode } from '../../../src/shared/types.js';
 import type { Skill } from './capabilities.js';
 import type { writingHints } from './style-context.js';
@@ -64,7 +65,16 @@ const scenes: Array<Skill & { pattern: RegExp }> = [
   },
 ];
 export function sceneFocus(input: AgentRunRequest, hints: ReturnType<typeof writingHints>) {
-  if (input.mode === 'polish' || input.mode === 'compress' || input.mode === 'revise') return;
+  if (input.mode === 'polish' || input.mode === 'compress') return;
+  if (input.mode === 'revise') {
+    const note = input.commentIds?.length || input.authorReviewId ? input.revisionNote ?? '' : input.objective;
+    const request = intentChoice(note);
+    if (request?.role === 'writer' && request.mode === 'revise') {
+      const { id, label, text } = scenes.find((s) => s.id === 'emotion')!;
+      return { id, label, text };
+    }
+    return;
+  }
   const best = scenes
     .flatMap(({ pattern, ...skill }) => {
       const rank = hints.rank(pattern, true);

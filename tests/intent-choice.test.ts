@@ -21,3 +21,9 @@ it('明确想看几种开篇，路线中呈现试写段落而非只有规划', (
   expect(taskPrompt({ ...base, objective: '帮我尝试几种不同的开篇。' })).toContain('试写一段真正的小说开头');
   expect(taskPrompt({ ...base, objective: '想几种发展方向。' })).not.toContain('试写一段真正的小说开头');
 });
+it.each([
+  '不用比较两版，接着写',
+  '“这次修改有变好吗？”他问。',
+  '别加强感情',
+  '这里情绪太平淡，请接着写她进门。',
+])('不误读上下文和否定 %s', (text) => expect(intentChoice(text)).toBeUndefined());

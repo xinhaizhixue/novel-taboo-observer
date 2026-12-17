@@ -6,6 +6,8 @@ import { roundDiff } from '../shared/round-diff';
 import { backupRef, recoveryLabel as label, matchingBackup, recoveryList } from '../lib/recovery';
 import type { BackupRef, WorkbenchApi } from '../shared/types';
 import { Modal } from './Modal';
+import { manuscriptBody } from '../shared/manuscript';
+import { HistoryReading } from './blind/HistoryReading';
 
 type Entry = Awaited<ReturnType<WorkbenchApi['listRecovery']>>[number];
 type Preview = { entry: Entry; baseline: BufferState; content: string };
@@ -32,6 +34,7 @@ export function RecoveryDialog({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Preview>();
+  const [blind, setBlind] = useState(false);
   const [full, setFull] = useState(false);
   const [limit, setLimit] = useState(16);
   const list = useRef<HTMLDivElement>(null);
@@ -61,13 +64,20 @@ export function RecoveryDialog({
     };
   }, [buffer.path, buffer.projectRoot, buffer.localCopyId, buffer.workId]);
 
-  async function inspect(entry: Entry) {
+  async function inspect(entry: Entry, anonymous = false) {
     setBusy(true);
     setError('');
     try {
       const restored = await window.workbench.restoreRecovery(backupRef(entry), documentScope(buffer));
       if (restored.path !== buffer.path || restored.hash !== buffer.diskHash)
         throw new Error('文件刚刚有变动，请回到当前稿再比较。');
+      if (anonymous) {
+        const current = manuscriptBody(buffer.content);
+        const old = manuscriptBody(restored.content);
+        if (!current || !old) throw Error('盲读需要两份都有正文的稿件。');
+        if (current === old) throw Error('去掉章题和批注后，两稿正文完全相同。');
+      }
+      setBlind(anonymous);
       setPreview({ entry, content: restored.content, baseline: buffer });
       setFull(false);
     } catch (cause) {
@@ -87,8 +97,9 @@ export function RecoveryDialog({
   }, [entries, preselect]);
 
   const changes = useMemo(
-    () => (preview ? roundDiff(preview.baseline.content, preview.content).filter((item) => item.changed) : []),
-    [preview]
+    () =>
+      preview && !blind ? roundDiff(preview.baseline.content, preview.content).filter((item) => item.changed) : [],
+    [preview, blind]
   );
   async function restore() {
     if (!preview || preview.baseline !== buffer || busy || locked || buffer.state !== 'saved') return;
@@ -111,7 +122,22 @@ export function RecoveryDialog({
           {error}
         </p>
       )}
-      {preview ? (
+      {blind && preview ? (
+        preview.baseline !== buffer || buffer.state !== 'saved' ? (
+          <p role="alert">当前稿有变化，请关闭后重新选择盲读版本。</p>
+        ) : (
+          <HistoryReading
+            buffer={buffer}
+            backup={preview.entry}
+            content={preview.content}
+            onExit={() => {
+              returnTo.current = preview.entry.id;
+              setBlind(false);
+              setPreview(undefined);
+            }}
+          />
+        )
+      ) : preview ? (
         <div className="round-comparison history-comparison">
           <div className="round-tools">
             <button
@@ -208,6 +234,18 @@ export function RecoveryDialog({
                     ? '与当前稿相同 · 查看'
                     : '与当前稿比较'}
                 </button>
+                {buffer.path.startsWith('manuscript/') &&
+                  !entry.legacy &&
+                  buffer.state === 'saved' &&
+                  buffer.diskHash !== entry.contentHash && (
+                    <button
+                      disabled={busy || locked}
+                      aria-label={'匿名读两稿 ' + date(entry)}
+                      onClick={() => void inspect(entry, true)}
+                    >
+                      匿名读两稿
+                    </button>
+                  )}
               </article>
             ))}
             {rows && rows.length > limit && (

@@ -124,3 +124,11 @@ it('对照只改变目标因素。同一份资料仍在，常规调用不能从�
     expect(record.appliedSkills).toEqual(selectSkills(request).map((x) => x.label));
   }
 });
+it('作者点明情绪问题才把相应技法带进按意见改稿，旧评论不触发', () => {
+  const note = '这里情绪太平淡，但不要过度煽情。';
+  const request = { ...setup(note), mode: 'revise' as const };
+  expect(ids(request)).toEqual(['writer.revise', 'emotion']);
+  expect(ids({ ...request, commentIds: ['old'] })).toEqual(['writer.revise']);
+  expect(ids({ ...request, commentIds: ['old'], revisionNote: note })).toEqual(['writer.revise', 'emotion']);
+  expect(ids({ ...request, objective: '别加强感情，照原来改。' })).toEqual(['writer.revise']);
+});

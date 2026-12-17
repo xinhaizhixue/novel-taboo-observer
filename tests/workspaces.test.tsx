@@ -2615,3 +2615,59 @@ it('任务只剩部分有效链接时，先重新关联，不从重试唤起旧�
   expect(onPrepare).not.toHaveBeenCalled();
   expect(onRetry).not.toHaveBeenCalled();
 });
+
+it('历史稿盲读先记选择后揭晓，不写正文，不显示批注，换版本立即退出', async () => {
+  window.sessionStorage.clear();
+  const onRestore = vi.fn();
+  const buffer = {
+    projectRoot: 'root',
+    path: filePath,
+    content: '门外传来一个声音。<!--新批注-->',
+    savedContent: '门外传来一个声音。<!--新批注-->',
+    diskHash: 'new',
+    version: 1,
+    state: 'saved' as const,
+  };
+  const entry = {
+    path: filePath,
+    id: 'a',
+    createdAt: '2026-12-15',
+    reason: 'before-writer',
+    size: 10,
+    contentHash: 'old',
+  };
+  window.workbench = {
+    listRecovery: async () => [entry],
+    restoreRecovery: async () => ({ path: filePath, content: '有人敲门。<!--旧批注-->', hash: 'new' }),
+  } as unknown as WorkbenchApi;
+  const props = { buffer, locked: false, onRestore, onClose: vi.fn() };
+  await act(async () => root.render(createElement(RecoveryDialog, props)));
+  const button = (text: string) =>
+    [...modal().querySelectorAll('button')].find((b) => b.textContent === text);
+  const press = (text: string) => act(async () => button(text)!.click());
+  await press('匿名读两稿');
+  expect(modal().textContent).not.toMatch(/新批注|旧批注|当前稿|备份稿|揭晓来源/);
+  expect(modal().textContent).toContain('有人敲门。');
+  expect(modal().textContent).toContain('门外传来一个声音。');
+  await press('记录偏好');
+  await press('各有所长');
+  await press('保存首次判断');
+  const state = window.sessionStorage.getItem(window.sessionStorage.key(0)!)!;
+  expect(state).not.toMatch(/敲门|门外|root/);
+  expect(JSON.parse(state)).toMatchObject({ source: 'author' });
+  expect(Object.values(JSON.parse(state).votes)).toMatchObject([{ choice: 'mixed', seen: true }]);
+  expect(modal().textContent).not.toMatch(/当前稿|备份稿/);
+  await press('揭晓来源');
+  expect(modal().textContent).toContain('备份稿');
+  await press('返回列表');
+  await press('匿名读两稿');
+  expect(button('保存首次判断')).toBeUndefined();
+  expect(modal().textContent).toContain('已选「各有所长」');
+  await act(async () =>
+    root.render(createElement(RecoveryDialog, { ...props, buffer: { ...buffer, version: 2 } }))
+  );
+  expect(modal().textContent).toContain('当前稿有变化');
+  expect(modal().textContent).not.toContain('有人敲门。');
+  expect(onRestore).not.toHaveBeenCalled();
+  window.sessionStorage.clear();
+});

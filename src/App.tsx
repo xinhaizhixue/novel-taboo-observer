@@ -979,7 +979,7 @@ export default function App() {
             onConnection={()=>setModelDialog('connection')} onAdapter={changeObserverAdapter} onToggle={toggleObserver} onAnalyze={() => void analyze('manual')}
             onTryReading={lens=>void analyze('selection',undefined,undefined,lens)}
             onCancel={()=>void cancelObserver()} onBoundary={()=>void toggleBoundary()} onReview={()=>selectNavigation('review')}/>),
-          agents: (<AssistPanel changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
+          agents: (<AssistPanel onCompareHistory={buffer && view==='editor' ? ()=>setRecoveryOpen(true) : undefined} changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
           onSettings={() => setModelDialog('models')} onSave={save} onContinue={(record, retry) => void continueRun(record,retry)}
           onReview={() => selectNavigation('review')} onRoutes={() => selectNavigation('journey',true)} onStyle={()=>selectNavigation('style',true)} onStory={id=>selectNavigation('story',true,id)}
           onCompare={setComparison} onOpen={openFile} project={project} agents={agents} events={agentEvents} buffer={buffer} contextPack={contextPack} preset={agentPreset} onContext={setContextPack} preparingMaterials={!!contextPack&&contextPack.id===buildingPack}

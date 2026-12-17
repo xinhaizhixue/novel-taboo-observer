@@ -97,13 +97,15 @@ function Column({
   );
 }
 
-function OpenSpread({
+export function OpenSpread({
   spread,
   session,
   position,
   navigate,
   save,
+  known = false,
 }: {
+  known?: boolean;
   spread: Spread;
   session: ReaderSession;
   position: number;
@@ -114,7 +116,7 @@ function OpenSpread({
   const vote = session.votes[spread.id];
   const [choice, setChoice] = useState<ReadingChoice | undefined>(vote?.choice);
   const [reason, setReason] = useState(vote?.reason ?? '');
-  const [seen, setSeen] = useState(!!vote?.seen);
+  const [seen, setSeen] = useState(known || !!vote?.seen);
   const [marks, setMarks] = useState<Mark[]>(vote?.marks ?? []);
   const [selected, setSelected] = useState<Mark>();
   const [parts, setParts] = useState<Preference['dimensions']>(vote?.dimensions ?? {});
@@ -284,7 +286,7 @@ function OpenSpread({
             <div className="br-split">
               <label>
                 <input
-                  disabled={!!vote}
+                  disabled={known || !!vote}
                   type="checkbox"
                   checked={seen}
                   onChange={(e) => setSeen(e.target.checked)}

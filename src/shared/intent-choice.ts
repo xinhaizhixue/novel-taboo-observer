@@ -3,7 +3,7 @@ import type { WritingMode } from './types.js';
 type Advice = { role: 'architect' | 'editor' | 'canon-keeper' | 'style-coach' };
 type Writing = {
   role: 'writer';
-  mode: Extract<WritingMode, 'rewrite' | 'dialogue' | 'expand' | 'compress' | 'polish'>;
+  mode: Extract<WritingMode, 'rewrite' | 'dialogue' | 'expand' | 'compress' | 'polish' | 'revise'>;
 };
 export type IntentChoice = Advice | Writing;
 
@@ -22,6 +22,18 @@ export function sampleOpenings(text: string) {
 }
 const denied = (part: string) => /^(?:不要|别|不必|不用|无需|禁止|取消)/u.test(part);
 
+function comparing(part: string) {
+  return (
+    /(?:比较|对比|对照|盲读).{0,15}(?:两[份版篇]?稿|原稿|改前|改后|前后|两版|两个版本|修改)/u.test(part) ||
+    /(?:修改|改写|改动|改完|改了|改稿|这一版|新版|修订).{0,14}(?:变好|改好|更好|变差|改善|进步|不如|退步|值不值得)/u.test(
+      part
+    )
+  );
+}
+export function wantsComparison(text: string) {
+  return clauses(text).some((part) => !denied(part) && comparing(part));
+}
+
 /** A shortcut, never a target, file selection, or a grant. Only offered on a fresh request. */
 export function intentChoice(text: string): IntentChoice | undefined {
   const parts = clauses(text);
@@ -30,11 +42,18 @@ export function intentChoice(text: string): IntentChoice | undefined {
     if (denied(part)) continue;
     if (openings.test(part)) return { role: 'architect' };
     if (/^(?:接着写|续写|继续写|往下写|写完|往后写|按.{0,16}(?:接着写|继续写|续写))/u.test(part)) return;
+    if (comparing(part)) return { role: 'editor' };
     if (/^(?:润色|顺一顺|理顺语句|把.{0,15}润色)/u.test(part)) return { role: 'writer', mode: 'polish' };
     if (/^(?:扩写|展开描写|把.{0,16}扩写)/u.test(part)) return { role: 'writer', mode: 'expand' };
     if (/^(?:压缩|精简|缩写|删繁就简|把.{0,16}(?:压缩|精简|缩短))/u.test(part))
       return { role: 'writer', mode: 'compress' };
     if (/^(?:重写|重新写|重构|把.{0,16}重写)/u.test(part)) return { role: 'writer', mode: 'rewrite' };
+    if (
+      /^(?:(?:这里|这一段|这段|这章|这一章|结尾|开头|这场戏)(?:的)?(?:情绪|感情|情感)(?:太|有点|不够|过于|没能|没上来)|(?:加强|增强|强化|加深|收一收|收敛).{0,7}(?:情绪|感情|情感))/u.test(
+        part
+      )
+    )
+      return { role: 'writer', mode: 'revise' };
     if (
       /^(?:调整|改一改|改改|改下|改一下|把).{0,12}(?:对白|对话|台词)/u.test(part) ||
       (/^(?:调整|改一改|改改|改下|改一下)/u.test(part) && /对白|对话|台词/u.test(text))

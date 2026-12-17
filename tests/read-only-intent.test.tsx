@@ -809,3 +809,24 @@ it('对白意图只在作者选择后切换写法，保留原意和未发送状�
   expect(api.runAgent).not.toHaveBeenCalled();
   expect(button('换成调整对白')).toBeFalsy();
 });
+it('作者想知道这次修改有没有变好，先提供本地双稿而不擅自发出现稿', async()=>{
+  const onCompareHistory=vi.fn();
+  const {api}=await prepare({onCompareHistory});
+  const text='帮我判断这次修改究竟有没有变好。';
+  await type(text);
+  expect(submit().disabled).toBe(true);
+  await act(async()=>button('选一版匿名比较')!.click());
+  expect(field().value).toBe(text);
+  expect(onCompareHistory).toHaveBeenCalledOnce();
+  expect(api.runAgent).not.toHaveBeenCalled();
+  expect(api.createContextPack).not.toHaveBeenCalled();
+});
+it('想让这一段情绪别那么平，不用默认接写另一段',async()=>{
+  const {api,unsent}=await prepare();
+  const text='这里情绪太平淡，但不要过度煽情。';
+  await type(text);
+  await act(async()=>button('换成按意见改稿')!.click());
+  expect(field().value).toBe(text);
+  expect(unsent.snapshot()).toEqual([expect.objectContaining({text,mode:'revise'})]);
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
