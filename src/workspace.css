@@ -215,6 +215,7 @@
 .directions>section {display:flex;flex-direction:column;padding:18px 18px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
 .directions>section.adopted {border-color:var(--good);background:var(--paper)}
 .directions h4 {margin:0;font-size:16px}
+.directions>section>p {white-space:pre-wrap}
 .directions dl {margin:2px 0 8px;font-size:14px;line-height:1.75}
 .directions dt {margin-top:9px;font-size:13px;color:var(--accent-2);font-weight:550}
 .directions dd {margin:0}

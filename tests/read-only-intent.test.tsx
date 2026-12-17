@@ -780,3 +780,32 @@ it('写作旧委托移动后，先明确选章，再核对材料，仍按原来�
   expect(submit().disabled).toBe(true);
   expect(api.runAgent).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['这一章我自己写，你帮我看看哪里有问题。','改为只读诊断','editor'],
+  ['我卡住了，帮我推演几条不同的发展路线。','只读 · 卡文推演','architect'],
+  ['我有一个想法，帮我把它发展成一个值得写的故事。','只读 · 卡文推演','architect'],
+  ['帮我尝试几种不同的开篇。','只读 · 卡文推演','architect'],
+  ['帮我检查前五十章有没有遗漏的伏笔。','只读 · 核对设定','canon-keeper'],
+])('自然要求可带着原话切至只读，不能被默认的接写直接提交 %s',async(text,label,role)=>{
+  const {api,unsent}=await prepare();
+  await type(text);
+  expect(submit().disabled).toBe(true);
+  await act(async()=>button(label)!.click());
+  expect(field().value).toBe(text);
+  expect(unsent.snapshot()).toEqual([expect.objectContaining({text,role})]);
+  expect(api.runAgent).not.toHaveBeenCalled();
+  await act(async()=>button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(expect.objectContaining({task:text,role,writePaths:[]}));
+});
+it('对白意图只在作者选择后切换写法，保留原意和未发送状态',async()=>{
+  const {api,unsent}=await prepare();
+  const text='这段对白不够自然，帮我调整。';
+  await type(text);
+  expect(button('换成调整对白')).toBeTruthy();
+  await act(async()=>button('换成调整对白')!.click());
+  expect(field().value).toBe(text);
+  expect(unsent.snapshot()).toEqual([expect.objectContaining({text,mode:'dialogue'})]);
+  expect(api.runAgent).not.toHaveBeenCalled();
+  expect(button('换成调整对白')).toBeFalsy();
+});

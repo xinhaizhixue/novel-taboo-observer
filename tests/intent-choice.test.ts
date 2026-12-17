@@ -1,0 +1,23 @@
+import { it, expect } from 'vitest';
+import { intentChoice } from '../src/shared/intent-choice';
+import { taskPrompt } from '../electron/main/agents/prompts';
+
+it.each([
+  '按这本书原有的风格继续写。',
+  '“帮我看看哪里有问题。”她说。',
+  '别润色，继续写。',
+  '别重写前面。',
+  '我想推演三种可能，但今天请照旧。',
+  '',
+])('不擅自换写法 %s', (text) => expect(intentChoice(text)).toBeUndefined());
+it.each([
+  ['保留这几个细节，重写其他内容。', 'rewrite'],
+  ['压缩一半', 'compress'],
+  ['请帮我润色这部分', 'polish'],
+  ['试试，扩写这段', 'expand'],
+])('可选的写法捷径 %s', (text, mode) => expect(intentChoice(text)).toEqual({ role: 'writer', mode }));
+it('明确想看几种开篇，路线中呈现试写段落而非只有规划', () => {
+  const base = { role: 'architect' as const, adapterId: 'codex' as const, scope: [], completionCriteria: [] };
+  expect(taskPrompt({ ...base, objective: '帮我尝试几种不同的开篇。' })).toContain('试写一段真正的小说开头');
+  expect(taskPrompt({ ...base, objective: '想几种发展方向。' })).not.toContain('试写一段真正的小说开头');
+});

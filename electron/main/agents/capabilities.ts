@@ -1,4 +1,5 @@
 import { readsManuscript, readingDepthFor } from '../../../src/shared/reading-ref.js';
+import { sampleOpenings } from '../../../src/shared/intent-choice.js';
 import { variantOf } from './writer-variant.js';
 import { writingHints } from './style-context.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
@@ -66,7 +67,9 @@ function guidance(input: AgentRunRequest) {
     managed: '给出可连续推进的完整方案，明确把未决定的内容标成候选。',
   };
   const concise =
-    input.navigationScope === 'work'
+    input.role==='architect'&&sampleOpenings(input.objective)
+      ? '每条路线的 pitch 直接试写一段真正的小说开头，约一百五十字，让作者读出不同的叙事声音、视角或进场时机。其余字段简短说明各自的后果和取舍。'
+      : input.navigationScope === 'work'
       ? ''
       : '优先让作者在一屏内看懂。诊断只说一件事，每条路线用一个具体场面呈现，因果两三步，取舍、风险、铺垫各至多一句，总计约一百五十字。作者另有要求时按要求展开。';
   const handoff =

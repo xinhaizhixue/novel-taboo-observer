@@ -15,6 +15,7 @@ import {
 } from '../shared/reading-ref';
 import { linkedExclusions } from '../shared/linked-materials';
 import { PassageScope } from './PassageScope';
+import { intentChoice } from '../shared/intent-choice';
 import { requestsAdviceOnly, asksForThisChapter } from '../lib/intent-safety';
 import { primaryShortcut } from '../lib/shortcuts';
 import { RunCard, historyIndex, type RunCardOptions } from './RunCard';
@@ -418,14 +419,18 @@ export function AssistPanel(props: Props) {
   const mustRefresh =
     (outdated && (changedSource || needsReview || customized || (sameTarget && !sameScope))) ||
     (hasRemoval && !external);
-  const inspectAdvice = switchedToAdvice && role === 'editor' && !(previewMatches && contextPack?.previewed);
+  const inspectAdvice = switchedToAdvice && role !== 'writer' && !(previewMatches && contextPack?.previewed);
   const changedChapterScope =
     !!contextPack?.previewed &&
     reading &&
     (!!contextPack.onlyChapter !== !!onlyChapter || contextPack.plan?.intent.chapterReplyId !== chapterReplyId);
   const recheckSelection = reselectScope && !(previewMatches && contextPack?.previewed);
   const needsPreview = !!(restoring || mustRefresh || inspectAdvice || changedChapterScope || recheckSelection);
-  const wantsAdvice = writes.length > 0 && requestsAdviceOnly(objective);
+  const inferred = writer && mode !== 'baseline' ? intentChoice(objective) : undefined;
+  const suggestion = inferred?.role === 'writer' && mode !== 'continue' ? undefined : inferred;
+  const explicitRead = requestsAdviceOnly(objective);
+  const adviceRole = !explicitRead && suggestion && suggestion.role !== 'writer' ? suggestion.role : 'editor';
+  const wantsAdvice = writes.length > 0 && (explicitRead || (!!suggestion && suggestion.role !== 'writer'));
   const conflict = wantsAdvice && !confirmWrite;
   // Most drafts target the visible editor, already fenced by editorId and
   // version. Include the catalogue versions for a separate target, too.
@@ -452,22 +457,29 @@ export function AssistPanel(props: Props) {
     !customized &&
     !hasRemoval &&
     !reads.length;
+  const changeWritingMode = (next: WritingMode) => {
+    setMode(next);
+    setCheck(undefined);
+    if (typed.current?.role === 'writer' && typed.current.kind === 'intent' && typed.current.text === objective && props.unsent?.snapshot().includes(typed.current))
+      typed.current = props.unsent?.edit(typed.current, { ...typed.current, mode: next });
+  };
   const switchToAdvice = () => {
     if (!offerAdvice || busy || props.preparingMaterials) return;
     const previous = typed.current;
     resetGrant();
     setStarted('');
-    setRole('editor');
+    setRole(adviceRole);
     setObjective(objective);
     typed.current = props.unsent?.edit(previous, {
       text: objective,
       path: chapter,
       kind: 'intent',
-      role: 'editor',
+      role: adviceRole,
       singleChapterDepth: asksForThisChapter(objective) ? readingDepthFor('editor') : undefined,
     });
     onContext(null);
     setSwitchedToAdvice(true);
+    if (adviceRole === 'canon-keeper') showReads(true);
   };
   const memoryGap = useMemo(() => {
     if (!memory) return '';
@@ -836,8 +848,7 @@ export function AssistPanel(props: Props) {
                     setError('这次修改已指定保留原句。请先移除，或另起一项任务。');
                     return;
                   }
-                  setMode(event.target.value as WritingMode);
-                  setCheck(undefined);
+                  changeWritingMode(event.target.value as WritingMode);
                 }}
               >
                 {Object.entries(WRITING_ACTIONS)
@@ -991,10 +1002,19 @@ export function AssistPanel(props: Props) {
               }}
             />
           )}
+          {!conflict && offerAdvice && suggestion?.role === 'writer' && (
+            <p className="material-notice">
+              当前会在末尾接写。
+              <button type="button" className="text-action" disabled={props.preparingMaterials}
+                onClick={() => changeWritingMode(suggestion.mode)}>
+                换成{WRITING_ACTIONS[suggestion.mode].label}
+              </button>
+            </p>
+          )}
           {conflict && (
             <div className="intent-warning" role="group" aria-label="核对改稿范围">
               <p role="status">
-                你提到了只读或不改稿。{writer ? '“' + WRITING_ACTIONS[mode].label + '”' : '这项操作'}会改动
+                {explicitRead ? '你提到了只读或不改稿。' : '这项要求可以先只读处理。'}{writer ? '“' + WRITING_ACTIONS[mode].label + '”' : '这项操作'}会改动
                 {passage ? '选段' : writes.map(fileTitle).join('、')}。
                 {passage ? '只想提问时，请在原文选“问选段”。' : ''}
               </p>
@@ -1005,7 +1025,7 @@ export function AssistPanel(props: Props) {
                   disabled={props.preparingMaterials}
                   onClick={switchToAdvice}
                 >
-                  改为只读诊断
+                  {adviceRole === 'editor' ? '改为只读诊断' : '只读 · ' + ASSISTANTS[adviceRole].name}
                 </button>
               )}
               <button type="button" className="text-action" onClick={() => setConfirmWrite(true)}>
@@ -1015,7 +1035,8 @@ export function AssistPanel(props: Props) {
           )}
           {inspectAdvice && (
             <p className="material-notice" role="status">
-              已保留问题。先打开“本轮材料”核对阅读范围，再开始分析。
+              {role === 'canon-keeper' ? '先选要核对的前文，在“本轮材料”查看实际覆盖的章节。' :
+              '已保留问题。先打开“本轮材料”核对阅读范围，再开始分析。'}
             </p>
           )}
           {!external && props.unsent && (
