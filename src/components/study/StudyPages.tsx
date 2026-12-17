@@ -218,6 +218,13 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
           </button>
           {show && (
             <>
+              {chosen.rejected && (
+                <details>
+                  <summary>未通过核对的回复 · {chosen.rejected.characters} 字符，未作正文</summary>
+                  <p>回复摘要 {chosen.rejected.hash}</p>
+                  <pre>{chosen.rejected.text ?? '回复过长，只保留长度和摘要。'}</pre>
+                </details>
+              )}
               {chosen.localHints && (
                 <p>
                   本机提醒 {chosen.localHints.length} 处。仅查文字标记。{chosen.localHints.join(' · ')}

@@ -167,6 +167,7 @@ export interface StudyStep {
   reviewedHash?: string;
   answer?: string;
   answerHash?: string;
+  rejected?: { hash: string; characters: number; text?: string };
   inherited?: string;
   comparison?: {
     contender: 'left' | 'right';

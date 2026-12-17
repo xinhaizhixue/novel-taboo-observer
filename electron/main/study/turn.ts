@@ -1,3 +1,4 @@
+import { rejectedAnswer } from './rejected.js';
 import type { StudyStep } from '../../../src/shared/writing-study.js';
 import { hashText, uid } from '../utils.js';
 import { independentTurn, type IndependentTurn } from '../agents/isolated-turn.js';
@@ -44,10 +45,15 @@ export async function studyTurn<T>(
       effort: attempt.effort,
     },
     (message) => {
-      const parsed = parse(message);
-      step!.answer = message;
-      step!.answerHash = hashText(message);
-      return parsed;
+      try {
+        const parsed = parse(message);
+        step!.answer = message;
+        step!.answerHash = hashText(message);
+        return parsed;
+      } catch (cause) {
+        step!.rejected = rejectedAnswer(message);
+        throw cause;
+      }
     },
     async (record) => {
       const task = stepRecord(record);

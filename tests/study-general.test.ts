@@ -492,3 +492,39 @@ it('核对组合计划与上限后逐项试写，偏好独立换序评阅，已�
   expect((await preview('core')).manifest).toHaveLength(0);
   expect((await preview('primary')).manifest).toHaveLength(0);
 });
+
+it.each(['A', 'D'] as const)('格式失败仍保存回复证据和用量，不能冒充可读稿件 %s', async (method) => {
+  const invalid = '# 标题未按要求去掉';
+  const { launch, base, id, calls } = await fixture(() => invalid);
+  const run = await launch(method);
+  expect(run.state).toBe('failed');
+  expect(calls).toHaveLength(1);
+  expect(run.finalHash).toBeUndefined();
+  expect(run.steps[0].hash).toBeUndefined();
+  expect(run.steps[0].text).toBeUndefined();
+  expect(run.steps[0].task.usage?.outputTokens).toBe(5);
+  expect(run.steps[0].rejected).toEqual({ text: invalid, hash: hashText(invalid), characters: invalid.length });
+  const store = new Notebooks(base);
+  const book = await store.get(id);
+  const step = book.items[0].attempts[0].steps[0];
+  expect(step.rejected?.text).toBe(invalid);
+  expect(step.answer).toBeUndefined();
+  step.rejected!.text = '内容变化';
+  await store.save(book);
+  await expect(store.get(id)).rejects.toThrow('核对');
+});
+it('拒收记录不含原始诊断或失败进程输出，超长回复只有摘要', async () => {
+  const { observeAnswer, rejectedAnswer } = await import('../electron/main/study/rejected');
+  const monitor = observeAnswer({
+    id: 'codex',
+    info: async () => ({} as never),
+    run: () => ({
+      process: {} as never,
+      completed: Promise.resolve({ finalMessage: '不可采用', raw: ['诊断'], exitCode: 1 }),
+    }),
+  });
+  await monitor.observed.run({} as never).completed;
+  expect(monitor.rejected()).toBeUndefined();
+  const large = '测'.repeat(100_001);
+  expect(rejectedAnswer(large)).toEqual({ characters: large.length, hash: hashText(large) });
+});

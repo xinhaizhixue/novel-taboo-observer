@@ -1,3 +1,4 @@
+import { observeAnswer } from './rejected.js';
 import { basename } from 'node:path';
 import { memoryNotes } from '../../../src/shared/study-memory.js';
 import { decideStory } from '../story.js';
@@ -132,7 +133,8 @@ export async function runStudioWriter(ctx: StudyContext) {
   if (pages.length && pages.length !== brief.history.length)
     throw new Error('副本中的前文章节不完整，未发送。');
   const chosen = plan.fitAll ? readPaths : readPaths.filter((file) => !file.startsWith('manuscript/'));
-  const hub = new AgentHub(base, project, [adapter]);
+  const response = observeAnswer(adapter);
+  const hub = new AgentHub(base, project, [response.observed]);
   const cancel = () => void hub.cancelAll().catch(() => hub.forceStopAll());
   signal.addEventListener('abort', cancel, { once: true });
   const input: AgentRunRequest = {
@@ -175,11 +177,21 @@ export async function runStudioWriter(ctx: StudyContext) {
         ? withVariant(input, method)
         : input
     );
+    const step: StudyStep = { stage: '初稿', task: stepRecord(task) };
+    attempt.steps.push(step);
+    // An interruption should leave a task id and started calls, even before delivery.
+    try {
+      await ctx.update(pages.length ? 'Writer · 按需查找前文后写作' : 'Writer · 写作中');
+    } catch (cause) {
+      await hub.cancelAll().catch(() => hub.forceStopAll());
+      await hub.waitForTask(task.id);
+      throw cause;
+    }
     await hub.waitForTask(task.id);
     const record = await hub.record(task.id);
     if (!record) throw new Error('未找到本轮写作回执。');
-    const step: StudyStep = { stage: '初稿', task: stepRecord(record), explanation: record.finalMessage };
-    attempt.steps.push(step);
+    step.task = stepRecord(record);
+    step.explanation = record.finalMessage;
     const saved = await project.readFile(target.path);
     if (record.state === 'kept' && saved.hash === target.hash && hasDraftedChapter(saved.content)) {
       step.explanation = '建议保留原稿 · ' + (record.finalMessage ?? '');
@@ -189,6 +201,7 @@ export async function runStudioWriter(ctx: StudyContext) {
       record.startHashes[target.path] !== target.hash ||
       !hasDraftedChapter(saved.content)
     ) {
+      if (record.state === 'failed') step.rejected = response.rejected();
       throw new Error(record.error || '没有收到与本轮原稿和现稿一致的交付，请核对。');
     }
     step.text = saved.content;

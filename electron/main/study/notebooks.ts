@@ -67,6 +67,11 @@ const stored = z.object({
                       stage: z.string(),
                       text: z.string().optional(),
                       hash: digest.optional(),
+                      rejected: z.object({
+                        hash: digest,
+                        characters: z.number().int().positive(),
+                        text: z.string().min(1).max(100_000).optional(),
+                      }).strict().optional(),
                     })
                     .passthrough()
                 ),
@@ -155,6 +160,11 @@ export class Notebooks {
           (attempt.finalHash && !attempt.steps.some((step) => step.hash === attempt.finalHash)) ||
           attempt.steps.some(
             (step) =>
+              (step.rejected && (step.answer !== undefined || step.text !== undefined ||
+                step.task.state === 'completed' ||
+                (step.rejected.text !== undefined
+                  ? step.rejected.characters !== step.rejected.text.length || hashText(step.rejected.text) !== step.rejected.hash
+                  : step.rejected.characters <= 100_000))) ||
               (step.text !== undefined ? hashText(step.text) !== step.hash : step.hash !== undefined) ||
               (step.answer !== undefined
                 ? typeof step.answer !== 'string' || hashText(step.answer) !== step.answerHash
