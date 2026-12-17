@@ -33,7 +33,7 @@ export function deliveryReview(settings: Settings, check: DeliveryCheck): Delive
     check,
     adapter,
     model: adapter === 'codex' ? settings.agents.codexReviewModel || undefined : undefined,
-    effort: check === 'changes' ? 'medium' : settings.agents.reviewReasoning,
+    effort: check === 'changes' || check === 'reader' ? 'medium' : settings.agents.reviewReasoning,
     interval: settings.review.autoSequence === false ? 0 : settings.review.sequenceEvery,
     window: settings.review.window,
   };
@@ -65,6 +65,7 @@ export function previewSettingsChanged(pack: ContextPack | null, settings: Setti
 export function reviewCost(check: DeliveryCheck, count: number) {
   if (check === 'manual') return '只调用写作助手，不自动送审';
   if (check === 'changes') return '写作 1 次，局部检查 1 次';
+  if (check === 'reader') return '写作 1 次，读者试读本章 1 次';
   return count > 1 ? '写作 1 次，精读每组 2 次，最多 ' + count + ' 组' : '写作 1 次，整章精读 2 次';
 }
 
@@ -84,10 +85,12 @@ export function recentReadingTime(
         task.adapterId === adapter &&
         task.state === 'completed' &&
         (!model || task.model === model) &&
-        (check === 'changes'
-          ? task.observation === 'selection'
+        (check === 'reader'
+          ? task.observation === 'selection' && task.readingLens === 'reader'
+          : check === 'changes'
+          ? task.observation === 'selection' && !task.readingLens && !task.readingQuestion
           : task.observation === 'manual' || task.observation === 'review') &&
-        task.calls?.length === (check === 'changes' ? 1 : 2)
+        task.calls?.length === (check === 'full' ? 2 : 1)
     )
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .slice(0, 5)
@@ -101,6 +104,6 @@ export function recentReadingTime(
   const duration =
     median < 90000 ? Math.round(median / 1000) + ' 秒' : Math.round(median / 6000) / 10 + ' 分钟';
   return (
-    '本书最近 ' + times.length + ' 次' + (check === 'changes' ? '局部检查' : '精读') + '中位用时 ' + duration
+    '本书最近 ' + times.length + ' 次' + (check === 'changes' ? '局部检查' : check === 'reader' ? '读者试读' : '精读') + '中位用时 ' + duration
   );
 }

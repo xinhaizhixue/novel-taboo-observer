@@ -1534,3 +1534,49 @@ it('交稿后不能把自动检查伪装成作者手动选段问题', async () =
   })).rejects.toThrow('手动选段');
   expect(runs).toHaveLength(0);
 });
+
+it.each([false, true])('交稿后可选独立读者，超长稿不自动加费或降成只读节选 %s', async (long) => {
+  const { project, hub, runs, file } = await fixture();
+  const queue = new DeliveryReviews(
+    project, hub, { get: async () => readingSettings } as never, () => false, () => {}
+  );
+  hub.onWriterCompleted = record => queue.enqueue(record);
+  const task = await hub.runTask({
+    role: 'writer', adapterId: 'codex', mode: 'continue', scope: [file], completionCriteria: [],
+    objective: '不要让读者提前知道的任务信息', reviewAfter: afterDelivery(readingSettings, 'reader'),
+  });
+  runs[0].finish(continueText('接到的文字。' + (long ? '甲'.repeat(6100) : '')));
+  await hub.waitForTask(task.id);
+  await vi.waitFor(() => expect(runs.length === 2 || !queue.pending).toBe(true));
+  const page = await project.readFile(file);
+  if (long) {
+    expect(runs).toHaveLength(1);
+    expect((await project.state()).reviews[0]).toMatchObject({
+      attemptedCheck: 'reader', status: 'failed', sourceWriterTaskId: task.id,
+      summary: expect.stringContaining('6,000'),
+    });
+    return;
+  }
+  expect(runs).toHaveLength(2);
+  expect(runs[1].options.prompt).toContain(page.content);
+  expect(runs[1].options.prompt).not.toContain('不要让读者提前知道');
+  expect(runs[1].options.reasoningEffort).toBe('medium');
+  runs[1].finish(JSON.stringify({ excerpt: '接到的文字。', summary: '读过', comments: [] }));
+  await vi.waitFor(() => expect(queue.pending).toBe(false));
+  const restored = new ProjectService('reopen-reader-check');
+  await restored.open(project.activeRoot);
+  const state = await restored.state();
+  expect(state.reviews).toEqual([]);
+  expect(state.agentTasks.find(x => x.checkedWriterId === task.id)).toMatchObject({
+    state: 'completed', observation: 'selection', snapshotHash: task.deliveryHashes![file],
+    readingLens: 'reader', readingRange: { start: 0, end: page.content.length },
+    readingExcerpt: { quote: '接到的文字。' },
+  });
+  await expect(hub.runObserver({
+    adapterId: 'codex', mode: 'selection', lens: 'reader', sourceWriterTaskId: 'other',
+    expectedHashes: { [file]: page.hash },
+    snapshot: { id: 'delivery', filePath: file, content: page.content, hash: page.hash, editorVersion: 1,
+      selection: { start: 0, end: page.content.length }, createdAt: new Date().toISOString() },
+  })).rejects.toThrow('本次交稿');
+  expect(runs).toHaveLength(2);
+});

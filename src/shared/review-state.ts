@@ -10,7 +10,7 @@ export function primarySources(report: ReviewReport) {
 export function readingPaths(report: ReviewReport) {
   // A local check can fail before invoking an assistant. It never replaces
   // an existing full reading on the same draft.
-  if (report.attemptedCheck === 'changes') return [];
+  if (report.attemptedCheck === 'changes' || report.attemptedCheck === 'reader') return [];
   const paths = primarySources(report).map((source) => source.filePath);
   if (paths.length) return paths;
   if (report.scope === 'sequence' && report.requestedPaths?.length) return report.requestedPaths;

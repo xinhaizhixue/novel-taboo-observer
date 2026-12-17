@@ -218,13 +218,22 @@ export class ReviewInput {
   }
 
   private async prepareSpotCheck(input: ObserverRunRequest, launch: Launch): Promise<ReadingPlan> {
-    input = { ...input, question:readingQuestion(input) };
+    const delivery = input.lens === 'reader' && !!input.sourceWriterTaskId;
+    input = { ...input, question: readingQuestion(delivery ? { ...input, sourceWriterTaskId: undefined } : input) };
     const { snapshot } = input;
     if (hashText(snapshot.content) !== snapshot.hash || !hasDraftedChapter(snapshot.content))
       throw new Error('请在当前正文里选择要检查的段落。');
     const state = await this.project.state();
     if (!state.files.some((file) => file.category === 'manuscript' && file.path === snapshot.filePath))
       throw new Error('这篇稿件不在当前作品中。');
+    if (delivery) {
+      const source = state.agentTasks.find((record) => record.id === input.sourceWriterTaskId);
+      if (source?.role !== 'writer' || source.state !== 'completed' || source.reviewAfter?.check !== 'reader' ||
+          source.changedFiles.length !== 1 || source.changedFiles[0] !== snapshot.filePath ||
+          source.deliveryHashes?.[snapshot.filePath] !== snapshot.hash ||
+          input.expectedHashes?.[snapshot.filePath] !== snapshot.hash)
+        throw Error('试读与本次交稿的版本不符，请核对。');
+    }
     if (input.mode === 'explain') {
       const note = state.comments.find((row) => row.id === input.commentId);
       input = { ...input, ...bindExplanation(input, note, state.reviews) };

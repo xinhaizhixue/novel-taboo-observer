@@ -243,7 +243,9 @@ export function ReportView({
     >
       <div className="review-report-heading">
         <h3>
-          {report.attemptedCheck === 'changes'
+          {report.attemptedCheck === 'reader'
+            ? '读者试读'
+            : report.attemptedCheck === 'changes'
             ? '改动片段'
             : report.scope === 'sequence'
             ? '联合审读'
@@ -379,7 +381,7 @@ export function ReportView({
         )}
         {!report.sourceRemoved && report.status !== 'running' && (
           <button disabled={busy} onClick={run}>
-            {report.attemptedCheck === 'changes'
+            {report.attemptedCheck === 'changes' || report.attemptedCheck === 'reader'
               ? '改用整章精读 · 2 次'
               : historyOnly
               ? '用当前稿再读'

@@ -52,7 +52,7 @@ export function planAttempt({
     selectedOnly: observer?.selectedOnly,
     readingQuestion: observer?.mode === 'selection' ? observer.question : undefined,
     readingRange:
-      observer?.mode === 'selection' && !observer.coverage && !observer.sourceWriterTaskId && spot?.length === 1
+      observer?.mode === 'selection' && !observer.coverage && (!observer.sourceWriterTaskId || observer.lens) && spot?.length === 1
         ? { start: spot[0].start, end: spot[0].end }
         : undefined,
     explanationKey: observer?.explanationKey,

@@ -389,7 +389,7 @@ export interface AgentVerifiedTextFile {
   nonWhitespaceCharacters: number;
   hash: string;
 }
-export type DeliveryCheck = 'manual'|'changes'|'full';
+export type DeliveryCheck = 'manual'|'changes'|'reader'|'full';
 export interface DeliveryReview {
   check:DeliveryCheck; adapter:AgentAdapterInfo['id']; model?:string; effort:AgentTaskRecord['reasoningEffort'];
   interval:number;window:number;
@@ -926,7 +926,7 @@ export interface ReviewReport {
   requestedPaths?:string[];
   /** Launch failures have an intended version but no read evidence. */
   requestedHashes?: Record<string, string>;
-  attemptedCheck?: 'changes' | 'full';
+  attemptedCheck?: Exclude<DeliveryCheck, 'manual'>;
   batchId?:string;
   batchPlan?:ReviewGrouping;
   recheckTargets?: RecheckTarget[];

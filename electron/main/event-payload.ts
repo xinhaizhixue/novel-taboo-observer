@@ -243,7 +243,7 @@ function review(value: Fields, row: NovelEvent) {
   lists(value, ['commentIds', 'gaps', 'omittedPaths'], label, true);
   lists(value, ['requestedPaths', 'alignmentPaths'], label);
   hashes(value, ['requestedHashes'], label);
-  if (value.attemptedCheck != null && value.attemptedCheck !== 'changes' && value.attemptedCheck !== 'full') invalid(label);
+  if (value.attemptedCheck != null && value.attemptedCheck !== 'changes' && value.attemptedCheck !== 'reader' && value.attemptedCheck !== 'full') invalid(label);
   if (value.requestedHashes != null) {
     const paths = new Set(value.requestedPaths as string[] | undefined);
     if (Object.keys(value.requestedHashes as Fields).some(file=>!paths.has(file))) invalid(label);

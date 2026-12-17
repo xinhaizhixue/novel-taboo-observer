@@ -115,3 +115,16 @@ it('整章预览识别审稿助手、精读力度和窗口变化，片段检查�
   settings.review.window++;
   expect(previewSettingsChanged(pack('full'), settings)).toBe(true);
 });
+
+it('单章试读是可选的一次请求，不能把选段和其他编辑阅读用作估计', () => {
+  const policy = deliveryReview(DEFAULT_SETTINGS, 'reader');
+  expect(policy).toMatchObject({ check: 'reader', effort: 'medium' });
+  expect(reviewCost('reader', 1)).toContain('试读本章 1 次');
+  const reader = {
+    role: 'observer', state: 'completed', observation: 'selection', readingLens: 'reader', adapterId: 'codex',
+    startedAt: '2026-01-01', calls: [{ startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:00:15Z' }],
+  } as AgentTaskRecord;
+  expect(recentReadingTime([reader, reader], 'codex', 'reader')).toContain('15 秒');
+  expect(recentReadingTime([reader, { ...reader, readingLens: 'editor' }], 'codex', 'reader')).toBe('');
+  expect(recentReadingTime([reader, reader], 'codex', 'changes')).toBe('');
+});

@@ -79,3 +79,20 @@ it('设定变化不抹掉正文的阅读记录，确认前须另作取舍。规�
   task.authorAcceptedHashes=decision.hashes;
   expect(deliveryState(book,run)).toMatchObject({accepted:true,label:'作者已验收'});
 });
+
+it('读者试读与改动检查分开，不代替精读或作者验收', () => {
+  const current = state('open');
+  current.reviews = [];
+  const writer = { ...run, reviewAfter: { check: 'reader' } } as AgentTaskRecord;
+  const result = { role: 'observer', checkedWriterId: 'writer', observation: 'selection', snapshotHash: 'current',
+    state: 'completed', readingLens: 'reader' } as AgentTaskRecord;
+  current.agentTasks = [writer, result];
+  expect(deliveryState(current, writer)).toMatchObject({ complete: false, label: '已试读本章，未精读' });
+  result.readingLens = undefined;
+  expect(deliveryState(current, writer)).toMatchObject({ complete: false, label: '待审阅' });
+  current.reviews = [{ ...state('open').reviews[0], status: 'failed', attemptedCheck: 'reader', sources: [],
+    summary: '超过试读范围' }];
+  expect(deliveryState(current, writer)).toMatchObject({
+    label: '读者试读未完成', spotError: '超过试读范围', reportIds: [], complete: false
+  });
+});

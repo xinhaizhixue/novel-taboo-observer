@@ -68,6 +68,8 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
           交付后 ·{' '}
           {record.reviewAfter.check === 'manual'
             ? '不自动审阅'
+            : record.reviewAfter.check === 'reader'
+            ? '读者试读本章'
             : record.reviewAfter.check === 'changes'
             ? '改动片段'
             : '整章精读'}

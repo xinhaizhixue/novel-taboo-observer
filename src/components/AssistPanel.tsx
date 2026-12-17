@@ -189,7 +189,7 @@ export function AssistPanel(props: Props) {
   const checkAfter: DeliveryCheck =
     mode === 'baseline'
       ? 'manual'
-      : check === 'changes' && writes.length !== 1
+      : (check === 'changes' || check === 'reader') && writes.length !== 1
       ? 'manual'
       : check ?? defaultCheck;
   const { autoSequence, sequenceEvery, window: reviewWindow } = props.settings.review;
@@ -1263,6 +1263,7 @@ export function AssistPanel(props: Props) {
                 >
                   <option value="manual">只写作，我自己读</option>
                   {writes.length === 1 && <option value="changes">只看改动片段 · 1 次</option>}
+                  {writes.length === 1 && <option value="reader">读者试读本章 · 1 次</option>}
                   <option value="full">整章精读 · 每组 2 遍</option>
                 </Select>
               </div>
@@ -1275,7 +1276,9 @@ export function AssistPanel(props: Props) {
                     {' '}
                     · {reviewName}
                     <br />
-                    {checkAfter === 'changes'
+                    {checkAfter === 'reader'
+                      ? '只读本章，不核对设定与旧意见。超过 6,000 字符不送读'
+                      : checkAfter === 'changes'
                       ? '最多查 3 处、5,600 个字符，整章待审'
                       : readPreceding
                       ? '可能连读前章，每组最多 ' + reviewWindow + ' 章，再核对资料'

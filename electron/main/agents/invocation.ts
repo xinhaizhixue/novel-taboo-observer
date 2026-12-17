@@ -43,8 +43,9 @@ export function configuredTask(input: AgentRunRequest, settings: Settings, files
     input.mode === 'baseline'
       ? 'manual'
       : input.checkAfter ?? defaultDeliveryCheck(settings.review, input, files);
-  if (!['manual', 'changes', 'full'].includes(check) || (check === 'changes' && files !== 1))
-    throw new Error('片段检查只适用于单章任务，请重新选择。');
+  if (!['manual', 'changes', 'reader', 'full'].includes(check) ||
+      ((check === 'changes' || check === 'reader') && files !== 1))
+    throw new Error('片段检查和读者试读只适用于单章任务，请重新选择。');
   const reviewAfter = input.role === 'writer' ? deliveryReview(settings, check) : undefined;
   return {
     ...input,

@@ -62,7 +62,7 @@ export class DeliveryReviews {
               protocolVersion: 4,
               requestedPaths: requested,
               requestedHashes: requestedHashes(),
-              attemptedCheck: record.reviewAfter?.check === 'changes' ? 'changes' : 'full',
+              attemptedCheck: record.reviewAfter?.check === 'changes' || record.reviewAfter?.check === 'reader' ? record.reviewAfter.check : 'full',
               createdAt: now(),
               completedAt: now(),
               summary: message,
@@ -108,7 +108,7 @@ export class DeliveryReviews {
               interval
             );
           const plan =
-            check === 'changes'
+            check === 'changes' || check === 'reader'
               ? { groups: record.changedFiles.map((file) => [file]), tooLarge: [] }
               : deliveryGroups(state.files, record.changedFiles, sequence, size, excludedChapters(record));
           for (const file of state.files) if (file.hash) versions.set(file.path, file.hash);
@@ -157,7 +157,15 @@ export class DeliveryReviews {
               createdAt: now(),
             };
             const input: ObserverRunRequest =
-              check === 'changes'
+              check === 'reader'
+                ? {
+                    ...options,
+                    mode: 'selection',
+                    lens: 'reader',
+                    expectedHashes: hashes,
+                    snapshot: { ...snapshot, selection: { start: 0, end: snapshot.content.length } },
+                  }
+                : check === 'changes'
                 ? {
                     ...options,
                     mode: 'selection',

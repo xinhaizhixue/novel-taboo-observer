@@ -34,7 +34,7 @@ export function deliveryIndex(project: ProjectState) {
   }
   const spotProblems = new Map<string, NonNullable<ProjectState['reviews']>[number]>();
   for (const row of project.reviews ?? []) {
-    if (row.stale || row.attemptedCheck !== 'changes' || !row.sourceWriterTaskId || row.status !== 'failed')
+    if (row.stale || (row.attemptedCheck !== 'changes' && row.attemptedCheck !== 'reader') || !row.sourceWriterTaskId || row.status !== 'failed')
       continue;
     const prior = spotProblems.get(row.sourceWriterTaskId);
     if (!prior || prior.createdAt <= row.createdAt) spotProblems.set(row.sourceWriterTaskId, row);
@@ -107,8 +107,10 @@ export function deliveryState(project: ProjectState, run: AgentTaskRecord, index
         ((!report.commentIds.length && !report.rechecks?.length) ||
           report.commentIds.some((id) => !related.some((c) => c.id === id))))
   );
-  const check = run.reviewAfter?.check === 'changes' ? index.spot.get(run.id) : undefined;
-  const spot = check?.snapshotHash === hashes[run.changedFiles[0]] ? check : undefined;
+  const reader = run.reviewAfter?.check === 'reader';
+  const check = reader || run.reviewAfter?.check === 'changes' ? index.spot.get(run.id) : undefined;
+  const spot = check?.snapshotHash === hashes[run.changedFiles[0]] &&
+    (reader ? check?.readingLens === 'reader' : !check?.readingLens) ? check : undefined;
   const failedLaunch = index.spotProblems.get(run.id);
   const spotError =
     !read && !closed && !accepted && !changed && !missing.length && !spot && failedLaunch?.summary;
@@ -145,9 +147,9 @@ export function deliveryState(project: ProjectState, run: AgentTaskRecord, index
     ? reportIds.length
       ? '审阅有缺口'
       : spot?.state === 'completed'
-      ? '只查过局部'
+      ? reader ? '已试读本章，未精读' : '只查过局部'
       : spot || spotError
-      ? '片段检查未完成'
+      ? reader ? '读者试读未完成' : '片段检查未完成'
       : '待审阅'
     : next;
   return {
