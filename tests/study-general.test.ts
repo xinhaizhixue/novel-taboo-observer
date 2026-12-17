@@ -42,7 +42,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
   };
   const service = new WritingWorkshop(new Notebooks(base), adapter);
   const { book } = await service.register('测试', source);
-  const launch = async (method: 'A' | 'B', retry = false) => {
+  const launch = async (method: 'A' | 'B' | 'D' | 'noLookup', retry = false) => {
     await service.start({
       id: book!.id,
       method,
@@ -138,3 +138,47 @@ it.each([true, false])('随机交换后仍然只接受有明确收益且无风�
     expect(check.parse(v(x)).adopt).toBe(false);
   expect(() => check.parse(vote('缺', '失'))).toThrow();
 });
+
+it('同一长篇原件，双方都有一次点选前文的机会，并可另测关闭主动检索的初稿', async () => {
+  const history = Array.from(
+    { length: 51 },
+    (_, i) =>
+      '【前文】' +
+      (i === 1 ? '远处特写甲。' : i === 50 ? '停笔处乙。' : '材料' + (i + 1) + '。') +
+      '日常'.repeat(260)
+  ).join('\n');
+  const prompt = '【试写】X 长篇\n【要求】往下写\n【资料】共同设定原文。\n' + history;
+  const b = await fixture(
+    (n) =>
+      [
+        '{"terms":["远处特写"],"chapters":[2],"order":"first"}',
+        '通用测试结果。',
+        '{"revise":false,"reading":"保留。"}',
+      ][n - 1],
+    prompt
+  );
+  const d = await fixture(
+    (_, question) =>
+      question.includes('这里只点要看的内容')
+        ? '{"terms":["远处特写"],"chapters":[2],"order":"first"}'
+        : '{"action":"write","text":"写作测试结果。"}',
+    prompt
+  );
+  const runB = await b.launch('B');
+  const runD = await d.launch('D');
+  expect(runB.state, runB.problem).toBe('completed');
+  expect(runD.state, runD.problem).toBe('completed');
+  expect(b.calls).toHaveLength(3);
+  expect(d.calls).toHaveLength(2);
+  for (const calls of [b.calls, d.calls]) {
+    expect(calls[0].prompt).toContain('1–51');
+    expect(calls[1].prompt).toContain('共同设定原文');
+    expect(calls[1].prompt).toContain('远处特写甲');
+    expect(calls[1].prompt).toContain('停笔处乙');
+  }
+  expect(runB.steps[0].task.historyReading?.pages).toEqual(runD.steps[0].task.historyReading?.pages);
+  const ablation = await d.launch('noLookup');
+  expect(ablation.state, ablation.problem).toBe('completed');
+  expect(d.calls).toHaveLength(3);
+  expect(d.calls[2].prompt).not.toContain('远处特写甲');
+}, 20000);

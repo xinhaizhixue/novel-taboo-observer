@@ -1,3 +1,5 @@
+import { studyReading } from '../../../src/shared/writing-study.js';
+import { historySchema, logHistory, readingDesk } from '../agents/history-desk.js';
 import { z } from 'zod';
 import { parseObject } from '../agents/structured-result.js';
 import { revisionChoice } from '../agents/revision-choice.js';
@@ -26,8 +28,35 @@ export async function generalWriting(ctx: StudyContext) {
     signal,
   } = ctx;
   const full = attempt.method === 'B';
-  const { project, target } = await studyCopy(base, brief);
-  const materials = rawMaterials(brief, full);
+  const { project, target, readPaths } = await studyCopy(base, brief);
+  let extra = '';
+  if (full && studyReading(brief).ask) {
+    const sources = await Promise.all(
+      readPaths
+        .filter((name) => name.startsWith('manuscript/'))
+        .map(async (source, order) => {
+          const { content, hash } = await project.readFile(source);
+          if (content !== brief.history[order]) throw new Error('本轮前文资料发生变更。');
+          return { source, hash, order, content };
+        })
+    );
+    const desk = readingDesk(sources, brief.intent, (brief.history.at(-1) ?? '') + '\n' + target.content);
+    const lookup = await studyTurn(
+      ctx,
+      {
+        role: 'writer',
+        stage: '查找前文',
+        version: 'read-1',
+        schema: historySchema,
+        prompt: desk.prompt,
+      },
+      desk.resolve
+    );
+    logHistory(lookup.step.task, desk.prompt, lookup.value);
+    extra = lookup.value.context;
+    lookup.step.explanation = extra || '没有要求补充前文。';
+  }
+  const materials = [rawMaterials(brief, full), extra].filter(Boolean).join('\n\n');
   const first = await studyTurn(
     ctx,
     {

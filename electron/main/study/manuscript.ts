@@ -25,10 +25,24 @@ export function assignment(brief: WritingBrief) {
 }
 
 export function rawMaterials(brief: WritingBrief, full = true) {
+  // Preserve every supplied page in ordinary comparisons. If the material
+  // itself exceeds the maximum, say what was omitted and keep original numbers.
+  let room = 80_000 - brief.references.length - brief.manuscript.length;
+  const prior: string[] = [];
+  if (full)
+    for (let i = brief.history.length - 1; i >= 0; i--) {
+      const page = '前文 ' + (i + 1) + '\n' + brief.history[i];
+      if (page.length > room) {
+        prior.unshift('前 ' + (i + 1) + ' 篇未整篇附上。未读到的事情保持未知。');
+        break;
+      }
+      prior.unshift(page);
+      room -= page.length;
+    }
   return [
     '作者要求\n' + brief.intent,
     full && brief.references && '资料\n' + brief.references,
-    ...(full ? brief.history.map((text, i) => '前文 ' + (i + 1) + '\n' + text) : []),
+    ...prior,
     '当前原稿\n' + studyChapter(brief).text,
     brief.selection && '原稿中只许改的选段\n' + brief.selection,
   ]

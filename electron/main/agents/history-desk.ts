@@ -148,7 +148,7 @@ export async function authorisedDesk(project: ProjectService, input: AgentRunReq
 }
 
 export function logHistory(
-  record: AgentTaskRecord,
+  record: Pick<AgentTaskRecord,'historyReading'|'materialSummary'|'contextSources'>,
   requests: string,
   result: ReturnType<ReturnType<typeof readingDesk>['resolve']>
 ) {

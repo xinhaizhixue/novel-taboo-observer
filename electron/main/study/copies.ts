@@ -1,3 +1,6 @@
+import { earlierFiles } from '../../../src/shared/history-grant.js';
+import { studyReading } from '../../../src/shared/writing-study.js';
+import { ContextAssembler } from '../context.js';
 import type { AgentRunRequest, AgentTaskRecord, Passage } from '../../../src/shared/types.js';
 import type { StudyAttempt, StudyItem, StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
@@ -106,6 +109,12 @@ export async function runStudioWriter(ctx: StudyContext) {
     signal,
   } = ctx;
   const { project, readPaths, target, passage } = await studyCopy(base, brief);
+  const plan = studyReading(brief);
+  const pages =
+    plan.ask && attempt.method !== 'noLookup' ? earlierFiles((await project.state()).files, target.path) : [];
+  if (pages.length && pages.length !== brief.history.length)
+    throw new Error('副本中的前文章节不完整，未发送。');
+  const chosen = plan.fitAll ? readPaths : readPaths.filter((file) => !file.startsWith('manuscript/'));
   const hub = new AgentHub(base, project, [adapter]);
   const cancel = () => void hub.cancelAll().catch(() => hub.forceStopAll());
   signal.addEventListener('abort', cancel, { once: true });
@@ -119,7 +128,8 @@ export async function runStudioWriter(ctx: StudyContext) {
     trackIntent: true,
     writePaths: [target.path],
     scope: [target.path],
-    readPaths,
+    readPaths: chosen,
+    historyGrant: pages.length ? pages.map(({ filePath, hash }) => ({ filePath, hash })) : undefined,
     passage,
     expectedHashes: { [target.path]: target.hash },
     model: attempt.model,
@@ -127,7 +137,20 @@ export async function runStudioWriter(ctx: StudyContext) {
     completionCriteria: ['保留作者明确指定的情节、语气和留白', '只修改本次授权的文字'],
   };
   try {
-    await ctx.update('Writer · 写作中');
+    if (plan.budget > 28_000) {
+      input.contextPack = await new ContextAssembler(project).build({
+        role: 'writer',
+        mode: brief.mode,
+        task: brief.intent,
+        filePath: target.path,
+        content: target.content,
+        passage,
+        readPaths: chosen,
+        writePaths: input.writePaths,
+        budget: plan.budget,
+      });
+    }
+    await ctx.update(pages.length ? 'Writer · 按需查找前文后写作' : 'Writer · 写作中');
     signal.throwIfAborted();
     const { method } = attempt;
     const task = await hub.runTask(

@@ -33,7 +33,7 @@ const orderSchema = z
     retry: z.boolean().optional(),
   })
   .strict();
-export const availableMethods: Method[] = ['D', 'A', 'B', 'noSkills', 'legacyOutput', 'routes'];
+export const availableMethods: Method[] = ['D', 'A', 'B', 'noSkills', 'legacyOutput', 'routes', 'noLookup'];
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');

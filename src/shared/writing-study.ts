@@ -80,7 +80,17 @@ export function parseBriefs(value: string): WritingBrief[] {
   });
 }
 
-export const studyMethods = ['A', 'B', 'C', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'] as const;
+export const studyMethods = [
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'noSkills',
+  'legacyOutput',
+  'routes',
+  'noLookup',
+] as const;
 export type Method = (typeof studyMethods)[number];
 export const methodLabels: Record<Method, string> = {
   A: '通用直写',
@@ -91,6 +101,7 @@ export const methodLabels: Record<Method, string> = {
   noSkills: '试验 · 关闭写作技法',
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
+  noLookup: '试验 · 不另查前文',
 };
 export interface StudyStep {
   stage: string;
@@ -183,4 +194,18 @@ export interface StudyApi {
   register(title: string, source: string): Promise<StudyStatus>;
   start(order: StudyOrder): Promise<StudyStatus>;
   stop(finishCurrent: boolean): Promise<void>;
+}
+
+export function studyReading(brief: WritingBrief) {
+  const raw = brief.manuscript.length + brief.references.length;
+  const total = brief.history.reduce((sum, page) => sum + page.length, raw);
+  const long = total > 24_000;
+  return {
+    total,
+    ask: brief.mode === 'continue' && brief.history.length > 0 && (long || brief.history.length >= 10),
+    // New chapters can select from all of the earlier text instead of forcing
+    // a 50-chapter paste. A named reference can still be included by the author.
+    fitAll: !long,
+    budget: Math.min(80_000, Math.max(28_000, raw + 8_000)),
+  };
 }

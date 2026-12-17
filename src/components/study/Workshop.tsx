@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { methodLabels, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { methodLabels, studyReading, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
 import './workshop.css';
 
@@ -215,6 +215,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
                         随写提醒在本机执行，模型调用可能消耗额度。
+                        {chosen !== 'A' && chosen !== 'noLookup' && book.items.some(x=>studyReading(x.brief).ask) &&
+                          ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">
                         <button
