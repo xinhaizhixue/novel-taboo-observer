@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFileNames } from '../lib/file-names';
 import { errorMessage } from '../lib/format';
-import { suggestedPreference, type EditExample } from '../shared/edit-examples';
+import { maxKeptExamples, suggestedPreference, type EditExample } from '../shared/edit-examples';
 import type { AuthorProfile, ViewScope } from '../shared/types';
 import { Modal } from './Modal';
+
+const pageSize = 24;
 
 export function LearnFromEdits({
   view,
@@ -21,6 +23,9 @@ export function LearnFromEdits({
   const [ids, choose] = useState<string[]>([]);
   const [note, write] = useState<string>();
   const [whole, setWhole] = useState(false);
+  const [query, filter] = useState('');
+  const [limit, show] = useState(pageSize);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
     window.workbench
@@ -35,7 +40,16 @@ export function LearnFromEdits({
       active = false;
     };
   }, [view.projectId, view.workId, view.localCopyId, view.projectRoot]);
-  const picked = rows?.filter((r) => ids.includes(r.id)) ?? [];
+  const picked = useMemo(() => rows?.filter((r) => ids.includes(r.id)) ?? [], [rows, ids]);
+  const sampled = useMemo(() => rows?.filter((r) => r.keptCount) ?? [], [rows]);
+  const matches = useMemo(() => {
+    const find = query.trim();
+    if (!rows || !find) return rows ?? [];
+    return rows.filter((r) => r.before.includes(find) || r.after.includes(find) || r.action.includes(find));
+  }, [query, rows]);
+  const group = matches.slice(0, limit);
+  // A different search must never leave a checked passage hidden on confirmation.
+  const visible = [...picked.filter((row) => !group.includes(row)), ...group];
   const several = new Set(picked.map((row) => row.chapterKey)).size > 1;
   const possible = suggestedPreference(picked);
   const text = note ?? possible;
@@ -55,7 +69,7 @@ export function LearnFromEdits({
   };
   return (
     <Modal title="从改稿里选偏好" onClose={onClose} locked={busy}>
-      <p>仅在本机比对最近十二章的交稿和保存稿。勾选值得沿用的例子。保留下来的句子也可以选。</p>
+      <p>仅在本机比对最近有交付的十二章。每章核对最后一次交稿与保存稿，你也可以选保留下来的原话。</p>
       {!rows && !error && <p role="status">正在核对交稿与现稿…</p>}
       {rows && !rows.length && (
         <p>
@@ -64,8 +78,31 @@ export function LearnFromEdits({
       )}
       {!!rows?.length && (
         <>
-          <div className="edit-examples" role="group" aria-label="选择改稿依据">
-            {rows.map((row) => (
+          {sampled.map((row) => (
+            <p key={row.id} className="muted">
+              {chapterLabel(row.filePath)}有 {row.keptCount} 处保留。按位置取 {maxKeptExamples}{' '}
+              处供查找，改动另列。
+            </p>
+          ))}
+          {rows.length > pageSize && (
+            <label>
+              查找交稿或现稿中的文字
+              <input
+                type="search"
+                value={query}
+                disabled={busy}
+                placeholder="搜一句话，或输入“删除”“精简”等"
+                onChange={(e) => {
+                  filter(e.target.value);
+                  show(pageSize);
+                  if (list.current) list.current.scrollTop = 0;
+                }}
+              />
+            </label>
+          )}
+          {!matches.length && <small role="status">没有匹配的例子。已选的依据仍会保留。</small>}
+          <div className="edit-examples" role="group" aria-label="选择改稿依据" ref={list}>
+            {visible.map((row) => (
               <label key={row.id}>
                 <input
                   type="checkbox"
@@ -79,14 +116,19 @@ export function LearnFromEdits({
                 />
                 <span>
                   <small>
-                    {chapterLabel(row.filePath)} · {row.action} · {row.writerHash.slice(0, 8)} →{' '}
-                    {row.currentHash.slice(0, 8)}
+                    {chapterLabel(row.filePath)} · {row.action} · 交稿位置 {row.from + 1} ·{' '}
+                    {row.writerHash.slice(0, 8)} → {row.currentHash.slice(0, 8)}
                   </small>
                   <span>交稿　{row.before}</span>
                   {row.after !== row.before && <span>现稿　{row.after || '（已删除）'}</span>}
                 </span>
               </label>
             ))}
+            {matches.length > limit && (
+              <button type="button" disabled={busy} onClick={() => show(limit + pageSize)}>
+                继续看 · 还有 {matches.length - limit} 处
+              </button>
+            )}
           </div>
           <label>
             今后遇到什么情况，可以怎么写？已选 {ids.length} / 6

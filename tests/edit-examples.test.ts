@@ -132,3 +132,50 @@ it('本机交稿与作者保存版本可重复核验，选定才用，不复制�
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('章末保留和较晚的改动都可选择。现稿的保留、删除也要注明版本与位置', () => {
+  const lines = Array.from({ length: 53 }, (_, i) => '单独的交付标记第' + i + '条。');
+  const start = lines.join('\n\n');
+  const now = lines.map((line, i) => (i === 21 ? '' : i % 2 ? line + '补字。' : line)).join('\n\n');
+  const found = editExamples('', start, now);
+  expect(found.some((r) => r.before === lines[51] && r.after.endsWith('补字。'))).toBe(true);
+  const rows = found.map((r, i) => ({
+    ...r,
+    id: String(i),
+    filePath: file,
+    chapterKey: 'one',
+    writerHash: hashText(start),
+    currentHash: hashText(now),
+  }));
+  const last = rows.find((r) => r.before === lines[52])!;
+  expect(last?.action).toBe('仍在原处');
+  const removed = rows.find((r) => r.before === lines[21])!;
+  expect(removed?.action).toBe('删除');
+  const selected = ruleFromExamples(rows, {
+    ids: [last.id, removed.id],
+    scope: 'chapter',
+    text: '测试习惯',
+  }).evidence;
+  expect(selected).toHaveLength(2);
+  for (const [i, row] of [last, removed].entries()) {
+    expect(selected[i]).toContain('交稿 ' + row.writerHash + ' · 位置 ' + (row.from + 1));
+    expect(selected[i]).toContain('现稿 ' + row.currentHash + ' · 位置 ' + (row.to + 1));
+  }
+  expect(selected[0]).toContain('作者选为保留示例');
+  expect(selected[1]).toContain('此处已删');
+  expect(selected.join('\n')).not.toContain(lines[50]);
+});
+
+it('极长的分行稿仅为保留示例取样，保留首尾和短对白，删除与改写照常列出', () => {
+  const lines = Array.from({ length: 3200 }, (_, i) => (i === 0 ? '“好。”' : '字' + i));
+  const start = lines.join('\n');
+  lines[78] = '替换';
+  const found = editExamples('', start, lines.join('\n'));
+  const kept = found.filter((r) => r.action === '仍在原处');
+  expect(found).toHaveLength(1025);
+  expect(found[0].before).toBe('字78');
+  expect(kept[0]).toMatchObject({ before: '“好。”', keptCount: 3199 });
+  expect(kept.at(-1)?.after).toBe('字3199');
+  expect(kept.filter((r) => r.keptCount)).toHaveLength(1);
+  expect(new Set(kept.map((r) => r.to)).size).toBe(1024);
+});

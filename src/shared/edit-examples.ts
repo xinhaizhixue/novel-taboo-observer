@@ -1,7 +1,11 @@
 import { roundDiff } from './round-diff.js';
 import { readingText } from './manuscript.js';
 
+export const maxKeptExamples = 1024;
+
 export interface EditExample {
+  /** Present once per chapter only if the unchanged lines had to be sampled. */
+  keptCount?: number;
   id: string;
   filePath: string;
   chapterKey: string;
@@ -47,24 +51,30 @@ export function editExamples(original: string, delivered: string, saved: string)
   }
   let a = 0,
     b = 0;
-  const rows: Pick<EditExample, 'before' | 'after' | 'from' | 'to' | 'action'>[] = [];
+  const rows: Pick<EditExample, 'before' | 'after' | 'from' | 'to' | 'action' | 'keptCount'>[] = [];
   const kept: typeof rows = [];
+  // Visit the entire delivery in order. Only advance past the spans that
+  // cannot own this or any later offset, even when reading an entire book.
+  let span = 0;
   const add = (left: string, right: string, from: number, to: number) => {
+    while (span < spans.length && spans[span].end <= from) span++;
     const before = left.trim(),
       after = right.trim();
     if (
       !before ||
-      original.includes(before) ||
       before.length > 360 ||
       after.length > 360 ||
       /^\s*#/mu.test(before + '\n' + after) ||
-      !spans.some((p) => from >= p.start && from + before.length <= p.end) ||
+      !spans[span] ||
+      from < spans[span].start ||
+      from + before.length > spans[span].end ||
+      original.includes(before) ||
       !delivered.startsWith(before, from) ||
       !saved.startsWith(after, to)
     )
       return;
     if (before === after) {
-      if (kept.length >= 2 || before.length < 8) return;
+      if (!/[\p{L}\p{N}]/u.test(before)) return;
       kept.push({ before, after, from, to, action: '仍在原处' });
     } else if (before.replace(/\s/gu, '') !== after.replace(/\s/gu, '')) {
       rows.push({ before, after, from, to, action: action(before, after) });
@@ -73,20 +83,26 @@ export function editExamples(original: string, delivered: string, saved: string)
   const lead = (s: string) => s.length - s.trimStart().length;
   for (const part of roundDiff(masked, readingText(saved))) {
     if (part.changed) add(part.before, part.after, a + lead(part.before), b + lead(part.after));
-    else if (kept.length < 2) {
+    else {
       let delta = 0;
       for (const line of part.before.split('\n')) {
         const at = delta + lead(line);
         add(line, line, a + at, b + at);
         delta += line.length + 1;
-        if (kept.length >= 2) break;
       }
     }
     a += part.before.length;
     b += part.after.length;
-    if (rows.length >= 8) break;
   }
-  return [...rows, ...kept];
+  // Changes are already bounded by roundDiff. A chapter of one-word lines
+  // could otherwise turn into thousands of IPC rows with duplicate hashes.
+  if (kept.length <= maxKeptExamples) return [...rows, ...kept];
+  const sample = Array.from(
+    { length: maxKeptExamples },
+    (_, index) => kept[Math.floor((index * (kept.length - 1)) / (maxKeptExamples - 1))]
+  );
+  sample[0].keptCount = kept.length;
+  return [...rows, ...sample];
 }
 
 // A description of repeated edits is a possible preference, never evidence

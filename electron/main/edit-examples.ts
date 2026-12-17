@@ -117,11 +117,12 @@ export function ruleFromExamples(rows: EditExample[], input: EditSelection) {
       [
         r.filePath + ' · ' + r.action,
         '交稿 ' + r.writerHash + ' · 位置 ' + (r.from + 1) + '\n' + r.before,
-        r.after === r.before
-          ? '作者选为保留示例'
-          : r.after
-            ? '现稿 ' + r.currentHash + ' · 位置 ' + (r.to + 1) + '\n' + r.after
-            : '现稿 ' + r.currentHash + ' · 此处已删',
+        '现稿 ' +
+          r.currentHash +
+          ' · 位置 ' +
+          (r.to + 1) +
+          '\n' +
+          (r.after === r.before ? '作者选为保留示例' : r.after || '此处已删'),
       ].join('\n')
     ),
   };

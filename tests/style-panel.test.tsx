@@ -239,3 +239,43 @@ it('纠正已采用的改稿偏好时，版本、位置和两份原话仍属同�
   await press('保存修改');
   expect(save.mock.calls[0][0]).toMatchObject({ text: '偶尔用。', evidence });
 });
+
+it('可以找到末段和删除过的原话，筛选时不丢掉也不藏起已选的依据', async () => {
+  const samples = Array.from({ length: 68 }, (_, i) => ({
+    id: 'e' + i,
+    filePath: one,
+    chapterKey: 'work',
+    writerHash: 'before',
+    currentHash: 'after',
+    from: i,
+    to: i,
+    before: i === 65 ? '删除以前的原话' : '文中第' + i + '处标记',
+    after: i === 65 ? '' : '文中第' + i + '处标记',
+    action: i === 65 ? ('删除' as const) : ('仍在原处' as const),
+  }));
+  vi.spyOn(window.workbench, 'getEditExamples').mockResolvedValue(samples);
+  await draw(rule());
+  await press('从改稿里选偏好');
+  const labels = () => [...document.querySelectorAll<HTMLLabelElement>('.edit-examples label')];
+  expect(labels().length).toBeLessThan(samples.length);
+  const input = document.querySelector<HTMLInputElement>('[role=dialog] input[type=search]')!;
+  const search = async (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await search('第67处');
+  expect(labels()).toHaveLength(1);
+  await act(async () => labels()[0].querySelector('input')!.click());
+  await search('删除以前');
+  expect(labels()).toHaveLength(2);
+  expect(document.querySelector('.edit-examples input:checked')?.closest('label')?.textContent).toContain(
+    '第67处'
+  );
+  expect(document.querySelector('.edit-examples')?.textContent).toContain('已删除');
+  await search('完全不匹配');
+  expect(labels()).toHaveLength(1);
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('没有匹配');
+  await search('');
+  expect(labels().some((label) => label.textContent?.includes('第67处'))).toBe(true);
+});
