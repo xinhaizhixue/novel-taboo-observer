@@ -40,3 +40,12 @@ it('拒绝不存在、指向别章或同时知情和不知情的记录', () => {
     expect(() => parseBriefs(brief + record)).toThrow();
   }
 });
+
+it('长篇允许封存、分批执行，逐章建立版本链，不允许混入外来前文', () => {
+  const bodies = Array.from({ length: 52 }, (_, i) => '【试写】' + i + ' 标题\n【要求】任务').join('\n');
+  expect(() => parseBriefs(bodies)).toThrow();
+  expect(parseBriefs('【连载】共同前史 51\n' + bodies).at(-1)?.series).toEqual({ chapter: 52, common: 51 });
+  expect(() => parseBriefs('【连载】共同前史 52\n' + bodies)).toThrow();
+  expect(() => parseBriefs('【连载】分线\n' + bodies + '\n【前文】错误')).toThrow();
+  expect(() => parseBriefs('【连载】分线\n' + bodies + '\n【原稿】错误')).toThrow();
+});

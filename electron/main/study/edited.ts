@@ -1,5 +1,5 @@
 import { lstat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { StudyItem, StudyStep } from '../../../src/shared/writing-study.js';
 import { quickRead } from '../agents/quick-read.js';
 import { craft } from '../agents/writer-craft.js';
@@ -37,8 +37,21 @@ export function sourceDraft(row: StudyItem, model: string, effort: string) {
 
 export async function checkedDraft(base: string, row: StudyItem, model: string, effort: string) {
   const draft = sourceDraft(row, model, effort);
-  const issue = '与写作助手交稿的本机副本不符，停止审改。';
-  const root = join(await checkedPath(base, 'copies'), draft.step.copyFolder!);
+  await verifyPage(base, draft.step, studyChapter(row.brief).path);
+  return draft;
+}
+
+export async function verifyPage(base: string, step: StudyStep, chapterPath: string) {
+  const issue = '与已交稿的本机副本不符，停止读取。';
+  if (
+    !step.copy ||
+    !step.copyFolder ||
+    !/^book-[0-9a-f-]{36}$/.test(step.copyFolder) ||
+    !step.text ||
+    hashText(step.text) !== step.hash
+  )
+    throw Error(issue);
+  const root = join(await checkedPath(base, 'copies'), step.copyFolder);
   if (!(await lstat(root)).isDirectory()) throw Error(issue);
   const read = async (path: string) =>
     readLimitedText(await checkedPath(root, path), {
@@ -48,27 +61,32 @@ export async function checkedDraft(base: string, row: StudyItem, model: string, 
       singleLink: true,
     });
   if (
-    JSON.parse(await read('.novel/manifest.json')).projectId !== draft.step.copy ||
-    (await read(studyChapter(row.brief).path)) !== draft.text
+    JSON.parse(await read('.novel/manifest.json')).projectId !== step.copy ||
+    (await read(chapterPath)) !== step.text
   )
     throw Error(issue);
-  return draft;
+  return step.text;
 }
 
 /** Keep the Writer delivery immutable even if a revision wins. The decision is a current-version recheck, never a research vote. */
-export async function editDraft(ctx: StudyContext) {
+export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
   const { item, attempt, base, signal } = ctx;
   const { brief } = item;
-  const { step, text } = await checkedDraft(base, item, attempt.model, attempt.effort);
+  const { step, text } = ownDraft
+    ? { step: ownDraft, text: await verifyPage(base, ownDraft, studyChapter(brief).path) }
+    : await checkedDraft(base, item, attempt.model, attempt.effort);
   const { project, target: draft } = await studyCopy(base, { ...brief, selection: undefined }, text);
   const initial: StudyStep = {
-    stage: '初稿',
+    stage: ownDraft ? '审改副本' : '初稿',
     text,
     hash: draft.hash,
     copy: project.activeManifest.projectId,
+    copyFolder: basename(project.activeRoot),
     inherited: step.task.id,
     task: { ...step.task, id: uid('reuse'), usage: undefined, calls: [], promptCharacters: 0 },
-    explanation: '逐字沿用本题写作助手的首次交稿。写作费用计在初稿。',
+    explanation: ownDraft
+      ? '逐字沿用本条连载的首次交稿。'
+      : '逐字沿用本题写作助手的首次交稿。写作费用计在初稿。',
   };
   attempt.steps.push(initial);
   attempt.finalHash = draft.hash;

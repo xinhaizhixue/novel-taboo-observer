@@ -17,6 +17,10 @@ const briefSchema = z
     selection: z.string().optional(),
     mode: z.enum(['continue', 'polish', 'rewrite', 'dialogue', 'expand', 'compress']),
     history: z.string().array(),
+    series: z
+      .object({ chapter: z.number().int().min(1).max(64), common: z.number().int().min(0).max(63) })
+      .strict()
+      .optional(),
     preference: z.string().min(1).max(800).optional(),
     memories: z.array(z.string()).max(12).optional(),
   })
@@ -69,7 +73,7 @@ const stored = z.object({
         .passthrough()
     )
     .min(1)
-    .max(24),
+    .max(64),
 });
 const maxBytes = 48 * 1024 * 1024;
 const damaged = '试写记录已变化或无法完整核对，保留原件，请先检查。';
@@ -124,7 +128,22 @@ export class Notebooks {
     }
     if (book.id !== id || new Set(book.items.map((row) => row.brief.number)).size !== book.items.length)
       throw new Error(damaged);
-    for (const item of book.items) {
+    const first = book.items[0].brief.series;
+    if ((!first && book.items.length > 24) || (first && first.common >= book.items.length))
+      throw Error(damaged);
+    for (const [index, item] of book.items.entries()) {
+      const serial = item.brief.series;
+      if (
+        first
+          ? !serial ||
+            serial.chapter !== index + 1 ||
+            serial.common !== first.common ||
+            item.brief.history.length ||
+            item.brief.mode !== 'continue' ||
+            item.brief.manuscript
+          : serial
+      )
+        throw Error(damaged);
       if (item.hash !== briefDigest(item.brief)) throw new Error(damaged);
       for (const attempt of item.attempts) {
         if (

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   studyMethods,
+  reuseDraft,
   type Method,
   type StudyApi,
   type StudyAttempt,
@@ -15,6 +16,7 @@ import type { AgentAdapter } from '../agents/adapter.js';
 import { type StudyContext, runStudioWriter } from './copies.js';
 import { editDraft, sourceDraft } from './edited.js';
 import { generalWriting } from './general.js';
+import { checkOrder, editSeries, withHistory } from './series.js';
 import { Notebooks } from './notebooks.js';
 
 interface Batch {
@@ -49,7 +51,8 @@ export const availableMethods: Method[] = [
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
-  if (context.attempt.method === 'E') return editDraft(context);
+  if (context.attempt.method === 'E')
+    return reuseDraft(context.item.brief) ? editDraft(context) : editSeries(context);
   if (['A', 'B'].includes(context.attempt.method)) return generalWriting(context);
   const initial = await runStudioWriter(context);
   context.attempt.finalHash = initial.hash;
@@ -104,8 +107,9 @@ export class WritingWorkshop implements StudyApi {
       const book = await this.store.get(order.id);
       const rows = book.items.filter((row) => order.numbers.includes(row.brief.number));
       if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
+      checkOrder(book, rows, order);
       for (const row of rows) {
-        if (order.method === 'E') sourceDraft(row, order.model, order.effort);
+        if (order.method === 'E' && reuseDraft(row.brief)) sourceDraft(row, order.model, order.effort);
         if (
           (order.method === 'noPreference' && !row.brief.preference) ||
           (order.method === 'noMemory' && !row.brief.memories?.length)
@@ -161,7 +165,16 @@ export class WritingWorkshop implements StudyApi {
       await update(attempt.stage);
       try {
         signal.throwIfAborted();
-        await this.execute({ base: this.store.base, adapter: this.adapter, item, attempt, signal, update });
+        const materialized = await withHistory(this.store.base, batch.book, item, attempt);
+        signal.throwIfAborted();
+        await this.execute({
+          base: this.store.base,
+          adapter: this.adapter,
+          item: materialized,
+          attempt,
+          signal,
+          update,
+        });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
           ['B', 'E'].includes(method) &&

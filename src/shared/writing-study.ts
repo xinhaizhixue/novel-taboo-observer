@@ -18,6 +18,8 @@ export interface WritingBrief {
   intent: string;
   references: string;
   history: string[];
+  /** A series starts at 1. A shared prefix can precede independent branches. */
+  series?: { chapter: number; common: number };
   preference?: string;
   memories?: string[];
   manuscript: string;
@@ -32,10 +34,15 @@ export function parseBriefs(value: string): WritingBrief[] {
   const records = editorText(value)
     .trim()
     .split(/^【试写】/m);
-  if (records.shift() || !records.length || records.length > 24)
-    throw new Error('每篇用“【试写】编号 书名”起头，一批最多二十四篇。');
+  const prefix = records.shift()?.trim();
+  const serial = prefix?.match(/^【连载】(?:分线|共同前史\s+([1-9]\d?))$/);
+  const common = Number(serial?.[1] ?? 0);
+  if ((prefix && !serial) || !records.length || records.length > (serial ? 64 : 24))
+    throw new Error('每篇用“【试写】编号 书名”起头，独立试写最多二十四篇，连载最多六十四章。');
+  if (serial && (records.length < 2 || common >= records.length))
+    throw Error('连载至少两章，共同前史后须留出续写任务。');
   const numbers = new Set<string>();
-  return records.map((record) => {
+  return records.map((record, index) => {
     const [header, ...rest] = record.trim().split('\n');
     const parts = header.match(/^([A-Za-z0-9_-]{1,32})\s+(.{1,80})$/u);
     if (!parts || numbers.has(parts[1])) throw new Error('请核对编号和书名。每个编号在本批只能用一次。');
@@ -83,6 +90,8 @@ export function parseBriefs(value: string): WritingBrief[] {
       throw new Error(number + ' 前文须有正文，单篇资料与原稿各不超过两万字符。');
     const preference = map.get('本书偏好');
     if (preference && preference.length > 800) throw Error('请把本书偏好控制在八百字以内。');
+    if (serial && (history.length || memories.length || mode !== 'continue' || manuscript))
+      throw Error('连载逐章沿用存稿。只填章题、要求、资料或本书偏好，不能另填前文或原稿。');
     memoryNotes(memories, history);
     return {
       number,
@@ -93,6 +102,7 @@ export function parseBriefs(value: string): WritingBrief[] {
       selection,
       mode,
       history,
+      ...(serial ? { series: { chapter: index + 1, common } } : {}),
       ...(preference ? { preference } : {}),
       ...(memories.length ? { memories } : {}),
     };
@@ -184,6 +194,7 @@ export interface StudyAttempt {
   stage: string;
   problem?: string;
   finalHash?: string;
+  priorChapters?: Array<{ number: string; method: Method; attempt: string; hash: string }>;
   comparisonSide?: 'left' | 'right';
   steps: StudyStep[];
 }
@@ -233,4 +244,18 @@ export function studyReading(brief: WritingBrief) {
     fitAll: !long,
     budget: Math.min(80_000, Math.max(28_000, raw + 8_000)),
   };
+}
+
+export function seriesEligible(brief: WritingBrief, method: Method) {
+  const serial = brief.series;
+  if (!serial) return true;
+  return serial.chapter <= serial.common
+    ? method === 'noLookup'
+    : ['D', 'B', 'E', 'noLookup'].includes(method);
+}
+
+/** Serial stories have independent histories. On the first chapter after a common history
+ * the two evaluation arms can still share a byte-identical delivery. */
+export function reuseDraft(brief: WritingBrief) {
+  return !brief.series || (brief.series.common > 0 && brief.series.chapter === brief.series.common + 1);
 }

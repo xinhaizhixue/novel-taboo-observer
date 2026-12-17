@@ -58,6 +58,9 @@ export function BriefEditor({
       <p>
         默认接写。另起一行加【写法】可选重写、对白、润色、扩写或压缩。加【选段】可将修改限制在原稿中一处。下一篇同样从【试写】开始。
       </p>
+      <p>
+        若要连载，先单独写一行【连载】分线，再按顺序列出各章要求。若要共用开头，可改为【连载】共同前史 10（数字为共用章数）。
+      </p>
       <p aria-live="polite" className={invalid ? 'study-bad' : ''}>
         {invalid || confirmation}
       </p>
@@ -81,7 +84,7 @@ export function BriefView({ item }: { item: StudyItem }) {
       <p className="study-intent">{brief.intent}</p>
       <details>
         <summary>
-          查看共同资料 · 前文 {brief.history.length} 章 · 起稿 {manuscriptCharacters(brief.manuscript)} 字 ·{' '}
+          查看共同资料 · 前文 {brief.series?brief.series.chapter-1:brief.history.length} 章 · 起稿 {manuscriptCharacters(brief.manuscript)} 字 ·{' '}
           {hash.slice(0, 12)}
         </summary>
         {brief.references && (
@@ -127,6 +130,11 @@ export function AttemptView({ attempt }: { attempt: StudyAttempt }) {
         {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.stage} ·{' '}
         {new Date(attempt.started).toLocaleTimeString()}
       </p>
+      {attempt.priorChapters && attempt.priorChapters.length > 0 && (
+        <details><summary>已核实沿用的 {attempt.priorChapters.length} 章</summary>
+          {attempt.priorChapters.map(x=><p key={x.number}>{x.number}　{methodLabels[x.method]} · {x.hash.slice(0,12)}</p>)}
+        </details>
+      )}
       {attempt.problem && (
         <p role="alert" className="study-bad">
           {attempt.problem}

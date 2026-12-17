@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { readingNotes } from '../../../src/shared/study-memory.js';
 import type { AgentRunRequest, FileReadResult, Passage } from '../../../src/shared/types.js';
 import type { StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
@@ -115,6 +116,7 @@ export async function publishProse(
   step.hash = saved.hash;
   step.text = saved.content;
   step.copy = project.activeManifest.projectId;
+  step.copyFolder = basename(project.activeRoot);
   step.localHints = proofHints(saved.content, 'submission').map((row) => row.reason + ' · ' + row.quote);
   return saved;
 }

@@ -1,0 +1,98 @@
+import {
+  type StudyAttempt,
+  type StudyItem,
+  type StudyNotebook,
+  type StudyOrder,
+  seriesEligible,
+} from '../../../src/shared/writing-study.js';
+import { uid } from '../utils.js';
+import { type StudyContext, runStudioWriter, studyChapter } from './copies.js';
+import { editDraft, verifyPage } from './edited.js';
+
+function priorAttempt(row: StudyItem, order: Pick<StudyOrder, 'method' | 'model' | 'effort'>) {
+  const serial = row.brief.series!;
+  const method = serial.chapter <= serial.common ? 'noLookup' : order.method;
+  return row.attempts.find(
+    (a) =>
+      a.state === 'completed' &&
+      a.method === method &&
+      a.model === order.model &&
+      a.effort === order.effort &&
+      a.briefHash === row.hash &&
+      a.finalHash
+  );
+}
+
+export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyOrder) {
+  const queued = new Set(rows);
+  for (const row of rows) {
+    const series = row.brief.series;
+    if (!series) continue;
+    if (!seriesEligible(row.brief, order.method))
+      throw Error('请先以不另查前文的写作助手完成共同前史，再分别续写。');
+    for (const earlier of book.items.slice(0, series.chapter - 1)) {
+      if (!queued.has(earlier) && !priorAttempt(earlier, order))
+        throw Error('连载须按同一模型、推理力度和本组存稿顺序完成。请先写完 ' + earlier.brief.number + '。');
+    }
+  }
+}
+
+/** Reassemble, don't duplicate, the history in the notebook. Never use a trial, a
+ * different branch or an unverified revision to supply the next chapter. */
+export async function withHistory(
+  base: string,
+  book: StudyNotebook,
+  item: StudyItem,
+  attempt: StudyAttempt
+): Promise<StudyItem> {
+  const { series } = item.brief;
+  if (!series) return item;
+  const history: string[] = [];
+  const prior: NonNullable<StudyAttempt['priorChapters']> = [];
+  for (const row of book.items.slice(0, series.chapter - 1)) {
+    const a = priorAttempt(row, attempt);
+    const step = a?.steps
+      .slice()
+      .reverse()
+      .find((s) => s.hash === a.finalHash && s.copy && s.text);
+    if (
+      !a ||
+      !step ||
+      !step.hash ||
+      JSON.stringify(a.priorChapters) !== JSON.stringify(prior) ||
+      (['B', 'E'].includes(a.method) &&
+        !a.steps.some((s) => s.reviewedHash === a.finalHash && s.task.state === 'completed'))
+    )
+      throw Error('无法核实本组前文的版本与来源，未继续创作。');
+    const target = studyChapter({ ...row.brief, history });
+    history.push(await verifyPage(base, step, target.path));
+    prior.push({ number: row.brief.number, method: a.method, attempt: a.id, hash: step.hash });
+  }
+  if (
+    item.attempts.some(
+      (a) =>
+        a.method === attempt.method &&
+        a.priorChapters &&
+        JSON.stringify(a.priorChapters) !== JSON.stringify(prior)
+    )
+  )
+    throw Error('重试时前文有变化，请检查。');
+  attempt.priorChapters = prior;
+  return { ...item, brief: { ...item.brief, history } };
+}
+
+export async function editSeries(ctx: StudyContext) {
+  const prior = ctx.item.attempts
+    .filter((a) => a.id !== ctx.attempt.id && a.method === ctx.attempt.method)
+    .flatMap((a) => a.steps)
+    .find((s) => s.stage === '初稿' && ['kept', 'completed'].includes(s.task.state));
+  if (!prior) return editDraft(ctx, await runStudioWriter(ctx));
+  await verifyPage(ctx.base, prior, studyChapter(ctx.item.brief).path);
+  const first = {
+    ...prior,
+    task: { ...prior.task, id: uid('reuse'), calls: [], usage: undefined },
+    inherited: prior.task.id,
+  };
+  ctx.attempt.steps.push(first);
+  await editDraft(ctx, first);
+}

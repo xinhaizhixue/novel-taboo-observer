@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { methodLabels, studyReading, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
 import './workshop.css';
 
@@ -55,7 +55,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
       ?.attempts.filter((attempt) => attempt.method === chosen) ?? [];
   const tried = item && has(item.brief.number);
   const retry = !!tried?.length && !tried.some((x) => x.state === 'completed');
-  const remaining = book?.items.filter((x) => !has(x.brief.number).length).map((x) => x.brief.number) ?? [];
+  const remaining = book?.items.filter((x) => seriesEligible(x.brief,chosen) && !has(x.brief.number).length).slice(0,24).map((x) => x.brief.number) ?? [];
   const start = (numbers: string[], again = false) => {
     if (!book || !chosen) return;
     void receive(() =>
@@ -154,6 +154,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
             book && (
               <>
                 <section className="study-settings">
+                  {item.brief.series && <p>连载第 {item.brief.series.chapter} 章 · {item.brief.series.common ? '共同前史 '+item.brief.series.common+' 章用「不另查前文」生成，随后各自续写。' : '只沿用本组前文，审改组独立写初稿。'} 每批至多二十四章。</p>}
                   <div className="study-row">
                     <strong>Codex CLI</strong>
                     <input
@@ -209,7 +210,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {chosen === 'E'
+                        {chosen === 'E' && !reuseDraft(item.brief)
+                          ? '先依本组前文创作一稿，再试读并按需试改与复核。每章 2 至 4 次请求。'
+                          : chosen === 'E'
                           ? '核对同条件初稿，另存副本试读。开篇只读正文，有资料时兼查衔接。允许把有依据的意见送改一次，再匿名复核两稿。新增 1 至 3 次请求。'
                           : chosen === 'B'
                           ? '通用模型读完整资料、写作、自查。必要时试改一次，匿名复核后取舍。每篇 2 至 4 次请求。'
@@ -217,13 +220,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
                         随写提醒在本机执行，模型调用可能消耗额度。
-                        {chosen !== 'A' && chosen !== 'E' && chosen !== 'noLookup' && book.items.some(x=>studyReading(x.brief).ask) &&
+                        {chosen !== 'A' && chosen !== 'noLookup' && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">
                         <button
                           className="study-main"
-                          disabled={busy || !observer || (!!tried?.length && !retry)}
+                          disabled={busy || !observer || !seriesEligible(item.brief,chosen) || (!!tried?.length && !retry)}
                           onClick={() => start([item.brief.number], retry)}
                         >
                           {retry ? '按原条件重试本篇' : '试写本篇'}

@@ -58,7 +58,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
     await service.idle();
     return (await service.state()).book!.items[0].attempts.at(-1)!;
   };
-  return { calls, launch, base };
+  return { calls, launch, base, service, id: book!.id };
 }
 const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
@@ -286,4 +286,68 @@ it('现场核对原稿，被外部修改时不发送旧版本', async () => {
   expect(result.state).toBe('failed');
   expect(result.problem).toContain('副本不符');
   expect(calls).toHaveLength(1);
+});
+
+const pair = '\n【试写】X 甲\n【要求】开篇\n【试写】Y 乙\n【要求】接写';
+const start = { observer: true, model: 'mock', effort: 'medium' as const, numbers: ['X', 'Y'] };
+it('连载沿用各自的前章定稿并回读审阅，不串组也不能跳章', async () => {
+  const { service, id, calls } = await fixture(
+    (n) =>
+      [
+        '通用首章。',
+        '{"revise":false,"reading":"保留"}',
+        '通用二章。',
+        '{"revise":false,"reading":"保留"}',
+        firstDraft,
+        report(),
+        firstDraft,
+        report(),
+      ][n - 1],
+    '【连载】分线' + pair
+  );
+  await expect(service.start({ ...start, id, method: 'B', numbers: ['Y'] })).rejects.toThrow('顺序');
+  for (const method of ['B', 'E'] as const) {
+    await service.start({ ...start, id, method });
+    await service.idle();
+    const items = (await service.state(id)).book!.items;
+    const x = items[0].attempts.at(-1)!;
+    const y = items[1].attempts.at(-1)!;
+    expect(x.state, x.problem).toBe('completed');
+    expect(y?.state, y?.problem).toBe('completed');
+    expect(y.priorChapters).toEqual([{ number: 'X', method, attempt: x.id, hash: x.finalHash }]);
+    expect(y.steps.some((s) => s.reviewedHash === y.finalHash)).toBe(true);
+    expect(items[1].brief.history).toEqual([]);
+  }
+  expect(calls[2].prompt).toContain('通用首章');
+  expect(calls[6].prompt).toContain('改句。');
+  expect(calls[6].prompt).not.toContain('通用首章');
+});
+it('共同前史只存一次，分线首章共用 D 初稿，原始文件变化阻断后续分支', async () => {
+  const { service, id, calls, base } = await fixture(
+    (n) => (n === 3 ? report() : firstDraft),
+    '【连载】共同前史 1' + pair
+  );
+  const fork = { ...start, id, numbers: ['Y'] };
+  await expect(service.start({ ...start, id, method: 'D' })).rejects.toThrow('共同前史');
+  await service.start({ ...start, id, numbers: ['X'], method: 'noLookup' });
+  await service.idle();
+  await expect(service.start({ ...fork, method: 'D', model: 'different' })).rejects.toThrow('顺序');
+  for (const method of ['D', 'E'] as const) {
+    await service.start({ ...fork, method });
+    await service.idle();
+  }
+  const [x, y] = (await service.state(id)).book!.items;
+  const [d, e] = y.attempts;
+  expect(d.state, d.problem).toBe('completed');
+  expect(e.state, e.problem).toBe('completed');
+  expect(e.steps[0].inherited).toBe(d.steps[0].task.id);
+  expect(e.priorChapters).toEqual(d.priorChapters);
+  await writeFile(
+    path.join(base, 'copies', x.attempts[0].steps[0].copyFolder!, 'manuscript', '第一章.md'),
+    '已改变'
+  );
+  await service.start({ ...fork, method: 'B' });
+  await service.idle();
+  expect((await service.state(id)).book!.items[1].attempts[2].problem).toContain('副本不符');
+  expect(calls.length).toBe(3);
 });
