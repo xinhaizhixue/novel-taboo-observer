@@ -1,0 +1,160 @@
+import { editorText, requireEditableText } from './text-position.js';
+import type { AgentTaskRecord, WritingMode } from './types.js';
+import { hasDraftedChapter } from './manuscript.js';
+
+export const studyModes = {
+  接写: 'continue',
+  重写: 'rewrite',
+  对白: 'dialogue',
+  润色: 'polish',
+  扩写: 'expand',
+  压缩: 'compress',
+} as const satisfies Record<string, WritingMode>;
+
+export interface WritingBrief {
+  number: string;
+  title: string;
+  intent: string;
+  references: string;
+  history: string[];
+  manuscript: string;
+  selection?: string;
+  mode: (typeof studyModes)[keyof typeof studyModes];
+}
+
+/** The author can paste several tasks at once. No supplied text is a path or executable instruction. */
+export function parseBriefs(value: string): WritingBrief[] {
+  requireEditableText(value);
+  if (value.length > 600_000 || value.includes('<!--')) throw new Error('请分批录入纯文字，先移除隐藏批注。');
+  const records = editorText(value)
+    .trim()
+    .split(/^【试写】/m);
+  if (records.shift() || !records.length || records.length > 24)
+    throw new Error('每篇用“【试写】编号 书名”起头，一批最多二十四篇。');
+  const numbers = new Set<string>();
+  return records.map((record) => {
+    const [header, ...rest] = record.trim().split('\n');
+    const parts = header.match(/^([A-Za-z0-9_-]{1,32})\s+(.{1,80})$/u);
+    if (!parts || numbers.has(parts[1])) throw new Error('请核对编号和书名。每个编号在本批只能用一次。');
+    const [, number, title] = parts;
+    numbers.add(number);
+    const fields = rest
+      .join('\n')
+      .trim()
+      .split(/^【(要求|资料|前文|原稿|选段|写法)】/m);
+    if (fields.shift()) throw new Error(number + ' 请在书名下另起一行写【要求】。');
+    const map = new Map<string, string>();
+    const history: string[] = [];
+    for (let i = 0; i < fields.length; i += 2) {
+      const name = fields[i],
+        content = fields[i + 1]?.trim();
+      if (!content || map.has(name)) throw new Error(number + ' 有重复或空白的“' + name + '”。');
+      if (name === '前文') history.push(content);
+      else map.set(name, content);
+    }
+    const intent = map.get('要求') ?? '';
+    const references = map.get('资料') ?? '';
+    const manuscript = map.get('原稿') ?? '';
+    const selection = map.get('选段');
+    const method = map.get('写法') ?? '接写';
+    if (!intent || intent.length > 4000 || !Object.hasOwn(studyModes, method))
+      throw new Error(number + ' 请核对意图或写法。');
+    const mode = studyModes[method as keyof typeof studyModes];
+    if (mode !== 'continue' && !hasDraftedChapter(manuscript))
+      throw new Error(number + ' 改稿需要提供原稿。');
+    if (
+      selection &&
+      (mode === 'continue' ||
+        !manuscript.includes(selection) ||
+        manuscript.indexOf(selection) !== manuscript.lastIndexOf(selection))
+    )
+      throw new Error(number + ' 选段须在原稿中逐字唯一，并选择改稿写法。');
+    if (
+      history.some((item) => !hasDraftedChapter(item)) ||
+      history.length > 500 ||
+      references.length > 20_000 ||
+      manuscript.length > 20_000
+    )
+      throw new Error(number + ' 前文须有正文，单篇资料与原稿各不超过两万字符。');
+    return { number, title, intent, references, manuscript, selection, mode, history };
+  });
+}
+
+export type Method = 'C' | 'A' | 'B' | 'D' | 'E';
+export const methodLabels: Record<Method, string> = {
+  A: '通用直写',
+  B: '通用深写',
+  C: '原版初稿',
+  D: '写作助手初稿',
+  E: '写作与审改',
+};
+export interface StudyStep {
+  stage: string;
+  task: Pick<
+    AgentTaskRecord,
+    | 'id'
+    | 'role'
+    | 'startedAt'
+    | 'endedAt'
+    | 'state'
+    | 'usage'
+    | 'calls'
+    | 'appliedSkills'
+    | 'promptVersion'
+    | 'promptCharacters'
+    | 'inputHash'
+    | 'materialSummary'
+    | 'contextGaps'
+  >;
+  text?: string;
+  hash?: string;
+  explanation?: string;
+  copy?: string;
+  localHints?: string[];
+}
+export interface StudyAttempt {
+  id: string;
+  method: Method;
+  briefHash: string;
+  model: string;
+  effort: 'medium' | 'high';
+  state: 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled';
+  started: string;
+  ended?: string;
+  stage: string;
+  problem?: string;
+  steps: StudyStep[];
+}
+export interface StudyItem {
+  brief: WritingBrief;
+  hash: string;
+  attempts: StudyAttempt[];
+}
+export interface StudyNotebook {
+  id: string;
+  title: string;
+  created: string;
+  items: StudyItem[];
+}
+export interface StudyStatus {
+  books: { id: string; title: string; created: string }[];
+  book?: StudyNotebook;
+  available: Method[];
+  work?: { id: string; remaining: number; stopping: boolean };
+  warning?: string;
+}
+export interface StudyOrder {
+  id: string;
+  numbers: string[];
+  method: Method;
+  model: string;
+  effort: StudyAttempt['effort'];
+  observer: boolean;
+  retry?: boolean;
+}
+export interface StudyApi {
+  state(id?: string): Promise<StudyStatus>;
+  register(title: string, source: string): Promise<StudyStatus>;
+  start(order: StudyOrder): Promise<StudyStatus>;
+  stop(finishCurrent: boolean): Promise<void>;
+}

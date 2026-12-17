@@ -1,0 +1,155 @@
+import type { AgentRunRequest, AgentTaskRecord, Passage } from '../../../src/shared/types.js';
+import type { StudyAttempt, StudyItem, StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
+import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
+import { proofHints } from '../../../src/shared/proofreading.js';
+import { AgentHub } from '../agents/hub.js';
+import type { AgentAdapter } from '../agents/adapter.js';
+import { ProjectService } from '../project.js';
+import { checkedPath, hashText, uid } from '../utils.js';
+
+export function studyChapter(brief: WritingBrief) {
+  const name = brief.history.length ? '第' + (brief.history.length + 1) + '章' : '第一章';
+  const header = '# ' + name + '\n\n';
+  return { name, path: 'manuscript/' + name + '.md', text: header + brief.manuscript };
+}
+
+/** New, independent, inspectable workbench projects. Neither author labels nor model outputs can name files. */
+export async function studyCopy(base: string, brief: WritingBrief, initial = studyChapter(brief).text) {
+  const project = new ProjectService(uid('study'));
+  const root = await checkedPath(base, 'copies/' + uid('book'));
+  const chapter = studyChapter(brief);
+  const readPaths: string[] = [];
+  const files = brief.history.map((content, index) => {
+    const path = '第' + (index + 1) + '章.md';
+    readPaths.push('manuscript/' + path);
+    return { path, content };
+  });
+  files.push({ path: chapter.name + '.md', content: initial });
+  await project.create({ root, title: brief.title, kind: 'novel' }, files);
+  if (brief.references) {
+    const path = 'canon/本次作品资料.md';
+    await project.writeFile(path, brief.references, undefined, true);
+    readPaths.push(path);
+  }
+  const target = await project.readFile(chapter.path);
+  if (target.content !== initial) throw new Error('副本和本轮原稿不一致，请核对。');
+  let passage: Passage | undefined;
+  if (brief.selection) {
+    const start = initial.indexOf(brief.selection);
+    if (start < 0 || start !== initial.lastIndexOf(brief.selection)) throw new Error('原稿中的选段已改变。');
+    passage = {
+      filePath: chapter.path,
+      start,
+      end: start + brief.selection.length,
+      quote: brief.selection,
+      hash: target.hash,
+    };
+  }
+  return { project, readPaths, target, passage };
+}
+
+export function stepRecord(task: AgentTaskRecord): StudyStep['task'] {
+  const {
+    id,
+    role,
+    startedAt,
+    endedAt,
+    state,
+    usage,
+    calls,
+    appliedSkills,
+    promptVersion,
+    promptCharacters,
+    inputHash,
+    materialSummary,
+    contextGaps,
+  } = task;
+  return {
+    id,
+    role,
+    startedAt,
+    endedAt,
+    state,
+    usage,
+    calls,
+    appliedSkills,
+    promptVersion,
+    promptCharacters,
+    inputHash,
+    materialSummary,
+    contextGaps,
+  };
+}
+
+export interface StudyContext {
+  base: string;
+  item: StudyItem;
+  attempt: StudyAttempt;
+  adapter: AgentAdapter;
+  signal: AbortSignal;
+  update(stage: string): Promise<void>;
+}
+
+export async function runStudioWriter(ctx: StudyContext) {
+  const {
+    base,
+    item: { brief },
+    attempt,
+    adapter,
+    signal,
+  } = ctx;
+  const { project, readPaths, target, passage } = await studyCopy(base, brief);
+  const hub = new AgentHub(base, project, [adapter]);
+  const cancel = () => void hub.cancelAll().catch(() => hub.forceStopAll());
+  signal.addEventListener('abort', cancel, { once: true });
+  const input: AgentRunRequest = {
+    adapterId: 'codex',
+    role: 'writer',
+    mode: brief.mode,
+    objective: brief.intent,
+    projectRoot: project.activeRoot,
+    workId: project.activeManifest.activeWorkId,
+    trackIntent: true,
+    writePaths: [target.path],
+    scope: [target.path],
+    readPaths,
+    passage,
+    expectedHashes: { [target.path]: target.hash },
+    model: attempt.model,
+    reasoningEffort: attempt.effort,
+    completionCriteria: ['保留作者明确指定的情节、语气和留白', '只修改本次授权的文字'],
+  };
+  try {
+    await ctx.update('Writer · 写作中');
+    signal.throwIfAborted();
+    const task = await hub.runTask(input);
+    await hub.waitForTask(task.id);
+    const record = await hub.record(task.id);
+    if (!record) throw new Error('未找到本轮写作回执。');
+    const step: StudyStep = { stage: '初稿', task: stepRecord(record), explanation: record.finalMessage };
+    attempt.steps.push(step);
+    const saved = await project.readFile(target.path);
+    if (record.state === 'kept' && saved.hash === target.hash && hasDraftedChapter(saved.content)) {
+      step.explanation = '建议保留原稿 · ' + (record.finalMessage ?? '');
+    } else if (
+      record.state !== 'completed' ||
+      record.deliveryHashes?.[target.path] !== saved.hash ||
+      record.startHashes[target.path] !== target.hash ||
+      !hasDraftedChapter(saved.content)
+    ) {
+      throw new Error(record.error || '没有收到与本轮原稿和现稿一致的交付，请核对。');
+    }
+    step.text = saved.content;
+    step.hash = saved.hash;
+    step.copy = project.activeManifest.projectId;
+    step.localHints = proofHints(saved.content, 'submission').map((row) => row.reason + ' · ' + row.quote);
+    await ctx.update('已核对初稿与保存版本');
+    return step;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+export function briefDigest(brief: WritingBrief) {
+  return hashText(JSON.stringify(brief));
+}

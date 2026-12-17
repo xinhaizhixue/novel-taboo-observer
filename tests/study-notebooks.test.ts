@@ -1,0 +1,151 @@
+import { afterEach, it, expect } from 'vitest';
+import { mkdtemp, readdir, readFile, rm, writeFile, symlink } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Notebooks } from '../electron/main/study/notebooks';
+import { studyCopy } from '../electron/main/study/copies';
+import { hashText } from '../electron/main/utils';
+
+const roots: string[] = [];
+async function setup() {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'writing-study-'));
+  roots.push(root);
+  const store = new Notebooks(root);
+  const book = await store.create(
+    '试验',
+    '【试写】01 隔离\n【要求】测试\n【资料】仅参考\n【前文】上文\n【原稿】原稿'
+  );
+  return { root, store, book, file: path.join(root, book.id + '.json') };
+}
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { force: true, recursive: true });
+});
+
+it('隔离副本独立建书、显式限于各自原稿', async () => {
+  const { root, book } = await setup();
+  const first = await studyCopy(root, book.items[0].brief);
+  const second = await studyCopy(root, book.items[0].brief);
+  expect(first.project.activeManifest.projectId).not.toBe(second.project.activeManifest.projectId);
+  expect(first.project.activeRoot).not.toBe(second.project.activeRoot);
+  expect(first.target.hash).toBe(second.target.hash);
+  expect(first.readPaths).toEqual(['manuscript/第1章.md', 'canon/本次作品资料.md']);
+  expect((await second.project.readFile(first.readPaths[0])).content).toBe('上文');
+  expect((await readdir(root)).length).toBe(2);
+});
+
+it('中断保留回执和原件，不隐式重新发起，不把旧页写回新结果', async () => {
+  const { store, book, file } = await setup();
+  const stale = await store.get(book.id);
+  book.items[0].attempts.push({
+    id: 'run',
+    method: 'C',
+    model: 'test',
+    effort: 'medium',
+    briefHash: book.items[0].hash,
+    steps: [],
+    stage: 'writing',
+    started: 'T',
+    state: 'running',
+  });
+  await store.save(book);
+  const bytes = await readFile(file, 'utf8');
+  expect((await store.get(book.id)).items[0].attempts[0].state).toBe('interrupted');
+  await expect(store.save(stale)).rejects.toThrow();
+  expect(await readFile(file, 'utf8')).toBe(bytes);
+  const data = JSON.parse(bytes);
+  data.items[0].attempts[0].steps.push({
+    task: { id: 'w', role: 'writer', state: 'completed', startedAt: 'T' },
+    stage: 'demo',
+    text: '已变',
+    hash: hashText('未变'),
+  });
+  await writeFile(file, JSON.stringify(data));
+  await expect(store.get(book.id)).rejects.toThrow();
+});
+
+it('资料错配、路径逃逸与链接都不进入模型', async () => {
+  const { root, store, book, file } = await setup();
+  const data = JSON.parse(await readFile(file, 'utf8'));
+  data.items[0].brief.references = '更改';
+  await writeFile(file, JSON.stringify(data));
+  await expect(store.get(book.id)).rejects.toThrow();
+  await expect(store.get('../' + book.id)).rejects.toThrow();
+  const other = 'set-00000000-0000-0000-0000-000000000000';
+  await symlink(file, path.join(root, other + '.json'));
+  await expect(store.get(other)).rejects.toThrow();
+  expect((await store.list()).invalid).toBe(2);
+});
+
+it('由正式 AgentHub 在副本上执行，回读稿件、方法、用量和版本', async () => {
+  const { runStudioWriter } = await import('../electron/main/study/copies');
+  const { root, book, store } = await setup();
+  const item = book.items[0];
+  const attempt: import('../src/shared/writing-study').StudyAttempt = {
+    id: 'run',
+    method: 'C',
+    state: 'running',
+    started: 'T',
+    steps: [],
+    stage: '准备',
+    briefHash: item.hash,
+    model: 'test',
+    effort: 'medium',
+  };
+  const adapter: import('../electron/main/agents/adapter').AgentAdapter = {
+    id: 'codex',
+    info: async () => ({
+      id: 'codex',
+      name: 'test',
+      command: 'test',
+      available: true,
+      capabilities: {
+        persistentSession: false,
+        resumeSession: false,
+        appendMessage: false,
+        cancel: true,
+        structuredOutput: true,
+        fileModification: false,
+        interAgentMessaging: false,
+        approvalEvents: false,
+        usage: true,
+      },
+    }),
+    run(options) {
+      expect(options.readOnly && options.isolateTools && options.ignoreUserConfig).toBe(true);
+      expect(options.prompt).toContain('原稿');
+      expect(options.prompt).toContain('仅参考');
+      expect(options.prompt).toContain('上文');
+      return {
+        process: {} as never,
+        completed: Promise.resolve({
+          exitCode: 0,
+          raw: ['{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":4}}'],
+          finalMessage: JSON.stringify({
+            files: [
+              {
+                path: 'manuscript/第2章.md',
+                changes: [{ kind: 'append', original: '', replacement: '用例追加' }],
+              },
+            ],
+            summary: '追加',
+            notes: [],
+          }),
+        }),
+      };
+    },
+  };
+  const step = await runStudioWriter({
+    base: root,
+    item,
+    attempt,
+    adapter,
+    signal: new AbortController().signal,
+    update: async () => {},
+  });
+  expect(step.hash).toBe(hashText('# 第2章\n\n原稿\n\n用例追加'));
+  expect(step.task).toMatchObject({ state: 'completed', usage: { inputTokens: 3, outputTokens: 4 } });
+  expect(step.task.appliedSkills?.length).toBeGreaterThan(0);
+  item.attempts.push(attempt);
+  await store.save(book);
+  expect((await store.get(book.id)).items[0].attempts[0].steps[0].text).toBe(step.text);
+});

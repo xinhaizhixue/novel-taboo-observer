@@ -1,0 +1,160 @@
+import { mkdir, readdir } from 'node:fs/promises';
+import { z } from 'zod';
+import { type StudyNotebook, parseBriefs } from '../../../src/shared/writing-study.js';
+import { readLimitedText } from '../limited-text.js';
+import { atomicWrite, checkedPath, hashText, now, uid } from '../utils.js';
+import { briefDigest } from './copies.js';
+
+const notebookId = /^set-[0-9a-f-]{36}$/;
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const briefSchema = z
+  .object({
+    number: z.string().regex(/^[\w-]{1,32}$/),
+    title: z.string().min(1).max(80),
+    intent: z.string().min(1).max(4000),
+    references: z.string(),
+    manuscript: z.string(),
+    selection: z.string().optional(),
+    mode: z.enum(['continue', 'polish', 'rewrite', 'dialogue', 'expand', 'compress']),
+    history: z.string().array(),
+  })
+  .strict();
+const stored = z.object({
+  version: z.literal(1),
+  id: z.string().regex(notebookId),
+  title: z.string().min(1).max(80),
+  created: z.string(),
+  items: z
+    .array(
+      z
+        .object({
+          brief: briefSchema,
+          hash: digest,
+          attempts: z.array(
+            z
+              .object({
+                id: z.string(),
+                briefHash: digest,
+                state: z.enum(['completed', 'failed', 'interrupted', 'cancelled', 'running']),
+                method: z.enum(['A', 'B', 'C', 'D', 'E']),
+                model: z.string(),
+                effort: z.enum(['medium', 'high']),
+                stage: z.string(),
+                started: z.string(),
+                ended: z.string().optional(),
+                problem: z.string().optional(),
+                steps: z.array(
+                  z
+                    .object({
+                      task: z
+                        .object({
+                          id: z.string(),
+                          role: z.string(),
+                          state: z.string(),
+                          startedAt: z.string(),
+                        })
+                        .passthrough(),
+                      stage: z.string(),
+                      text: z.string().optional(),
+                      hash: digest.optional(),
+                    })
+                    .passthrough()
+                ),
+              })
+              .passthrough()
+          ),
+        })
+        .passthrough()
+    )
+    .min(1)
+    .max(24),
+});
+const maxBytes = 48 * 1024 * 1024;
+const damaged = '试写记录已变化或无法完整核对，保留原件，请先检查。';
+
+/** Immutable input, plus a receipt for every attempt. Reject stale saves and never replay an interrupted call. */
+export class Notebooks {
+  private revisions = new WeakMap<StudyNotebook, string>();
+  constructor(readonly base: string) {}
+  private async file(id: string) {
+    if (!notebookId.test(id)) throw new Error('无效的试写编号。');
+    return checkedPath(this.base, id + '.json');
+  }
+  private async content(id: string) {
+    return readLimitedText(await this.file(id), {
+      limit: maxBytes,
+      singleLink: true,
+      invalid: damaged,
+      tooLarge: damaged,
+    });
+  }
+
+  async save(book: StudyNotebook) {
+    const path = await this.file(book.id);
+    const previous = this.revisions.get(book);
+    const data = JSON.stringify({ ...book, version: 1 });
+    if (Buffer.byteLength(data) > maxBytes) throw new Error('试写记录过大，请拆分批次。');
+    await atomicWrite(path, data, {
+      exclusive: !previous,
+      beforePublish: async () => {
+        if (previous && hashText(await this.content(book.id)) !== previous) throw new Error(damaged);
+      },
+    });
+    this.revisions.set(book, hashText(data));
+  }
+
+  async create(title: string, raw: string) {
+    if (typeof title !== 'string' || !title.trim() || title.length > 80)
+      throw new Error('请给这次试写取个短名字。');
+    const items = parseBriefs(raw).map((brief) => ({ brief, hash: briefDigest(brief), attempts: [] }));
+    const book: StudyNotebook = { id: uid('set'), title: title.trim(), created: now(), items };
+    await this.save(book);
+    return book;
+  }
+
+  async get(id: string) {
+    const bytes = await this.content(id);
+    let book: StudyNotebook;
+    try {
+      book = stored.parse(JSON.parse(bytes)) as StudyNotebook;
+    } catch {
+      throw new Error(damaged);
+    }
+    if (book.id !== id || new Set(book.items.map((row) => row.brief.number)).size !== book.items.length)
+      throw new Error(damaged);
+    for (const item of book.items) {
+      if (item.hash !== briefDigest(item.brief)) throw new Error(damaged);
+      for (const attempt of item.attempts) {
+        if (
+          attempt.briefHash !== item.hash ||
+          attempt.steps.some((step) =>
+            step.text !== undefined ? hashText(step.text) !== step.hash : step.hash !== undefined
+          )
+        )
+          throw new Error(damaged);
+        if (attempt.state === 'running') {
+          attempt.state = 'interrupted';
+          attempt.problem = '上次运行没有完整终态。请核对已保存的稿件，本次未自动重跑。';
+        }
+      }
+    }
+    this.revisions.set(book, hashText(bytes));
+    return book;
+  }
+
+  async list() {
+    await mkdir(this.base, { recursive: true, mode: 0o700 });
+    const books: Pick<StudyNotebook, 'id' | 'title' | 'created'>[] = [];
+    let invalid = 0;
+    for (const file of await readdir(this.base)) {
+      if (!file.endsWith('.json') || !notebookId.test(file.slice(0, -5))) continue;
+      try {
+        const { id, title, created } = await this.get(file.slice(0, -5));
+        books.push({ id, title, created });
+      } catch {
+        invalid++;
+      }
+    }
+    return { books: books.sort((a, b) => b.created.localeCompare(a.created)), invalid };
+  }
+}
