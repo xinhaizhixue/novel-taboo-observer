@@ -8,7 +8,7 @@ import type { AgentRole, AgentRunRequest, ObserverRunRequest } from '../../../sr
 import { ASSISTANTS, WRITING_ACTIONS } from '../../../src/shared/creative-actions.js';
 
 /** Only selected modules go on the wire. Permissions, version checks and evidence validation live outside prompts. */
-export const CAPABILITY_VERSION = '2026.12.17.50';
+export const CAPABILITY_VERSION = '2026.12.24.1';
 export const EXPLANATION_VERSION = '2026.12.16.6';
 // A different follow-up or revision instruction should not by itself
 // invalidate a paid reading with the same inputs and no rechecks.
@@ -117,11 +117,14 @@ function writingFocus(input: AgentRunRequest): Skill[] {
   const hints = writingHints(input);
   const skills: Skill[] = [];
   const add = (id: string, label: string, text: string) => skills.push({ id, label, text });
-  if (hints.limited())
+  const viewpoint = hints.viewpoint();
+  if (viewpoint)
     add(
       'viewpoint',
       '视角限制',
-      '只写此刻视点人物能感知或推断的部分。别人的想法须留在动作、语气或不确定的猜测里。'
+      viewpoint === 'first'
+        ? '轻重详略听这个“我”的，留住他看人的眼光和自己的口气。他怎么想旁人，旁人未必就怎么想。若在回望，分清当时知道的和后来才懂的。'
+        : '贴着视点人物写，连叙述用的字眼也可以带上这个人的好恶。别人的心思，分清他能知道什么，又猜了些什么。'
     );
   const selected = genres
     .flatMap(({ pattern, ...skill }) => {

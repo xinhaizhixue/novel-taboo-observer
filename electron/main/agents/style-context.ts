@@ -116,9 +116,12 @@ export function writingHints(input: AgentRunRequest) {
     }
     return undefined;
   }
-  function limited() {
+  // In "第三人称，贴着某人" the second clause narrows the first. A
+  // character simply following someone is not a choice of narrator.
+  function viewpoint(): 'first' | 'close' | undefined {
     for (const parts of signals) {
-      for (const part of parts.slice().reverse()) {
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const part = parts[j];
         const matches = Array.from(
           part.matchAll(/第一人称|限知|单一视角|贴身视角|内聚焦|全知|上帝视角|第二人称|第三人称/gu)
         );
@@ -126,14 +129,20 @@ export function writingHints(input: AgentRunRequest) {
           const off = denied(part, match.index, match[0].length);
           if (/全知|上帝视角|第二人称|第三人称/u.test(match[0])) {
             if (off) continue;
-            if (match[0] === '第三人称' && /限知|贴身视角|单一视角|内聚焦/u.test(part)) continue;
-            return false;
+            if (match[0] === '第三人称') {
+              if (/限知|贴身视角|单一视角|内聚焦/u.test(part)) continue;
+              const detail = part.slice(match.index + match[0].length)
+                .replace(/^(?:叙述|叙事|视角|来写)?[：:、\s]*/u, '') || parts[j + 1] || '';
+              if (/^(?:视角|镜头|叙述)?(?:只|始终|紧)?(?:贴着|紧贴|跟着|跟随)[\p{L}]/u.test(detail))
+                return 'close';
+            }
+            return;
           }
-          return !off;
+          if (off) return;
+          return match[0] === '第一人称' ? 'first' : 'close';
         }
       }
     }
-    return false;
   }
-  return { rank, limited };
+  return { rank, viewpoint };
 }

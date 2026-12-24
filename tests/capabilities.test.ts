@@ -202,6 +202,20 @@ it('本轮转换叙述人称不会继承旧视角，保留明确的限知要求'
   expect(directionsFor('坚持第一人称，不要改用全知。')).toContain('viewpoint');
   expect(directionsFor('原计划第一人称，最后改为全知。')).not.toContain('viewpoint');
 });
+it('回望和贴身叙述各有自己的知识边界，视角不从情节中猜', () => {
+  const voice = (objective: string) =>
+    selectSkills({ ...input, objective }).find((s) => s.id === 'viewpoint')?.text;
+  expect(voice('第一人称，老了以后回想这段。')).toContain('后来才懂');
+  expect(voice('第一人称，限知，只讲当下。')).not.toContain('回望');
+  expect(voice('写成第三人称，贴着值班员。')).toContain('好恶');
+  expect(voice('第三人称，视角始终跟着她。')).toContain('猜');
+  expect(voice('第三人称紧贴老人写。')).toContain('好恶');
+  expect(voice('第三人称，别贴着他，改全知。')).toBeUndefined();
+  expect(voice('第三人称，她跟着人群往前走。')).toBeUndefined();
+  expect(voice('他跟着行李车，手掌贴着窗户。')).toBeUndefined();
+  expect(voice('原句：“第三人称，贴着谁？”')).toBeUndefined();
+  expect(directionsFor('这次只用第三人称，贴着信差。', '全知叙述')).toContain('viewpoint');
+});
 it('选段只带本轮点名的题材，旧题材不挤占，普通润色不会主动改变风格', () => {
   expect(directionsFor('让兄妹对话里的亲情更明显。', undefined, true)).toEqual([
     'writer.rewrite',
