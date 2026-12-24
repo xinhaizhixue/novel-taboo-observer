@@ -2,6 +2,8 @@ import { Select } from '../Select';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { ReadingRoom } from '../blind/ReadingRoom';
+import { OpeningReading } from '../blind/OpeningReading';
+import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
 import { JudgeControls,ModelReadings } from './ModelReadings';
@@ -9,7 +11,7 @@ import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
 import './workshop.css';
 
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
-  const [pages,setPages]=useState<ReadingBook>();
+  const [pages, setPages] = useState<{ book: ReadingBook; quick: boolean }>();
   const [regular, setRegular] = useState(false);
   const [data, setData] = useState<StudyStatus>();
   const [busy, setBusy] = useState(false);
@@ -45,7 +47,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
     const timer = window.setTimeout(() => void receive(() => api.state(book?.id), true), 2200);
     return () => clearTimeout(timer);
   }, [api, book?.id, busy, work, receive, regular]);
-  if (pages) return <ReadingRoom book={pages} onExit={()=>setPages(undefined)}/>;
+  if (pages) {
+    const Reader = pages.quick ? OpeningReading : ReadingRoom;
+    return <Reader book={pages.book} onExit={() => setPages(undefined)} />;
+  }
   if (regular) return <>{workspace}</>;
   const visible = [
     ...new Set([
@@ -262,8 +267,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 </section>
                 <div className="study-scroll" key={book.id + item.brief.number}>
                   {!work && <BatchPreview book={book} model={model} effort={effort} disabled={busy||!observer} run={plan=>void receive(()=>api.combine(plan))}/>}
-                  {!work && <JudgeControls book={book} item={item} model={model} effort={effort} disabled={busy||!observer} onRead={key=>{
-                    try{setPages(makeBook(book,key));}catch(e){setProblem((e as Error).message);}
+                  {!work && <JudgeControls book={book} item={item} model={model} effort={effort} disabled={busy||!observer} onRead={(key, quick = false) => {
+                    try {
+                      setPages({ book: quick ? openingBook(item, key) : makeBook(book, key), quick });
+                      setProblem('');
+                    } catch (e) {
+                      setProblem((e as Error).message);
+                    }
                   }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
                   <ModelReadings item={item}/>
                   <BriefView item={item} />
