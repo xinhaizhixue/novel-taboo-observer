@@ -61,7 +61,8 @@ describe('Observer 通用审查边界', () => {
     const writer = taskPrompt({ adapterId: 'codex', role: 'writer', objective: '完成首章', scope: ['manuscript/第一章.md'], completionCriteria: ['人物困境明确'] });
     const observer = observerPrompt({ adapterId: 'codex', mode: 'manual', snapshot: { id: 'reading', filePath: 'manuscript/第一章.md', content: '雨淹进船舱。', hash: 'test', editorVersion: 1, createdAt: '2026-09-06T00:00:00Z' } });
     expect(writer).toContain('人物当下想要什么');
-    expect(writer).toContain('章末推进故事');
+    expect(writer).toContain('读者已经跟他们经过了什么');
+    expect(writer).toContain('旁人照自己的心思办事');
     expect(observer).toContain('迟迟没有情节进展');
     expect(observer).toContain('不能以“数字都对”代替文学判断');
   });

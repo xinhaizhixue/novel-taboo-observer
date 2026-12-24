@@ -1,11 +1,12 @@
 import { intentChoice } from '../../../src/shared/intent-choice.js';
+import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import type { AgentRunRequest, WritingMode } from '../../../src/shared/types.js';
 import type { Skill } from './capabilities.js';
 import type { writingHints } from './style-context.js';
 
 export const craft: Record<WritingMode, string> = {
   continue:
-    '接住前文的语气和未尽的事。人物当下想要什么，习惯怎样去要？让他自己试。写完顺着动作和话头连读，谁在接谁？若有人改了主意，什么使他偏在这时肯这么做？章末推进故事，或在一段日常里多待一会儿，都好。',
+    '人物当下想要什么，习惯怎样去要？让他自己试，也给旁人照自己的心思办事的余地。写到你最在意的地方，读者已经跟他们经过了什么，能尝出这一刻的滋味？顺着动作和话头连读，舍不得走的地方写足，旁处尽可直说或跳过。',
   revise:
     '按作者指出的问题确定改动范围。连着上一句和下一句读，哪里真会绊住？补信息时可以换个落脚处，试着用对方的反应接住上句，别把新修饰都挂在一个名词前。辨别机械罗列步骤和刻意的回环，原句更好就保留。',
   polish:
@@ -20,6 +21,20 @@ export const craft: Record<WritingMode, string> = {
     '各人想办的未必是同一件事。听着上句往下接，哪个字让这个人偏在此刻开口？他肯答对方哪半句，又想从谁嘴里听出什么？照各人惯用的说法和称呼写。',
   baseline: '',
 };
+
+// Evidence of a lead-in has to be in this request. An empty target in the
+// opening chapters can still follow a fully written scene.
+export function hasLeadIn(input: AgentRunRequest) {
+  return input.contextPack?.items.some((row) =>
+    row.included &&
+    (row.kind === 'current-buffer' || (row.kind === 'manuscript' && row.retrieval === 'previous')) &&
+    hasDraftedChapter(row.content)
+  ) ?? false;
+}
+
+export const carryForward =
+  '听听前文看人说事的口气，哪里肯细讲，哪里一句就过去了。接住未尽的事，把读者已经历过的也算进去。上回的事还留在哪个人身上？顺着话头和动作连读，若有人改了主意，什么使他偏在这时肯这么做？';
+
 const scenes: Array<Skill & { pattern: RegExp }> = [
   {
     id: 'payoff',

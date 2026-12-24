@@ -58,6 +58,29 @@ it('开篇和自然接写分开，不从小说内容、举例、否定要求加�
   expect(ids(setup('保持克制，安排多人在场，最后给他一个抉择。'))).toEqual(['writer.continue', 'choice']);
   expect(ids({ ...setup('伏笔回收'), mode: 'polish' })).toEqual(['writer.polish']);
 });
+it('空白新章仍可承接刚读过的前章，沿用正文轻重，不同时套入开书建议', () => {
+  const req = setup('往下写', '# 新章\n');
+  const previous = {
+    kind: 'manuscript', source: 'manuscript/前章.md', title: '前章', content: '测试内容。',
+    included: true, retrieval: 'previous',
+  } as ContextItem;
+  req.contextPack!.items.push(previous);
+  expect(ids(req)).toEqual(['writer.continue']);
+  expect(taskPrompt(req)).toContain('前文看人说事的口气');
+  expect(taskPrompt(req)).toContain(invocationPreview(req).methods[0].guidance);
+  expect(taskPrompt(setup('接着来。'))).toContain('前文看人说事的口气');
+  expect(taskPrompt(withVariant(req, 'noSkills'))).not.toContain('前文看人说事的口气');
+  expect(taskPrompt({ ...req, mode: 'polish' })).not.toContain('前文看人说事的口气');
+  previous.included = false;
+  expect(ids(req)).toContain('opening');
+  expect(taskPrompt(req)).not.toContain('测试内容');
+  previous.included = true;
+  previous.retrieval = 'named';
+  expect(ids(req)).toContain('opening');
+  previous.retrieval = 'previous';
+  previous.content = '# 仅章题\n<!-- 作者笔记 -->';
+  expect(ids(req)).toContain('opening');
+});
 it('作者补充和档案先于原文，原文、候选和确认分开，不发送记录标识', () => {
   const input = setup('接下去');
   const row: ContextItem = {
