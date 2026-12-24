@@ -43,7 +43,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
   const service = new WritingWorkshop(new Notebooks(base), adapter);
   const { book } = await service.register('测试', source);
   const launch = async (
-    method: 'A' | 'B' | 'D' | 'E' | 'noLookup' | 'noMemory' | 'noPreference',
+    method: 'A' | 'B' | 'D' | 'E' | 'previous' | 'noLookup' | 'noMemory' | 'noPreference',
     retry = false
   ) => {
     await service.start({
@@ -63,6 +63,23 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
 const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
+it('交付版基线与普通初稿走同一路径，但不占用下一轮的初稿或审改名额', async () => {
+  const { calls, launch } = await fixture(
+    () => JSON.stringify({ action: 'write', text: '改句。' }),
+    '【试写】X 题目\n【要求】接写。\n【资料】设定。\n【前文】前文乙。'
+  );
+  const old = await launch('previous');
+  expect(old.state, old.problem).toBe('completed');
+  await expect(launch('previous')).rejects.toThrow('不能重抽');
+  await expect(launch('E')).rejects.toThrow('写作助手初稿');
+  const current = await launch('D');
+  expect(current.state, current.problem).toBe('completed');
+  expect(calls).toHaveLength(2);
+  expect(calls[0].prompt).toBe(calls[1].prompt);
+  expect(old.steps[0].task.promptVersion).toBe(current.steps[0].task.promptVersion);
+  expect(old.steps[0].copy).not.toBe(current.steps[0].copy);
+  expect(old.steps[0].hash).toBe(current.steps[0].hash);
+});
 it('通用直写只有一次并且不带前文或资料', async () => {
   const { calls, launch } = await fixture(() => '替换');
   const run = await launch('A');

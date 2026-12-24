@@ -59,6 +59,8 @@ const batchSchema = orderSchema
 export const availableMethods: Method[] = [
   'D',
   'E',
+  // Only this frozen build can create the previous delivery's reference drafts.
+  'previous',
   'A',
   'B',
   'noSkills',
