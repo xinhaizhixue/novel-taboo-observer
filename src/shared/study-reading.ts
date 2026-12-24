@@ -37,6 +37,7 @@ export const sampleLabels = {
   ...methodLabels,
   B0: '通用深写初稿',
   E0: '审改前初稿',
+  N0: '原生客户端初稿',
   N: '原生客户端定稿',
   trial: '审改试改稿',
   Btrial: '通用试改稿',
@@ -51,6 +52,7 @@ export const pairings = {
   whole: ['C', 'E'],
   upgrade: ['previous', 'D'],
   native: ['N', 'E'],
+  nativeInitial: ['N0', 'D'],
   craft: ['noSkills', 'D'],
   format: ['legacyOutput', 'D'],
   routes: ['D', 'routes'],
@@ -122,10 +124,10 @@ export interface ReadingOrder {
 }
 
 export function sampleOf(item: StudyItem, source: Sample) {
-  if (source === 'N') {
+  if (source === 'N' || source === 'N0') {
     const native = item.native;
     if (!native) return;
-    const { text, model, effort, hash } = native.turns[1];
+    const { text, model, effort, hash } = native.turns[source === 'N0' ? 0 : 1];
     const raw = [item.brief.manuscript, text.trim()].filter(Boolean).join('\n\n');
     return { text: manuscriptBody(raw), hash, model, effort, attempt: undefined, step: undefined };
   }

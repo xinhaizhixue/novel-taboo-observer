@@ -476,6 +476,35 @@ async function readyToRead(kind = 'normal') {
   };
   return { ...env, judge, order };
 }
+it('按初稿口径只读原生首轮和未审改的助手稿一次，不送入第二轮或要求先做审改', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { pairOf, judgeOutcome } = await import('../src/shared/study-reading');
+  const { service, id, calls, launch } = await fixture(
+    (n, prompt) => n === 1 ? firstDraft : decision(prompt),
+    '【试写】X 测试\n【要求】接写。'
+  );
+  await launch('D');
+  const item = async () => (await service.state(id)).book!.items[0];
+  expect(pairOf(await item(), 'nativeInitial')).toBeUndefined();
+  const briefHash = (await item()).hash;
+  const turns = ['另文。', '第二轮的不同结尾。'].map((text) => ({
+    id: randomUUID(), hash: hashText(text), text, model: 'mock', effort: 'medium',
+  }));
+  await service.attach(id, JSON.stringify([{ number: 'X', thread: randomUUID(), briefHash, turns }]));
+  expect(pairOf(await item(), 'native')).toBeUndefined();
+  const order = { id, model: 'mock', effort: 'medium' as const, numbers: ['X'], pairing: 'nativeInitial' as const };
+  await service.judge(order);
+  await service.idle();
+  const row = await item();
+  const pair = row.judgments![0];
+  expect(pair.readings).toHaveLength(1);
+  expect(judgeOutcome(pair)).toBe('win');
+  expect(pair.sourceHashes).toEqual([turns[0].hash, row.attempts[0].finalHash]);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain('另文。');
+  expect(calls[1].prompt).not.toMatch(/第二轮的不同结尾|原生客户端|写作助手/);
+  await expect(service.judge(order)).rejects.toThrow('不能重抽');
+});
 it('新原生对照两次换序，旧版仍按一次验原件。缺少第二次判断不得拿第一票判胜', async () => {
   const { randomUUID } = await import('node:crypto');
   const { checkJudgments } = await import('../electron/main/study/judgment');
