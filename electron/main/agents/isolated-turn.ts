@@ -2,7 +2,7 @@ import type { AgentTaskRecord } from '../../../src/shared/types.js';
 import { hashText, now, uid } from '../utils.js';
 import type { AgentAdapter } from './adapter.js';
 import { adapterFailure } from './outcome.js';
-import { RunFiles } from './run-files.js';
+import { initialReplyTimeout, RunFiles } from './run-files.js';
 import { signalAgent } from './terminate.js';
 import { measuredRun } from './usage.js';
 
@@ -68,7 +68,7 @@ export async function independentTurn<T>(
         isolateTools: true,
         ignoreUserConfig: true,
         networkAccess: false,
-        startupTimeoutMs: 300000,
+        startupTimeoutMs: role === 'writer' ? initialReplyTimeout(record) : 300_000,
         activityTimeoutMs: 480000,
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
         validateOutput: runtime.check,

@@ -63,6 +63,19 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
 const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
+it('深入试写时通用组和工作台组首条回复等待相同，读稿时限不变', async () => {
+  const { service, id, calls } = await fixture(
+    (n) => ['新稿。', JSON.stringify({ revise: false, reading: '不动。' }), firstDraft][n - 1],
+    '【试写】X 题目\n【要求】写开头。'
+  );
+  for (const method of ['B', 'D'] as const) {
+    await service.start({ id, method, observer: true, model: 'mock', effort: 'high', numbers: ['X'] });
+    await service.idle();
+    const result = (await service.state()).book!.items[0].attempts.at(-1)!;
+    expect(result.state, result.problem).toBe('completed');
+  }
+  expect(calls.map((x) => x.startupTimeoutMs)).toEqual([480_000, 300_000, 480_000]);
+});
 it('交付版初稿封存后只读，不能重抽或用于送改。换序两读分别保留追读意愿', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const { judgeOutcome } = await import('../src/shared/study-reading');
