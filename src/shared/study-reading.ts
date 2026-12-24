@@ -49,6 +49,7 @@ export const pairings = {
   direct: ['A', 'B0'],
   version: ['C', 'D'],
   whole: ['C', 'E'],
+  upgrade: ['previous', 'D'],
   native: ['N', 'E'],
   craft: ['noSkills', 'D'],
   format: ['legacyOutput', 'D'],
@@ -63,7 +64,23 @@ export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
 export const pairingLabel = (key: Pairing) => pairings[key].map((k) => sampleLabels[k]).join(' / ');
 
+export const readOnChoices = ['next', 'enough', 'stop', 'unsure'] as const;
+export const readOnLabels = {
+  next: '想再读一页',
+  enough: '到这里已满足',
+  stop: '会放下',
+  unsure: '拿不准',
+} satisfies Record<(typeof readOnChoices)[number], string>;
+
+/** A past client ballot was deliberately a single read. Never fill it in retrospect. */
+export function readingPasses(key: Pairing, version?: string) {
+  if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
+  return key === 'main' || key === 'upgrade' || key === 'native' ? 2 : 1;
+}
+
 export type Answer = {
+  /** Absent on historical ballots. These two responses never change the overall vote. */
+  readOn?: Record<'left' | 'right', (typeof readOnChoices)[number]>;
   choice: ReadingChoice;
   leftQuote: string;
   rightQuote: string;
@@ -163,7 +180,7 @@ export function judgeOutcome(judgment: Judgment): Outcome {
         : []
     ),
     'model',
-    judgment.pairing === 'main'
+    readingPasses(judgment.pairing, judgment.readings[0]?.task.promptVersion) === 2
   );
 }
 export const resultLabels: Record<Outcome, string> = {

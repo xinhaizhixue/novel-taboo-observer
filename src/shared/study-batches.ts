@@ -1,4 +1,4 @@
-import { invalidBallot, pairOf, type Pairing } from './study-reading.js';
+import { invalidBallot, pairOf, readingPasses, type Pairing } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -18,6 +18,7 @@ export const batchTitles = {
   memory: '助手初稿、关偏好、关原句记录',
   common: '仅生成共同前史，不另查前文',
   primary: '盲读 · 定稿换序两读、初稿、审改前后',
+  followup: '盲读 · 定稿及上轮初稿换序两读、初稿、审改前后',
   original: '盲读 · 通用直写与深写初稿、原版与新初稿、原版与审改',
   technique: '盲读 · 技法、交付、构思开关',
   knowledge: '盲读 · 偏好和原句记录开关',
@@ -34,6 +35,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
 };
 const readings: Partial<Record<BatchName, Pairing[]>> = {
   primary: ['main', 'initial', 'edit'],
+  followup: ['main', 'upgrade', 'initial', 'edit'],
   original: ['direct', 'version', 'whole'],
   technique: ['craft', 'format', 'routes'],
   knowledge: ['preference', 'memory'],
@@ -98,7 +100,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         continue;
       }
       jobs.push({ item, pairing });
-      if (pair[0].text !== pair[1].text) maximum += pairing === 'main' ? 2 : 1;
+      if (pair[0].text !== pair[1].text) maximum += readingPasses(pairing);
     }
   }
   if (maximum > 128) throw Error('这一组合超过 128 次请求，请分开执行。');

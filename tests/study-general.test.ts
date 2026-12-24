@@ -63,22 +63,36 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
 const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
-it('交付版基线与普通初稿走同一路径，但不占用下一轮的初稿或审改名额', async () => {
-  const { calls, launch } = await fixture(
-    () => JSON.stringify({ action: 'write', text: '改句。' }),
+it('交付版初稿封存后只读，不能重抽或用于送改。换序两读分别保留追读意愿', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { judgeOutcome } = await import('../src/shared/study-reading');
+  const { calls, launch, base, service, id } = await fixture(
+    (n, prompt) => n === 1 ? JSON.stringify({ action: 'write', text: '另文。' })
+      : n === 2 ? firstDraft : decision(prompt),
     '【试写】X 题目\n【要求】接写。\n【资料】设定。\n【前文】前文乙。'
   );
-  const old = await launch('previous');
+  // Stand in for a notebook produced with the frozen installer.
+  const old = await launch('D');
   expect(old.state, old.problem).toBe('completed');
-  await expect(launch('previous')).rejects.toThrow('不能重抽');
+  const store = new Notebooks(base);
+  const book = await store.get(id);
+  book.items[0].attempts[0].method = 'previous';
+  await store.save(book);
+  await expect(launch('previous')).rejects.toThrow('试写范围');
   await expect(launch('E')).rejects.toThrow('写作助手初稿');
   const current = await launch('D');
   expect(current.state, current.problem).toBe('completed');
-  expect(calls).toHaveLength(2);
-  expect(calls[0].prompt).toBe(calls[1].prompt);
-  expect(old.steps[0].task.promptVersion).toBe(current.steps[0].task.promptVersion);
   expect(old.steps[0].copy).not.toBe(current.steps[0].copy);
-  expect(old.steps[0].hash).toBe(current.steps[0].hash);
+  expect(() => batchPlan(book, 'followup', 'mock', 'medium')).toThrow('缺稿');
+  const order = { id, model: 'mock', effort: 'medium' as const, numbers: ['X'], pairing: 'upgrade' as const };
+  await service.judge(order);
+  await service.idle();
+  const trial = (await store.get(id)).items[0].judgments![0];
+  expect(trial.readings.map(r => r.vote?.readOn)).toEqual(Array(2).fill({ left: 'stop', right: 'stop' }));
+  expect(judgeOutcome(trial)).toBe('win');
+  expect(trial.sourceHashes).toEqual([old.finalHash, current.finalHash]);
+  await expect(service.judge(order)).rejects.toThrow('不能重抽');
+  expect(calls).toHaveLength(4);
 });
 it('通用直写只有一次并且不带前文或资料', async () => {
   const { calls, launch } = await fixture(() => '替换');
@@ -421,6 +435,7 @@ const decision = (prompt: string, invalid = false) => {
     ].map((k) => [k, 'unknown'])
   );
   return JSON.stringify({
+    readOn: { left: 'stop', right: 'stop' },
     choice: leftQuote === '改句。' ? 'left' : 'right',
     leftQuote: invalid ? '虚构引文。' : leftQuote,
     rightQuote,
@@ -448,6 +463,37 @@ async function readyToRead(kind = 'normal') {
   };
   return { ...env, judge, order };
 }
+it('新原生对照两次换序，旧版仍按一次验原件。缺少第二次判断不得拿第一票判胜', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { checkJudgments } = await import('../electron/main/study/judgment');
+  const { judgeOutcome } = await import('../src/shared/study-reading');
+  const { service, id, launch } = await fixture((n, prompt) =>
+    n === 1 ? firstDraft : n === 2 ? report() : decision(prompt), '【试写】X 测试\n【要求】接写。'
+  );
+  await launch('D');
+  await launch('E');
+  const briefHash = (await service.state(id)).book!.items[0].hash;
+  const turns = ['另稿。', '另文。'].map(text => ({
+    id: randomUUID(), hash: hashText(text), text, model: 'mock', effort: 'medium',
+  }));
+  await service.attach(id, JSON.stringify([{ number: 'X', thread: randomUUID(), briefHash, turns }]));
+  await service.judge({ id, model: 'mock', effort: 'medium', numbers: ['X'], pairing: 'native' });
+  await service.idle();
+  const row = (await service.state(id)).book!.items[0];
+  const pair = row.judgments![0];
+  expect(pair.readings).toHaveLength(2);
+  expect(judgeOutcome(pair)).toBe('win');
+  pair.readings.pop();
+  expect(judgeOutcome(pair)).toBe('missing');
+  expect(() => checkJudgments(row)).toThrow('评阅记录');
+  const first = pair.readings[0];
+  first.task.promptVersion = 'paired-reader-3';
+  delete first.vote!.readOn;
+  first.response = JSON.stringify({ ...JSON.parse(first.response!), readOn: undefined });
+  first.responseHash = hashText(first.response);
+  checkJudgments(row);
+  expect(judgeOutcome(pair)).toBe('win');
+});
 it('两次首次阅读交换次序、隐藏来源和其他判断。同文保留为相当，不重复收费', async () => {
   const { calls, judge, service, order } = await readyToRead();
   const { judgeOutcome } = await import('../src/shared/study-reading');
@@ -581,6 +627,12 @@ it('核对组合计划与上限后逐项试写，偏好独立换序评阅，已�
   await service.idle();
   expect(calls).toHaveLength(7);
   const row = (await service.state(id)).book!.items[0];
+  const previous = structuredClone(row.attempts.find(a => a.method === 'B')!);
+  previous.method = 'previous';
+  row.attempts.push(previous);
+  const follow = batchPlan({ ...(await service.state(id)).book!, items: [row] }, 'followup', 'mock', 'medium');
+  expect(follow.maximum).toBe(2);
+  expect(follow.manifest).toEqual([row.hash + '/read/upgrade']);
   expect(row.judgments?.map((x) => [x.pairing, x.readings.length])).toEqual([
     ['main', 2],
     ['initial', 1],
@@ -635,7 +687,12 @@ it('独立阅读恢复原段，原始票仍可验，旧版引文按字面读取'
     leftQuote: '一句。',
     rightQuote: '右侧有 R2 字样。',
   });
-  expect(readVote(raw, left, right, 'paired-reader-2')).toMatchObject({ leftQuote: 'L1', rightQuote: 'R2' });
+  const old = JSON.stringify({ ...JSON.parse(raw), readOn: undefined });
+  expect(readVote(old, left, right, 'paired-reader-2')).toMatchObject({ leftQuote: 'L1', rightQuote: 'R2' });
+  expect(readVote(old, left, right, 'paired-reader-3')).toMatchObject({ leftQuote: '一句。' });
+  expect(() => pairedReader(left, right, '').parse(old)).toThrow('完整');
+  expect(() => pairedReader(left, right, '').parse(raw.replace('stop', 'side'))).toThrow('完整');
+  expect(() => readVote(raw, left, right, 'paired-reader-3')).toThrow('完整');
   expect(() => pairedReader(left, right, '').parse(raw.replace('L1', 'R1'))).toThrow('左右稿引文');
   expect(() => pairedReader(left, right, '').parse(raw.replace('R2', 'R3'))).toThrow('左右稿引文');
 });

@@ -24,7 +24,7 @@ import {
   type BatchOrder,
   type BatchName,
 } from '../../../src/shared/study-batches.js';
-import { invalidBallot, type ReadingOrder } from '../../../src/shared/study-reading.js';
+import { invalidBallot, readingPasses, type ReadingOrder } from '../../../src/shared/study-reading.js';
 import { judgePair, prepareJudging, readingOrder } from './judgment.js';
 import { attachSources } from './native-source.js';
 import { Notebooks } from './notebooks.js';
@@ -59,8 +59,6 @@ const batchSchema = orderSchema
 export const availableMethods: Method[] = [
   'D',
   'E',
-  // Only this frozen build can create the previous delivery's reference drafts.
-  'previous',
   'A',
   'B',
   'noSkills',
@@ -244,7 +242,7 @@ export class WritingWorkshop implements StudyApi {
         if (result.state !== 'completed') {
           const closed =
             invalidBallot(result) &&
-            result.readings.length === (result.pairing === 'main' ? 2 : 1) &&
+            result.readings.length === readingPasses(result.pairing) &&
             result.readings.every((r) => r.task.state === 'completed' && r.response !== undefined);
           if (!closed) batch.stopping = true;
           this.warning = [this.warning, item.brief.number + ' · ' + result.problem]

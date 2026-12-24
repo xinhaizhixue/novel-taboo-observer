@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   pairingKeys,
   pairOf,
+  readingPasses,
   type Judgment,
   type ReadingOrder,
   type SampleText,
@@ -108,7 +109,7 @@ export function checkJudgments(item: StudyItem) {
     if (trial.state === 'completed') {
       if (
         !trial.identical &&
-        (trial.readings.length !== (trial.pairing === 'main' ? 2 : 1) ||
+        (trial.readings.length !== readingPasses(trial.pairing, trial.readings[0]?.task.promptVersion) ||
           trial.readings.some((r) => r.task.state !== 'completed' || !r.vote))
       )
         throw Error(issue);
@@ -207,7 +208,8 @@ export async function judgePair(job: Job) {
     if (pair[0].text === pair[1].text) {
       record.identical = true;
     } else {
-      for (let i = 0; i < (pairing === 'main' ? 2 : 1); i++) {
+      const passes = readingPasses(pairing);
+      for (let i = 0; i < passes; i++) {
         const side = i ? opposite(record.firstSide) : record.firstSide;
         const [l, r] = side === 'right' ? [0, 1] : [1, 0];
         const notes =
@@ -224,7 +226,7 @@ export async function judgePair(job: Job) {
           record.readings.push({ ...existing, task: { ...existing.task, calls: [], usage: undefined } });
           continue;
         }
-        const stage = '独立盲读 ' + (i + 1) + (pairing === 'main' ? ' / 2' : ' / 1');
+        const stage = '独立盲读 ' + (i + 1) + ' / ' + passes;
         await independentTurn(
           {
             adapter,

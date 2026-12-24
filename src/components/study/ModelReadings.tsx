@@ -8,6 +8,8 @@ import {
   pairingKeys,
   pairingLabel,
   pairOf,
+  readingPasses,
+  readOnLabels,
   resultLabels,
   type Pairing,
   type ReadingOrder,
@@ -77,7 +79,7 @@ export function JudgeControls({
         </button>
       </div>
       <p>
-        每题{pairing === 'main' ? '两次独立阅读，第二次交换次序' : '一次独立阅读'}
+        每题{readingPasses(pairing) === 2 ? '两次独立阅读，第二次交换次序' : '一次独立阅读'}
         ，同文记相当。无效票保留为失败，继续未评的项目。仅列入同条件下未评的完整稿。
         {disabled && '请先核对上方审阅开关。'}
       </p>
@@ -114,6 +116,9 @@ export function ModelReadings({ item }: { item: StudyItem }) {
               )}
               {r.vote && (
                 <>
+                  {r.vote.readOn && (
+                    <p>左稿　{readOnLabels[r.vote.readOn.left]}　·　右稿　{readOnLabels[r.vote.readOn.right]}</p>
+                  )}
                   <p>
                     左稿　{r.vote.leftQuote}
                     <br />
