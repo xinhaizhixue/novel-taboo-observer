@@ -37,6 +37,16 @@ describe('会话面板中的真实 Agent 进度', () => {
   });
 });
 
+it('只给深入写作额外的静默起稿时间，作者能看到确切的等待上限', () => {
+  const log: AgentEvent[] = [];
+  const ms = initialReplyTimeout({ role: 'writer', reasoningEffort: 'high' });
+  expect(ms).toBe(480_000);
+  expect(initialReplyTimeout({ role: 'writer', reasoningEffort: 'medium' })).toBe(300_000);
+  expect(initialReplyTimeout({ role: 'observer', reasoningEffort: 'high' })).toBe(300_000);
+  progressForAuthor('writer', (e) => log.push(e), ms)(event('raw', { type: 'turn.started' }));
+  expect(log.at(-1)?.payload).toContain('8 分钟');
+});
+
 it('首次等待按实际推理强度设置。作者看到的是本轮上限，重连时不泄漏服务原话', () => {
   const ms = initialReplyTimeout({ role: 'canon-keeper', reasoningEffort: 'high' });
   expect(ms).toBe(300000);
