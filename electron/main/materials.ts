@@ -2,6 +2,7 @@ import { readingEvidence } from '../../src/shared/story-range.js';
 import { materialMatcher, quotedTerms } from './material-match.js';
 import path from 'node:path';
 import { chineseNumber } from '../../src/shared/natural-sort.js';
+import { readingText } from '../../src/shared/manuscript.js';
 import type { ContextItem, ContextRequest, StoryFact } from '../../src/shared/types.js';
 import { hashText } from './utils.js';
 
@@ -10,6 +11,24 @@ export function chapterNumber(filePath?: string) {
     ?.normalize('NFKC')
     .match(/(?:^|\/)第\s*([0-9零〇一二两三四五六七八九十百千万]+)\s*[章回]/u);
   return match && match[1] ? chineseNumber(match[1]) : undefined;
+}
+
+// A grouped reference is a search hint for earlier text only. In particular,
+// do not extend taskReferencesFile/asksToReadAhead with this shorthand.
+export function listedChapters(text: string) {
+  const result = new Set<number>();
+  const plain = readingText(text).normalize('NFKC').replace(/[“「『"][^“「『”」』"]*[”」』"]/gu, ' ');
+  for (const clause of plain.split(/[，,。；;！!？?\r\n]/u)) {
+    if (/不[要必用应能准许再想需看读查可]|(?<!分|特)别|避免|禁止|无须|无需|勿|跳过|排除|忽略|取消/u.test(clause)) continue;
+    const list = /(?:对照|参照|参考|查阅|翻阅|核对|回看|回顾|查|读|翻|看)\s*第\s*([0-9零〇一二两三四五六七八九十百千万]+(?:\s*[、和及]\s*第?\s*[0-9零〇一二两三四五六七八九十百千万]+){1,2})\s*[章回]/u.exec(clause);
+    if (!list) continue;
+    for (const token of list[1].split(/[、和及]/u)) {
+      const n = chineseNumber(token.replace(/[第\s]/gu, ''));
+      if (n && Number.isSafeInteger(n)) result.add(n);
+      if (result.size === 3) return result;
+    }
+  }
+  return result;
 }
 
 export function taskReferencesFile(task: string, filePath: string) {

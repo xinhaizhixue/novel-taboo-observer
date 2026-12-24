@@ -9,6 +9,7 @@ import {
   asksToReadAhead,
   chapterNumber,
   excerpt,
+  listedChapters,
   meaningfulDocument,
   taskReferencesFile,
   windowText,
@@ -53,6 +54,7 @@ interface CatalogueRequest {
   manual: Map<string, boolean>;
   match: (text: string) => MaterialMatch;
   firstOccurrence: boolean;
+  authorNotes?: string[];
 }
 
 // Scope, chapter order and evidence must apply to the same snapshot as the editor and history.
@@ -65,6 +67,7 @@ export async function catalogMaterials({
   manual,
   match,
   firstOccurrence,
+  authorNotes = [],
 }: CatalogueRequest) {
   const local = Boolean(input.passage);
   const documents: MaterialCandidate[] = [];
@@ -280,6 +283,43 @@ export async function catalogMaterials({
       order: firstOccurrence ? 'first' : linking ? 'both' : undefined,
     });
     const existing = new Map(documents.map((row) => [row.source, row]));
+    // Only promote pages in the authorised search snapshot. A mention in a
+    // supplied reference is weaker than the author's explicit file choices.
+    const cited = new Map<number, MaterialCandidate | 'author'>();
+    const collect = (text: string, via: MaterialCandidate | 'author') => {
+      if (cited.size >= 3 || !text.includes('第')) return;
+      for (const n of listedChapters(text)) {
+        if (orderedChapters.get(n) === 1 && !cited.has(n)) cited.set(n, via);
+        if (cited.size >= 3) break;
+      }
+    };
+    for (const note of authorNotes) collect(note, 'author');
+    collect(input.task, 'author');
+    for (const doc of documents)
+      if ((doc.kind === 'canon' || doc.kind === 'planning') && !doc.style &&
+          reads.has(doc.source) && manual.get(doc.kind + ':' + doc.source) !== false)
+        collect(doc.content, doc);
+    for (const page of history) {
+      if (!cited.size) break;
+      const n = chapterNumber(page.source);
+      if (n === undefined) continue;
+      const via = cited.get(n);
+      if (!via) continue;
+      cited.delete(n);
+      let row = existing.get(page.source);
+      if (row?.retrieval || row?.essential || row?.requested) continue;
+      if (!row) {
+        const content = excerpt(page.content, match, chapterLimit);
+        row = {
+          id: uid('ctx'), kind: 'manuscript', title: path.basename(page.source), source: page.source,
+          hash: page.hash, included: false, characters: content.length, reason: '前文章号线索',
+          content, truncated: content !== page.content, score: 0,
+        };
+        documents.push(row);
+        existing.set(row.source, row);
+      }
+      row.listedBy = via;
+    }
     for (const hit of selected) {
       const row = existing.get(hit.source);
       if (row?.fixed || row?.requested || row?.essential || row?.retrieval) continue;

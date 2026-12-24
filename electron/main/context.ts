@@ -252,6 +252,7 @@ export class ContextAssembler {
     const catalog = await catalogMaterials({
       project: this.project,
       files: state.files,
+      authorNotes: notes.filter((note) => note.included).map((note) => note.content).reverse(),
       input,
       writes,
       reads,

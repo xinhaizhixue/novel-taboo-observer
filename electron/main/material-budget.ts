@@ -8,6 +8,7 @@ export interface MaterialCandidate extends ContextItem {
   essential?: boolean;
   requested?: boolean;
   style?: boolean;
+  listedBy?: MaterialCandidate | 'author';
 }
 interface Allocation<T> {
   candidates: MaterialCandidate[];
@@ -92,6 +93,18 @@ export function allocateMaterials<T>({
     }
   }
   ranked.filter((row) => row.kind === 'reading-advice' || row.requested).forEach(include);
+  // A reference omitted by the user, preview or budget contributes no hint.
+  let promoted = false;
+  for (const row of ranked) {
+    const via = row.listedBy;
+    if (!via || (via !== 'author' && !via.included)) continue;
+    row.score = Math.max(170, row.score);
+    row.retrieval ??= 'named';
+    row.reason = (via === 'author' ? '本轮要求' : '指定参考「' + via.title + '」') +
+      '列出的前文章号。' + (row.historySpan ? row.reason : '请核对这章是否相关。');
+    promoted = true;
+  }
+  if (promoted) ranked.sort((a, b) => b.score - a.score);
   ranked.filter((row) => row.kind === 'author-profile').forEach(include);
   let missingFeedback = 0;
   if (feedback) {
@@ -141,7 +154,8 @@ export function allocateMaterials<T>({
     }
   }
   include(state);
-  ranked.forEach(include);
+  // A candidate created only by a dropped reference has no independent score.
+  for (const row of ranked) if (!row.listedBy || row.score > 0 || row.manual) include(row);
   return {
     available,
     used,
@@ -163,11 +177,12 @@ export function materialPreview(
   );
   visible.push(
     ...available
-      .filter((item) => !item.included && !item.manual && !item.requested && item.kind === 'manuscript')
+      .filter((item) => !item.included && !item.manual && !item.requested && item.kind === 'manuscript' &&
+        (!item.listedBy || item.score > 0))
       .slice(0, 6)
   );
   return visible.map(
-    ({ score: _score, fixed: _fixed, essential: _essential, requested: _requested, style, ...item }) =>
+    ({ score: _score, fixed: _fixed, essential: _essential, requested: _requested, listedBy: _via, style, ...item }) =>
       !item.included &&
       (!style || item.content.length > 80000) &&
       item.content.length > 200 &&
