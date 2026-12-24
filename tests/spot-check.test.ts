@@ -3,6 +3,7 @@ import {describe,it,expect} from 'vitest';
 import { proofHints, editedRange } from '../src/shared/proofreading.js';
 import { checkedSpotResult,focusRange,spotPrompt,reviewFingerprint,spotBundle,priorReading } from '../electron/main/agents/spot-check.js';
 import { hashText } from '../electron/main/utils.js';
+import { readingVersion } from '../electron/main/agents/capabilities.js';
 import type { ObserverRunRequest,ProjectState } from '../src/shared/types.js';
 
 function request(text:string):ObserverRunRequest{
@@ -168,11 +169,18 @@ it('只问选中句时，前文和后文均不能进入阅读材料，附带范�
   expect(reviewFingerprint(tight,bundle)).not.toBe(reviewFingerprint(input,bundle));
 });
 
-it('仅编辑试读追问人物为什么这样做，不改变读者试读和局部检查', () => {
+it('仅编辑试读追问人物为什么这样做、读者有没有亲历关键处，不改变读者试读和局部检查', () => {
   const input = request('当前正文。');
   const reader = { ...input, lens: 'reader' as const };
   const editor = { ...input, lens: 'editor' as const };
   expect(spotPrompt(editor)).toContain('缺了来由');
+  expect(spotPrompt(editor)).toContain('只听到了结果');
+  expect(spotPrompt(editor)).toContain('跳过');
+  expect(spotPrompt(reader)).not.toContain('只听到了结果');
+  expect(spotPrompt(input)).not.toContain('只听到了结果');
+  expect(readingVersion(reader)).toBe('2026.12.17.44');
+  expect(readingVersion(editor)).toBe('2026.12.24.3');
+  expect(readingVersion(input)).toBe('2026.12.16.24');
   expect(spotPrompt(reader)).not.toContain('缺了来由');
   expect(spotPrompt(input)).not.toContain('缺了来由');
   expect(spotPrompt(editor)).toContain('comments 留空');

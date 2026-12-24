@@ -895,7 +895,7 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
   const edited = await launch('E');
   expect(edited.state, edited.problem).toBe('completed');
   expect(calls[2].prompt.includes(signal)).toBe(true);
-  expect(edited.steps[1].task.promptVersion).toBe('quick-read-4/read-2');
+  expect(edited.steps[1].task.promptVersion).toBe('quick-read-5/read-2');
   expect(edited.steps[1].issues).toEqual({ total: 2, accepted: 1 });
   expect(calls).toHaveLength(5);
   for (const call of calls.slice(2)) {

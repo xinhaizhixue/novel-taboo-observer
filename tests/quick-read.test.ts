@@ -79,6 +79,11 @@ it('开篇试读不预告创作安排，编辑核对人物动机，二者都可�
   expect(cold.prompt).not.toContain(editorQuestion);
   expect(edit.prompt).toContain('委托中的变化');
   expect(edit.prompt).toContain(editorQuestion);
+  expect(edit.prompt).toContain('只听到了结果');
+  expect(edit.prompt).toContain('跳过');
+  expect(edit.prompt).toContain('具体好处');
+  expect(cold.prompt).not.toContain('只听到了结果');
+  expect(cold.prompt).toContain('具体阅读损失');
   for (const session of [cold, edit]) {
     expect(session.prompt).toContain('issues 留空');
     const receipt = session.parse(JSON.stringify({ reading: '感受', keep: quote, why: '理由', issues: [] }));
