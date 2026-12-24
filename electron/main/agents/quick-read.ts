@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { manuscriptBody, visibleQuote } from '../../../src/shared/manuscript.js';
 import { parseObject } from './structured-result.js';
 
-export const quickReadVersion = 'quick-read-3';
+export const quickReadVersion = 'quick-read-4';
 export const editorQuestion =
   '顺着人物的动作和应答读。哪一步让你忽然不信这个人了，或把你原来想看的事轻易带过了？分清有意不说和缺了来由。';
 export const firstReader =
@@ -76,11 +76,25 @@ function uniquePassage(content: string, body: string, quote: string) {
 
 // The original manuscript may be among the supplied sources. An unchanged
 // sentence in it must not authenticate a claim about that same sentence.
-function corroborates(page: Page, body: string, at: number, quote: string, evidence: string) {
-  if (!page.content.includes(evidence))
-    return page.sources.some((s) => visibleQuote(s, evidence) && manuscriptBody(s).includes(evidence));
-  const other = uniquePassage(page.content, body, evidence);
-  return other >= 0 && (other + evidence.length <= at || other >= at + quote.length);
+function supportingPassages(page: Page, body: string, at: number, quote: string, evidence: string) {
+  function locate(part: string) {
+    const start = uniquePassage(page.content, body, part);
+    if (start < 0 || (start < at + quote.length && start + part.length > at)) return;
+    return { start, end: start + part.length };
+  }
+  // Preserve an actual multiline quotation as a unit. Never split it to
+  // rescue a duplicate, hidden passage or overlap with the sentence at issue.
+  if (page.content.includes(evidence)) return locate(evidence) ? [evidence] : [];
+  if (page.sources.some((s) => visibleQuote(s, evidence) && manuscriptBody(s).includes(evidence)))
+    return [evidence];
+
+  // A timeline can require two different lines of this chapter. Both
+  // must stand on their own. Do not splice in fragments of other sources.
+  const parts = evidence.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length !== 2) return [];
+  const one = locate(parts[0]);
+  const two = locate(parts[1]);
+  return one && two && (one.end <= two.start || two.end <= one.start) ? parts : [];
 }
 
 /** The first reader never sees a plan or a writer's rationale. Only grounded observations in scope may be returned. */
@@ -115,13 +129,13 @@ export function quickRead(page: Page) {
       const { reading, keep, why, issues } = parsed.data;
       const accepted: string[] = [];
       const observations = issues.map(({ kind, quote, evidence, impact, cause, direction }) => {
-        const detail = [quote, impact, cause, direction, evidence && '旁证 · ' + evidence]
-          .filter(Boolean)
-          .join('\n');
         const at = uniquePassage(content, body, quote);
+        const support = evidence && at >= 0 ? supportingPassages(page, body, at, quote, evidence) : [];
+        const citations = support.length ? support : evidence ? [evidence] : [];
+        const detail = [quote, impact, cause, direction, ...citations.map((q) => '旁证 · ' + q)].join('\n');
         let status = '';
         if (at < 0 || !visibleQuote(editable, quote)) status = '原句缺失、重复或不在修改范围内';
-        else if (evidence ? !corroborates(page, body, at, quote, evidence) : kind === 'continuity')
+        else if (!support.length && (evidence || kind === 'continuity'))
           status = '缺少可核对的旁证';
         else if (kind === 'uncertain') status = '有待确认';
         if (!status) accepted.push(detail);

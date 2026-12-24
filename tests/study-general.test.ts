@@ -294,6 +294,26 @@ it('审改复用同条件首次交稿，独立副本上试改并核对判断与�
   expect(calls[2].prompt).toContain('用词不当');
   expect(calls[3].prompt).not.toContain('用词不当');
 });
+it('两处相隔的章内旁证不随换行丢失，送一次试改，复核仍可因风险保留旧稿', async () => {
+  const text = '甲处。\n\n改句。\n\n乙处。';
+  const { launch, calls } = await fixture((n, prompt) => [
+    JSON.stringify({ action: 'write', text }),
+    report([{ ...opinion, kind: 'continuity', evidence: '甲处。\n乙处。' }], '甲处。'),
+    text.replace('改句。', '复句。'),
+    prompt.indexOf('改句。') < prompt.indexOf('复句。')
+      ? vote('改句。', '复句。', 'right', '还有未解风险')
+      : vote('复句。', '改句。', 'left', '还有未解风险'),
+  ][n - 1], '【试写】X 测试\n【要求】新章。');
+  const first = await launch('D');
+  const edited = await launch('E');
+  expect(edited.state, edited.problem).toBe('completed');
+  expect(edited.steps[1].issues).toEqual({ accepted: 1, total: 1 });
+  expect(calls[2].prompt).toContain('旁证 · 甲处。\n旁证 · 乙处。');
+  expect(calls[3].prompt).not.toContain('用词不当');
+  expect(calls).toHaveLength(4);
+  expect(edited.finalHash).toBe(first.finalHash);
+  expect(edited.steps[3].reviewedHash).toBe(first.finalHash);
+});
 it('新开篇只发送正文，不把作者的剧情计划交给试读者', async () => {
   const { calls, launch } = await fixture(
     (n) => (n === 1 ? firstDraft : report()),
@@ -875,7 +895,7 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
   const edited = await launch('E');
   expect(edited.state, edited.problem).toBe('completed');
   expect(calls[2].prompt.includes(signal)).toBe(true);
-  expect(edited.steps[1].task.promptVersion).toBe('quick-read-3/read-2');
+  expect(edited.steps[1].task.promptVersion).toBe('quick-read-4/read-2');
   expect(edited.steps[1].issues).toEqual({ total: 2, accepted: 1 });
   expect(calls).toHaveLength(5);
   for (const call of calls.slice(2)) {

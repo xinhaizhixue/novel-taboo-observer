@@ -37,6 +37,30 @@ it('原稿含有相同定位句时仍不可自证，可用确实只在附带资�
   expect(check('附带句。', {}, quote, ['附带句。']).accepted).toBe(1);
   expect(check('附带句。', {}, quote, ['<!--附带句。-->']).accepted).toBe(0);
 });
+it.each(['前句。\n后句。', '后句。\r\n\r\n前句。'])('两条分散的本章旁证要分别定位和展示 %s', (evidence) => {
+  const result = check(evidence);
+  expect(result.accepted).toBe(1);
+  for (const part of ['前句。', '后句。']) {
+    expect(result.request).toContain('旁证 · ' + part);
+    expect(result.explanation).toContain('旁证 · ' + part);
+  }
+  expect(check(evidence, { kind: 'uncertain' }).accepted).toBe(0);
+});
+it.each([
+  '前句。\n隐藏句。', '前句。\n标题', '前句。\n没有这句话。', '前句。\n重复。',
+  '前句。\n定位', '定位句。\n后句。', '前句。\n句。后句。', '前句。\n前句。',
+  '前句。\n前句', '前句。\n后句。\n杜撰。', '前句。\n仅在资料里。',
+])('分行不能掩盖任何一条有问题的章内旁证 %s', (evidence) => {
+  const result = check(evidence, {}, quote, ['仅在资料里。']);
+  expect(result.explanation).toContain('缺少可核对的旁证');
+  expect(result.request).toBe('');
+});
+it('连续跨行原话仍按整段核对，包括附带资料；不同资料不能拼起来', () => {
+  const multi = '资料上句。\n资料下句。';
+  expect(check(multi, {}, quote, [multi]).request).toContain('旁证 · ' + multi);
+  expect(check(multi, {}, quote, multi.split('\n')).request).toBe('');
+  expect(check('后句。\n重复。').request).toContain('旁证 · 后句。\n重复。');
+});
 it('截断的选段不能让隐藏内容或题目变成可修改正文', () => {
   for (const invisible of ['隐藏句。', '标题', '脱离原稿。']) {
     expect(check('', { kind: 'reading', quote: invisible }, invisible).accepted).toBe(0);
