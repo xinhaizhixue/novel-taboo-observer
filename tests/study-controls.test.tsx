@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BatchPreview } from '../src/components/study/BatchPreview';
 import { AttemptView } from '../src/components/study/StudyPages';
 import { Workshop } from '../src/components/study/Workshop';
+import { ModelReadings } from '../src/components/study/ModelReadings';
 import {
   parseBriefs,
   type StudyApi,
@@ -39,6 +40,73 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
+it('原生对话证据由可聚焦按钮展开，核对计数变化不丢焦点，原文按轮次单独打开', async () => {
+  const book = single();
+  const status: StudyStatus = { books: [book], book, available: ['D'] };
+  const turn = { model: 'fixture', effort: 'medium' as const };
+  const api: StudyApi = {
+    state: async () => status, register: vi.fn(), start: vi.fn(), judge: vi.fn(), combine: vi.fn(), stop: vi.fn(),
+    attach: vi.fn(async () => {
+      const item = book.items[0];
+      return { ...status, book: { ...book, items: [{ ...item, native: {
+        number: item.brief.number, thread: 'thread', briefHash: item.hash, turns: [
+          { ...turn, id: 'a', hash: 'one', text: '首轮文字' },
+          { ...turn, id: 'b', hash: 'two', text: '次轮文字' },
+        ],
+      } }] } } satisfies StudyStatus;
+    }),
+  };
+  await act(async () => root.render(<Workshop api={api} workspace={null} />));
+  const button = [...holder.querySelectorAll<HTMLButtonElement>('aside button')].find(
+    (el) => el.textContent === '原生对话证据 · 已核对 0 篇'
+  );
+  expect(button?.tabIndex).toBe(0);
+  expect(button!.getAttribute('aria-expanded')).toBe('false');
+  button!.focus();
+  await click('原生对话证据');
+  const panel = document.getElementById(button!.getAttribute('aria-controls')!)!;
+  expect(panel.hidden).toBe(false);
+  const input = panel.querySelector<HTMLInputElement>('input[type=file]')!;
+  expect(input.accept).toBe('.json');
+  Object.defineProperty(input, 'files', { value: [{ size: 2, text: async () => '[]' }] });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(api.attach).toHaveBeenCalledWith('local', '[]');
+  expect(document.activeElement).toBe(button);
+  expect(button!.textContent).toContain('已核对 1 篇');
+  expect(button!.getAttribute('aria-expanded')).toBe('true');
+  await click('原生对话证据');
+  expect(panel.hidden).toBe(true);
+  expect(holder.querySelector('article')).toBeNull();
+  await click('已核对两轮答复');
+  await click('首次交稿');
+  expect(holder.querySelector('article')?.textContent).toBe('首轮文字');
+  expect(holder.textContent).not.toContain('次轮文字');
+  await click('已核对两轮答复');
+  expect(holder.querySelector('article')).toBeNull();
+  expect(api.start).not.toHaveBeenCalled();
+  expect(api.judge).not.toHaveBeenCalled();
+});
+
+it('模型阅读记录只在主动展开后挂载判断，刷新时保留展开状态，换题收起', async () => {
+  const item = single().items[0];
+  item.judgments = [{
+    id: 'a', pairing: 'main', model: 'fixture', effort: 'medium', started: 'time',
+    state: 'running', sourceHashes: ['a','b'], firstSide: 'left', readings: [],
+  }];
+  const view = () => act(async () => root.render(<ModelReadings item={{...item}} />));
+  await view();
+  expect(holder.textContent).not.toContain('进行中');
+  await click('模型阅读记录');
+  await click('进行中');
+  item.judgments[0] = { ...item.judgments[0], state: 'failed', problem: '核验没有通过' };
+  await view();
+  expect(holder.textContent).toContain('核验没有通过');
+  item.hash = 'another';
+  await view();
+  expect(holder.textContent).not.toContain('核验没有通过');
+  expect(holder.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+});
+
 it('换组只改窗口里的预览，点击执行后清单与预算一致', async () => {
   const run = vi.fn();
   await act(async () =>

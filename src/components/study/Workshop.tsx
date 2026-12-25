@@ -1,4 +1,5 @@
 import { Select } from '../Select';
+import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { ReadingRoom } from '../blind/ReadingRoom';
@@ -124,8 +125,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 {book.items.length} 篇 · {methodLabels[chosen]}已完成{' '}
                 {book.items.filter((x) => has(x.brief.number).some((a) => a.state === 'completed')).length} 篇
               </p>
-              {!book.items[0].brief.series && <details>
-                <summary>原生对话证据 · 已核对 {book.items.filter(x=>x.native).length} 篇</summary>
+              {!book.items[0].brief.series && <Disclosure
+                key={book.id}
+                label={`原生对话证据 · 已核对 ${book.items.filter(x => x.native).length} 篇`}
+              >
                 <p>选入本机对话记录。按本组题意和资料摘要核对，只供对读，不写入作品。</p>
                 <input aria-label="选入原生对话证据" type="file" disabled={disabled} accept=".json" onChange={e=>{
                   const f=e.currentTarget.files?.[0];
@@ -135,7 +138,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     return api.attach(book.id,await f.text());
                   });
                 }}/>
-              </details>}
+              </Disclosure>}
               <nav aria-label="试写篇目">
                 {book.items.map((row) => {
                   const n = row.brief.number;
@@ -277,10 +280,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
                   <ModelReadings item={item}/>
                   <BriefView item={item} />
-                  {item.native && <details>
-                    <summary>原生对话 · 已核对两轮答复</summary>
-                    {item.native.turns.map((x,k)=><details key={x.id}><summary>{k?'自主修订':'首次交稿'} · {x.model} · {x.effort} · {x.hash.slice(0,12)}</summary><article>{x.text}</article></details>)}
-                  </details>}
+                  {item.native && <Disclosure label="原生对话 · 已核对两轮答复">
+                    {item.native.turns.map((x, k) => (
+                      <Disclosure key={x.id} label={`${k ? '自主修订' : '首次交稿'} · ${x.model} · ${x.effort} · ${x.hash.slice(0,12)}`}>
+                        <article>{x.text}</article>
+                      </Disclosure>
+                    ))}
+                  </Disclosure>}
                   {[...item.attempts]
                     .reverse()
                     .filter((a) => a.method === chosen)

@@ -1,4 +1,5 @@
 import { Select } from '../Select';
+import { Disclosure } from '../Disclosure';
 import { useState } from 'react';
 import {
   choiceLabels,
@@ -91,19 +92,19 @@ export function JudgeControls({
 }
 export function ModelReadings({ item }: { item: StudyItem }) {
   if (!item.judgments?.length) return null;
+  const completed = item.judgments.filter((r) => r.state === 'completed').length;
+  const invalid = item.judgments.filter(invalidBallot).length;
   return (
-    <details className="study-panel">
-      <summary>
-        模型阅读记录 · {item.judgments.filter((r) => r.state === 'completed').length} 项已完成
-        {item.judgments.some(invalidBallot) &&
-          ' · ' + item.judgments.filter(invalidBallot).length + ' 项无效'}
-      </summary>
+    <Disclosure
+      key={item.hash}
+      className="study-panel"
+      label={`模型阅读记录 · ${completed} 项已完成${invalid ? ' · ' + invalid + ' 项无效' : ''}`}
+    >
       {item.judgments.map((j) => (
-        <details key={j.id}>
-          <summary>
-            {pairingLabel(j.pairing)} ·{' '}
-            {j.identical ? '同文相当' : j.state === 'running' ? '进行中' : resultLabels[judgeOutcome(j)]}
-          </summary>
+        <Disclosure
+          key={j.id}
+          label={`${pairingLabel(j.pairing)} · ${j.identical ? '同文相当' : j.state === 'running' ? '进行中' : resultLabels[judgeOutcome(j)]}`}
+        >
           {j.problem && <p className="study-bad">{j.problem}</p>}
           {j.readings.map((r, i) => (
             <section key={r.task.id}>
@@ -149,8 +150,8 @@ export function ModelReadings({ item }: { item: StudyItem }) {
               </small>
             </section>
           ))}
-        </details>
+        </Disclosure>
       ))}
-    </details>
+    </Disclosure>
   );
 }
