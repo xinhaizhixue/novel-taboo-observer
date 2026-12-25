@@ -2,6 +2,8 @@ import { writerOutputLabels } from '../shared/creative-actions';
 import { useFileNames, type PathLabel } from '../lib/file-names';
 import { PassageScope } from './PassageScope';
 import { Disclosure } from './Disclosure';
+import { RevisionEvidence } from './RevisionEvidence';
+import { revisionReading } from '../shared/reading-votes';
 import { duration, efforts, providers, relativeTime } from '../lib/format';
 import { completeUsage, intervals } from '../shared/task-usage';
 import type { AgentTaskRecord } from '../shared/types';
@@ -33,6 +35,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
   const { chapterLabel, fileTitle } = useFileNames();
   const receipt = completeUsage(record);
   const verdict = record.revisionVerdict;
+  const comparison = verdict && revisionReading(verdict.choice, verdict.contender, verdict.adopt, verdict.risk);
   const independent = record.role === 'observer' && record.calls?.some((call) => call.phase === '独立阅读');
   const contextual = independent && record.calls?.some((call) => call.phase === '依据复核');
   return (
@@ -83,18 +86,11 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
         <p>可改动 · {record.writePaths?.map(chapterLabel).join('、') || '无'}</p>
       )}
       <p>{record.allowNetwork ? '本轮允许查找公开资料' : '未启用外部检索'} · 本地保留运行记录</p>
-      {verdict && (
-        <Disclosure label={'独立比较 · ' + (verdict.adopt ? '试改获选' : '原稿优先')}>
+      {verdict && comparison && (
+        <Disclosure label={'独立比较 · ' + comparison.preference + ' · ' +
+          (record.state === (verdict.adopt ? 'completed' : 'kept') ? comparison.decision : '存稿待核对')}>
           <p>原稿 {verdict.originalHash.slice(0,8)} · 试改 {verdict.candidateHash.slice(0,8)}</p>
-          <blockquote>
-            原稿（{verdict.contender === 'left' ? '右稿 R' : '左稿 L'}）　{verdict.contender === 'left' ? verdict.rightQuote : verdict.leftQuote}
-          </blockquote>
-          <blockquote>
-            试改（{verdict.contender === 'left' ? '左稿 L' : '右稿 R'}）　{verdict.contender === 'left' ? verdict.leftQuote : verdict.rightQuote}
-          </blockquote>
-          <p>L 和 R 后的数字是本次比较的段号。</p>
-          <p>{verdict.reason}</p>
-          {verdict.risk && <p>尚需核对 · {verdict.risk}</p>}
+          <RevisionEvidence vote={verdict} contender={verdict.contender} concern={comparison.concern} />
           {verdict.stored && <p>试改另存于本地历史，按备份设置保留。</p>}
         </Disclosure>
       )}

@@ -232,3 +232,47 @@ it('首次读本轮存稿跳过补读与落选稿，改稿完成时不偷换正�
   expect(article()).toBeUndefined();
   expect(holder.textContent).toContain('已补读');
 });
+
+it.each([true, false])('复核时直接读原句、偏好和实际取舍，试改采用 %s', async (adopt) => {
+  const { brief } = single().items[0];
+  const task = (id: string) => ({ id, role: 'writer' as const, state: 'completed' as const, startedAt: 'time' });
+  const selected = adopt ? 'new' : 'old';
+  const attempt: StudyAttempt = {
+    id: 'a', method: 'E', briefHash: 'sha', model: 'fixture', effort: 'high',
+    started: 'time', state: 'completed', stage: '已核对', finalHash: selected,
+    steps: [
+      { stage: '初稿', task: task('a'), text: '初稿原句', hash: 'old' },
+      { stage: '试改', task: task('b'), text: '候选原句', hash: 'new' },
+      {
+        stage: '复核两稿', task: task('c'), reviewedHash: selected,
+        ...(adopt && { text: '候选原句', hash: 'new' }),
+        comparison: {
+          original: 'old', candidate: 'new', adopt, contender: 'left',
+          vote: { choice: 'left', leftQuote: '候选原句', rightQuote: '初稿原句',
+            reason: '指代更清楚', risk: adopt ? '' : '时间仍待核实' },
+        },
+        explanation: '旧版合并说明',
+      },
+    ],
+  };
+  const render = (run: StudyAttempt) => act(async () => root.render(<AttemptView brief={brief} attempt={run} />));
+  await render(attempt);
+  expect(holder.textContent).not.toContain('指代更清楚');
+  await click('复核两稿');
+  const section = holder.querySelector('section[aria-label="两稿复核意见"]');
+  expect(section?.closest('details')).toBeNull();
+  expect(section?.textContent).toContain('偏向试改');
+  expect(section?.textContent).toContain(adopt ? '采用试改' : '保留原稿');
+  expect(section?.textContent).toContain('指代更清楚');
+  expect(section?.textContent?.includes('时间仍待核实')).toBe(!adopt);
+  expect(section?.textContent).not.toContain('旧版合并说明');
+  expect(section?.querySelectorAll('blockquote')[0].textContent).toContain('原稿（右稿 R）　初稿原句');
+  expect(section?.querySelectorAll('blockquote')[1].textContent).toContain('试改（左稿 L）　候选原句');
+  await render({ ...attempt, state: 'interrupted' });
+  expect(holder.textContent).toContain('存稿待核对');
+  expect(holder.textContent).not.toContain('采用试改');
+  await render({ ...attempt, finalHash: 'stale' });
+  expect(holder.textContent).toContain('存稿待核对');
+  await click('收起全文与意见');
+  expect(holder.textContent).not.toContain('指代更清楚');
+});

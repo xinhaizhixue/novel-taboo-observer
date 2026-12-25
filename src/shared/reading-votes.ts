@@ -3,6 +3,20 @@ export const choices = ['left', 'right', 'tie', 'mixed', 'neither'] as const;
 export type ReadingChoice = typeof choices[number];
 export type Outcome = 'win' | 'loss' | 'tie' | 'mixed' | 'neither' | 'failed' | 'missing';
 
+/** Preference and permission to adopt are different, even on the same comparison. */
+export function revisionReading(
+  choice: ReadingChoice,
+  contender: 'left' | 'right',
+  adopt: boolean,
+  risk: string
+) {
+  const preference = {
+    win: '偏向试改', loss: '偏向原稿', tie: '两稿相当', mixed: '各有所长', neither: '两稿均不可接受',
+  }[outcome(choice, contender)];
+  const concern = risk || (!adopt && choice === contender ? '两处依据未说明实际差别。' : '');
+  return { preference, concern, decision: adopt ? '采用试改' : '保留原稿' };
+}
+
 export function outcome(choice: ReadingChoice, contender: 'left' | 'right'): Exclude<Outcome, 'failed' | 'missing'> {
   if (choice === 'left' || choice === 'right') return choice === contender ? 'win' : 'loss';
   return choice;

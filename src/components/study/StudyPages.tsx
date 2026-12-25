@@ -1,8 +1,11 @@
 import { readingNotes } from '../../shared/study-memory';
 import { writerOutputLabels } from '../../shared/creative-actions';
 import { useState } from 'react';
+import { revisionReading } from '../../shared/reading-votes';
+import { RevisionEvidence } from '../RevisionEvidence';
+import { Disclosure } from '../Disclosure';
 import {
-  methodLabels, parseBriefs, studyFrame, type StudyAttempt, type StudyItem, type WritingBrief,
+  methodLabels, parseBriefs, studyFrame, type StudyAttempt, type StudyItem, type StudyStep, type WritingBrief,
 } from '../../shared/writing-study';
 import { hanCharacters, manuscriptCharacters, manuscriptSize, nonSpaceCharacters } from '../../shared/manuscript';
 
@@ -130,6 +133,27 @@ function savedLength(brief: WritingBrief, text: string) {
   return `${whole} · ${label} ${nonSpaceCharacters(part)} 字 · ${hanCharacters(part)} 汉字`;
 }
 
+function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }) {
+  if (!step.comparison) {
+    return step.explanation ? (
+      <Disclosure label="查看本轮说明" defaultOpen={!step.text}>
+        <p>{step.explanation}</p>
+      </Disclosure>
+    ) : null;
+  }
+  const { vote, contender, adopt, original, candidate } = step.comparison;
+  const { preference, decision, concern } = revisionReading(vote.choice, contender, adopt, vote.risk);
+  const expected = adopt ? candidate : original;
+  const checked = attempt.state === 'completed' && step.task.state === 'completed' &&
+    expected && attempt.finalHash === expected && step.reviewedHash === expected;
+  return (
+    <section aria-label="两稿复核意见">
+      <h3>独立比较 · {preference} · {checked ? decision : '存稿待核对'}</h3>
+      <RevisionEvidence vote={vote} contender={contender} concern={concern} />
+    </section>
+  );
+}
+
 export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: WritingBrief }) {
   // A lookup can precede the first text, and a later decision can retain
   // either draft. Follow the saved version until the reader opens a page.
@@ -247,18 +271,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
                   本机提醒 {chosen.localHints.length} 处。仅查文字标记。{chosen.localHints.join(' · ')}
                 </p>
               )}
-              {chosen.explanation && (
-                <details open={!chosen.text}>
-                  <summary>查看本轮说明</summary>
-                  {chosen.comparison && (
-                    <p>
-                      左稿（L）是{chosen.comparison.contender === 'left' ? '试改' : '初稿'}，右稿（R）是
-                      {chosen.comparison.contender === 'left' ? '初稿' : '试改'}。数字是本次比较的段号。
-                    </p>
-                  )}
-                  <p>{chosen.explanation}</p>
-                </details>
-              )}
+              <StepNotes step={chosen} attempt={attempt} />
               {chosen.text && (
                 <article aria-label={chosen.stage + '正文'}>
                   {chosen.text.split(/(?<=\n)/u).map((line, i) => (

@@ -200,3 +200,21 @@ it.each(['left', 'right'] as const)('把比较里的段号与原稿和试改对�
   expect(lines[1]).toContain(contender === 'left' ? '试改（左稿 L）　左句' : '试改（右稿 R）　右句');
   expect(holder.textContent).toContain('本次比较的段号');
 });
+
+it('复核偏向试改但风险未解时，不把退回说成读者偏向原稿', async () => {
+  const revisionVerdict = {
+    leftQuote: '甲句', rightQuote: '乙句', reason: '语气更自然', risk: '前文未核实', stored: true,
+    choice: 'right' as const, contender: 'right' as const, adopt: false,
+    originalHash: 'before', candidateHash: 'after', requestHash: 'q',
+  };
+  await act(async () =>
+    root.render(<RunInformation record={{ ...record, state: 'kept', role: 'writer', revisionVerdict }} active={false} />)
+  );
+  await act(async () => toggle().click());
+  expect(holder.textContent).toContain('偏向试改');
+  expect(holder.textContent).toContain('保留原稿');
+  expect(holder.textContent).not.toContain('原稿优先');
+  await act(async () => toggle('.run-meta .disclosure > button').click());
+  expect(holder.textContent).toContain('尚需核对 · 前文未核实');
+  expect(holder.textContent).toContain('另存于本地历史');
+});

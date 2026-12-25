@@ -5,7 +5,7 @@ import { it, expect } from 'vitest';
 import { ProjectService } from '../electron/main/project';
 import { AgentHub } from '../electron/main/agents/hub';
 import { revisionChoice } from '../electron/main/agents/revision-choice';
-import { checkRevisionRequest } from '../electron/main/agents/revision-guard';
+import { checkRevisionRequest, describeRevision } from '../electron/main/agents/revision-guard';
 import { hashText } from '../electron/main/utils';
 import { isDraftReason } from '../src/shared/backup';
 import type { AgentRunRequest } from '../src/shared/types';
@@ -23,6 +23,30 @@ const content =
   '丙'.repeat(1200) +
   '尾部秘密';
 const candidate = content.replace(before, after);
+
+it('阅读偏好和能否采用分开交代，左右互换、风险和非胜负票均按实际比较显示', () => {
+  const record = {
+    leftQuote: '甲', rightQuote: '乙', reason: '读到这里停了一下', stored: true, risk: '', adopt: false,
+    originalHash: 'a', candidateHash: 'b', requestHash: 'c',
+  };
+  for (const contender of ['left', 'right'] as const) {
+    const row = { ...record, contender, choice: contender };
+    expect(describeRevision({ ...row, adopt: true })).toContain('偏向试改 · 采用试改');
+    expect(describeRevision(row)).toContain('两处依据未说明实际差别');
+    const risky = describeRevision({ ...row, risk: '前文失联' });
+    expect(risky).toContain('偏向试改 · 保留原稿');
+    expect(risky).toContain('尚需核对 · 前文失联');
+    expect(risky).not.toContain('两处依据未说明实际差别');
+    for (const [choice, label] of [
+      [contender === 'left' ? 'right' : 'left', '偏向原稿'],
+      ['tie', '两稿相当'], ['mixed', '各有所长'], ['neither', '两稿均不可接受'],
+    ] as const) {
+      const result = describeRevision({ ...row, choice });
+      expect(result).toContain(label + ' · 保留原稿');
+      expect(result).not.toContain('尚需核对');
+    }
+  }
+});
 
 async function run(choice: 'new' | 'old' | 'bad' | 'tie' | 'risk' | 'changed' | 'writer-keeps') {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'revise-'));

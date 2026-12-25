@@ -1,4 +1,5 @@
 import { previewMaterial } from '../../../src/shared/context-preview.js';
+import { revisionReading } from '../../../src/shared/reading-votes.js';
 import { hasDraftedChapter, readingText } from '../../../src/shared/manuscript.js';
 import type { AgentRunRequest, AgentTaskRecord } from '../../../src/shared/types.js';
 import type { FileDelivery } from './delivery.js';
@@ -86,11 +87,11 @@ export function revisionGuard(input: AgentRunRequest, edit: FileDelivery) {
 }
 
 export function describeRevision(row: NonNullable<AgentTaskRecord['revisionVerdict']>) {
-  const obstacle = row.risk || (row.choice === row.contender && !row.adopt ? '两处依据未说明实际差别。' : '');
+  const { preference, concern, decision } = revisionReading(row.choice, row.contender, row.adopt, row.risk);
   return [
-    row.adopt ? '独立比较后采用试改。' : '独立比较未确认试改更好，保留原稿。',
+    '独立比较 · ' + preference + ' · ' + decision,
     row.reason,
-    obstacle,
+    concern && '尚需核对 · ' + concern,
     !row.adopt && row.stored && '试改另存于本地历史。',
   ]
     .filter(Boolean)
