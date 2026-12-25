@@ -41,6 +41,7 @@ export const sampleLabels = {
   N: '原生客户端定稿',
   trial: '审改试改稿',
   Btrial: '通用试改稿',
+  freeTrial: '通读自修试改稿',
 };
 export type Sample = keyof typeof sampleLabels;
 export const pairings = {
@@ -61,6 +62,10 @@ export const pairings = {
   memory: ['noMemory', 'D'],
   trial: ['E0', 'trial'],
   controlTrial: ['B0', 'Btrial'],
+  editPath: ['E', 'freeEdit'],
+  freeMain: ['B', 'freeEdit'],
+  freeInitial: ['D', 'freeEdit'],
+  freeCandidate: ['D', 'freeTrial'],
 } as const satisfies Record<string, readonly [Sample, Sample]>;
 export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
@@ -77,7 +82,7 @@ export const readOnLabels = {
 /** A past client ballot was deliberately a single read. Never fill it in retrospect. */
 export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
-  return key === 'main' || key === 'upgrade' || key === 'native' ? 2 : 1;
+  return ['main', 'upgrade', 'native', 'editPath', 'freeMain'].includes(key) ? 2 : 1;
 }
 
 export type Answer = {
@@ -132,21 +137,34 @@ export function sampleOf(item: StudyItem, source: Sample) {
     return { text: manuscriptBody(raw), hash, model, effort, attempt: undefined, step: undefined };
   }
   const method: Method =
-    source === 'B0' || source === 'Btrial' ? 'B' : source === 'E0' || source === 'trial' ? 'E' : source;
+    source === 'B0' || source === 'Btrial' ? 'B'
+      : source === 'E0' || source === 'trial' ? 'E'
+      : source === 'freeTrial' ? 'freeEdit' : source;
   const attempt = item.attempts.find(
     (x) => x.method === method && x.state === 'completed' && x.briefHash === item.hash
   );
   if (!attempt) return;
   const initial = attempt.steps.find((x) => x.stage === '初稿');
+  if (method === 'freeEdit') {
+    const draft = item.attempts.find((a) => a.method === 'D' && a.state === 'completed' && a.briefHash === item.hash);
+    const sourceStep = draft?.steps.find((s) => s.stage === '初稿');
+    if (
+      !draft || !sourceStep?.copy || !sourceStep.text || !initial?.inherited || item.brief.series ||
+      initial.inherited !== sourceStep.task.id || initial.hash !== draft.finalHash ||
+      !sourceStep.hash || sourceStep.hash !== initial.hash ||
+      initial.text !== sourceStep.text || !initial.copy || initial.copy === sourceStep.copy ||
+      draft.model !== attempt.model || draft.effort !== attempt.effort
+    ) return;
+  }
   const step =
     source === 'B0' || source === 'E0' || source === 'C'
       ? initial
-      : source === 'trial' || source === 'Btrial'
+      : source === 'trial' || source === 'Btrial' || source === 'freeTrial'
         ? attempt.steps.find((s) => s.stage === '试改')
         : [...attempt.steps].reverse().find((s) => s.hash === attempt.finalHash && s.text);
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
   if (
-    (source === 'B' || source === 'E') &&
+    (source === 'B' || source === 'E' || source === 'freeEdit') &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;
@@ -163,6 +181,12 @@ export type SampleText = NonNullable<ReturnType<typeof sampleOf>>;
 export function pairOf(item: StudyItem, key: Pairing) {
   const [first, second] = pairings[key].map((x) => sampleOf(item, x));
   if (!first?.text || !second?.text || first.model !== second.model || first.effort !== second.effort) return;
+  if (key === 'editPath') {
+    const initial = (s: SampleText) => s.attempt?.steps.find((step) => step.stage === '初稿');
+    const a = initial(first), b = initial(second);
+    if (!a?.inherited || a.inherited !== b?.inherited || a.hash !== b.hash ||
+        a.text !== b.text || !a.copy || a.copy === b.copy) return;
+  }
   return [first, second] as const;
 }
 export function judgeOutcome(judgment: Judgment): Outcome {

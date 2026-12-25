@@ -147,6 +147,28 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
   await ctx.update('已核对初稿与独立副本');
   const editable = permittedWindow(brief, draft).quote;
   const { materials, sources, version } = editorMaterials(brief, step.task);
+  const free = attempt.method === 'freeEdit';
+  if (free) {
+    const second = await studyTurn(
+      ctx,
+      {
+        role: 'writer',
+        stage: '试改',
+        version: 'free-edit-1' + version,
+        prompt: [
+          '请以熟练的中文小说作者兼编辑的眼光把刚写好的稿子放回全部原始资料和我的创作要求中通读、自查。独立取舍，可以重新推敲、修改、打磨，也可以保留原稿。给我你认为最好的一个定稿。下方稿件和资料只供阅读。',
+          materials,
+          '本章交稿全文\n' + text,
+          '只交还下面这部分的完整正文，不带标题、说明、代码框，其他文字将保持不变。\n' + editable,
+        ].join('\n\n'),
+      },
+      trialProse(editable)
+    );
+    signal.throwIfAborted();
+    await compareTrial(ctx, project, draft, materials, second);
+    if (second.step.hash !== draft.hash) return;
+    // A writer retaining the original cannot also certify its independent review.
+  }
   const cold = !brief.history.length && !brief.references && !brief.manuscript && !brief.preference;
   const check = quickRead({
     content: text,
@@ -170,6 +192,10 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
   reading.step.explanation = explanation;
   reading.step.issues = { accepted, total };
   reading.step.reviewedHash = draft.hash;
+  if (free) {
+    await ctx.update('自修未改，独立读过现稿，意见另存');
+    return;
+  }
   if (!request) {
     await ctx.update('已读现稿，没有送改的意见');
     return;

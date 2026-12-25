@@ -22,6 +22,8 @@ export const batchTitles = {
   original: '盲读 · 通用直写与深写初稿、原版与新初稿、原版与审改',
   technique: '盲读 · 技法、交付、构思开关',
   knowledge: '盲读 · 偏好和原句记录开关',
+  editExperiment: '试验 · 通用深写、助手初稿、审改与通读自修',
+  editReadings: '盲读 · 通读自修与审改、通用深写各换序两读，初稿单读',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -32,6 +34,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
   common: ['noLookup'],
+  editExperiment: ['B', 'D', 'E', 'freeEdit'],
 };
 const readings: Partial<Record<BatchName, Pairing[]>> = {
   primary: ['main', 'initial', 'edit'],
@@ -39,6 +42,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   original: ['direct', 'version', 'whole'],
   technique: ['craft', 'format', 'routes'],
   knowledge: ['preference', 'memory'],
+  editReadings: ['editPath', 'freeMain', 'freeInitial'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
@@ -50,6 +54,7 @@ export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'
 function writingCalls(row: StudyItem, m: Method) {
   const b = row.brief;
   if (m === 'A' || m === 'noLookup') return 1;
+  if (m === 'freeEdit') return 2;
   if (m === 'E' && reuseDraft(b)) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
   return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
@@ -72,8 +77,10 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       throw Error('写法和原句记录需同时提供。');
     const methods = writings[name] ?? [];
     // Counterbalance which side writes first. The edit still follows its own draft.
-    const ordered =
-      i % 2 === 1 && methods.includes('B') ? [...methods.filter((m) => m !== 'B'), 'B' as const] : methods;
+    const ordered: Method[] =
+      i % 2 === 0 || !methods.includes('B') ? methods
+        : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
+        : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
       if (!seriesEligible(brief, method)) throw Error('本组连载不适用这种组合。');
       const prior = item.attempts.filter((x) => x.method === method);

@@ -43,7 +43,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
   const service = new WritingWorkshop(new Notebooks(base), adapter);
   const { book } = await service.register('测试', source);
   const launch = async (
-    method: 'A' | 'B' | 'D' | 'E' | 'previous' | 'noLookup' | 'noMemory' | 'noPreference',
+    method: 'A' | 'B' | 'D' | 'E' | 'freeEdit' | 'previous' | 'noLookup' | 'noMemory' | 'noPreference',
     retry = false
   ) => {
     await service.start({
@@ -267,6 +267,109 @@ const opinion = {
 };
 const report = (issues: unknown[] = [], keep = '改句。') =>
   JSON.stringify({ reading: '阅读体验', keep, why: '原因', issues });
+
+it.each(['通过', '拦截', '未改'] as const)('通读自修只用同一初稿与授权资料，两次内读回对应版本 · %s', async (result) => {
+  const { pairOf, sampleOf } = await import('../src/shared/study-reading');
+  const { calls, launch, service, id } = await fixture((n, prompt) => {
+    if (n === 1) return firstDraft;
+    if (n === 2) return report([opinion]).replace('阅读体验', '普通审改专属读感');
+    if (n === 3) return '改句。';
+    if (n === 4) return result === '未改' ? '改句。' : '另文。';
+    if (result === '未改') return report([opinion]);
+    const newerLeft = prompt.indexOf('另文。') < prompt.indexOf('改句。');
+    const risk = result === '拦截' ? '时间可疑' : '';
+    return newerLeft ? vote('另文。', '改句。', 'left', risk) : vote('改句。', '另文。', 'right', risk);
+  });
+  await expect(launch('freeEdit')).rejects.toThrow('相同模型');
+  const draft = await launch('D');
+  const regular = await launch('E');
+  expect(regular.state, regular.problem).toBe('completed');
+  expect(calls).toHaveLength(3);
+  const done = await launch('freeEdit');
+  expect(done.state, done.problem).toBe('completed');
+  expect(done.steps[0]).toMatchObject({ hash: draft.finalHash, inherited: draft.steps[0].task.id });
+  expect(new Set([draft, regular, done].map((a) => a.steps[0].copy)).size).toBe(3);
+  expect(done.steps[1].text).toBe('# 第2章\n\n前缀' + (result === '未改' ? '改句。' : '另文。') + '后缀');
+  expect(calls).toHaveLength(5);
+  expect(new Set(calls.map((x) => x.root)).size).toBe(5);
+  expect(calls[3].prompt).toContain('通读、自查');
+  for (const entry of calls.slice(3)) {
+    expect(entry.prompt).toContain('外部资料甲');
+    expect(entry.prompt).toContain('前文乙');
+    expect(entry.prompt).not.toMatch(/用词不当|测试建议|写作与审改|通读自修|普通审改专属读感/);
+  }
+  expect(done.steps[2].reviewedHash).toBe(done.finalHash);
+  expect(done.finalHash).toBe(result === '通过' ? done.steps[1].hash : draft.finalHash);
+  expect(!!done.steps[2].comparison).toBe(result !== '未改');
+  expect(done.steps[2].task.role).toBe(result === '未改' ? 'observer' : 'editor');
+  const row = (await service.state(id)).book!.items[0];
+  expect(pairOf(row, 'editPath')?.map((x) => x.hash)).toEqual([regular.finalHash, done.finalHash]);
+  expect(sampleOf(row, 'freeTrial')?.hash).toBe(done.steps[1].hash);
+  const changed = row.attempts.at(-1)!;
+  changed.steps[2].reviewedHash = 'wrong';
+  expect(pairOf(row, 'editPath')).toBeUndefined();
+  changed.steps[2].reviewedHash = done.finalHash;
+  changed.steps[0].inherited = 'wrong';
+  expect(pairOf(row, 'editPath')).toBeUndefined();
+  expect(pairOf(row, 'freeInitial')).toBeUndefined();
+  await expect(launch('freeEdit', true)).rejects.toThrow('重抽');
+});
+
+it('通读自修预览按题交错，同稿与定稿换序、初稿单读，连载分线不能借用另一条线', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { readingPasses } = await import('../src/shared/study-reading');
+  const { service, id } = await fixture(() => '', [1, 2, 3, 4].map(n => '【试写】' + n + ' 题\n【要求】写。').join('\n'));
+  const book = (await service.state(id)).book!;
+  const plan = batchPlan(book, 'editExperiment', 'mock', 'medium');
+  expect(plan.maximum).toBe(40);
+  expect(plan.manifest.slice(0, 8).map((x) => x.split('/').at(-1))).toEqual(['B','D','E','freeEdit','D','freeEdit','E','B']);
+  expect(readingPasses('editPath') + readingPasses('freeMain') + readingPasses('freeInitial')).toBe(5);
+  expect(readingPasses('freeCandidate')).toBe(1);
+  book.items[0].brief.series = { chapter: 1, common: 0 };
+  expect(() => batchPlan(book, 'editExperiment', 'mock', 'medium')).toThrow('连载');
+});
+
+it('通读自修复核中断不重写，两次取舍核对的是同一份候选', async () => {
+  const { calls, launch } = await fixture((n) => [firstDraft, '另文。', '', vote('前缀', '前缀', 'tie')][n - 1]);
+  const original = await launch('D');
+  const failure = await launch('freeEdit');
+  expect(failure.state).toBe('failed');
+  const completed = await launch('freeEdit', true);
+  expect(completed.state, completed.problem).toBe('completed');
+  expect(calls).toHaveLength(4);
+  expect(calls[3].prompt).toBe(calls[2].prompt);
+  expect(completed.steps[1].inherited).toBe(failure.steps[1].task.id);
+  expect(completed.steps[1].hash).toBe(failure.steps[1].hash);
+  expect(completed.finalHash).toBe(original.finalHash);
+  expect(completed.steps[2].reviewedHash).toBe(original.finalHash);
+});
+
+it('通读自修与原审改、通用和初稿按同一预览完整盲读，不泄露来源', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { service, id, calls } = await fixture((n, prompt) => {
+    if (n <= 5) return ['改句。', '{"revise":false,"reading":"普通组专属读感"}', firstDraft, report(), '另文。'][n - 1];
+    if (n === 6) return prompt.indexOf('另文。') < prompt.indexOf('改句。')
+      ? vote('另文。', '改句。') : vote('改句。', '另文。', 'right');
+    return decision(prompt);
+  });
+  const batch = async (name: 'editExperiment' | 'editReadings', maximum: number) => {
+    const plan = batchPlan((await service.state(id)).book!, name, 'mock', 'medium');
+    expect(plan.maximum).toBe(maximum);
+    await service.combine({ name, id, model: 'mock', effort: 'medium', observer: true, maximum, manifest: plan.manifest });
+    await service.idle();
+  };
+  await batch('editExperiment', 10);
+  await batch('editReadings', 5);
+  const row = (await service.state(id)).book!.items[0];
+  expect(row.judgments?.map(j => [j.pairing, j.state, j.readings.length])).toEqual([
+    ['editPath', 'completed', 2], ['freeMain', 'completed', 2], ['freeInitial', 'completed', 1],
+  ]);
+  expect(calls).toHaveLength(11);
+  for (const turn of calls.slice(6)) {
+    expect(turn.prompt).not.toMatch(/普通组专属读感|通读自修|通用深写|写作与审改|这条理由不会/);
+    expect(turn.prompt).toContain('前文乙');
+  }
+});
 it('审改复用同条件首次交稿，独立副本上试改并核对判断与最新保存版本', async () => {
   const { calls, launch } = await fixture((n, prompt) => {
     if (n === 1) return firstDraft;

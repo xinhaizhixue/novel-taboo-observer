@@ -136,7 +136,7 @@ export async function compareTrial(
   const trial = await studyCopy(base, { ...brief, selection: undefined }, draft.content);
   const candidate = await publishProse(trial.project, brief, trial.target, second.value, second.step, signal);
   if (candidate.hash === draft.hash) {
-    await ctx.update('试改与初稿相同，保留已读版本');
+    await ctx.update(attempt.method === 'freeEdit' ? '自修未改，等待读现稿' : '试改与初稿相同，保留已读版本');
     return;
   }
   const side = ctx.item.attempts.find((x) => x.method === attempt.method && x.comparisonSide)?.comparisonSide;
