@@ -584,10 +584,16 @@ it('本轮材料展示实际方法与模型。预览后切换模型、要求或�
   const intent={adapterId:'codex',completionCriteria:['保留听觉细节'],checkAfter:'full'};
   const task='第一人称的市井轻喜剧';
   const common={...scope,role:'writer',mode:'continue',writePaths:[file],readPaths:[]};
-  const prepare=()=>handlers.get('workbench:createContextPack')!({},{...common,task,filePath:file,content:original.content,intent});
+  const prepare=(content=original.content)=>handlers.get('workbench:createContextPack')!({},{...common,task,filePath:file,content,intent});
+  const updateBuffer=(content:string,dirty:boolean)=>handlers.get('workbench:updateBufferState')!({},{...scope,path:file,content,hash:original.hash,dirty});
+  const draft=original.content+'\n我进门的时候，柜台后面那个人还在笑。';
+  await updateBuffer(draft,true);
+  const started=await prepare(draft);
+  expect(started.plan.methods.map((item:{label:string})=>item.label)).toEqual(['接着写','视角限制','喜剧节奏']);
+  await updateBuffer(original.content,false);
   const pack={...await prepare(),previewed:true};
   expect(pack.plan).toMatchObject({model:'test-writer',after:{check:'full',model:'test-review'},criteria:['保留听觉细节']});
-  expect(pack.plan.methods.map((item:{label:string})=>item.label)).toEqual(expect.arrayContaining(['接着写','视角限制','喜剧节奏']));
+  expect(pack.plan.methods.map((item:{label:string})=>item.label)).toEqual(['视角限制','喜剧节奏']);
   const start=(patch={})=>handlers.get('workbench:runAgent')!({},{...common,...intent,scope:[file],objective:task,contextPack:pack,...patch});
   await expect(start({checkAfter:'manual'})).rejects.toThrow('尚未调用模型');
   await expect(start({completionCriteria:['改掉声音']})).rejects.toThrow('尚未调用模型');
