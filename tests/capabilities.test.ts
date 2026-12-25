@@ -81,10 +81,10 @@ it('只合计终态用量，区分两种适配器的缓存口径，不从字符�
   expect(claude.usage).toEqual({ inputTokens: 1260, outputTokens: 40, cachedTokens: 250 });
 });
 
-it('开篇和喜剧节奏按实际任务加载，最近一场的方向有简短输出约定', () => {
+it('开书时仅带入明确的题材写法，最近一场的方向有简短输出约定', () => {
   const contextPack = { stage: '开篇和前三章', items: [] } as never;
   const skills = selectSkills({ ...input, objective: '市井轻喜剧', contextPack });
-  expect(skills.map((row) => row.id)).toEqual(['writer.continue', 'comedy', 'opening']);
+  expect(skills.map((row) => row.id)).toEqual(['comedy']);
   expect(selectSkills({ ...input, mode: 'baseline', objective: '市井轻喜剧', contextPack })).toHaveLength(0);
   expect(taskPrompt({ ...input, role: 'architect' })).toContain('至多一句');
   expect(taskPrompt({ ...input, role: 'architect', navigationScope: 'work' })).not.toContain('至多一句');

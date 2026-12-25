@@ -53,10 +53,26 @@ it.each([
   expect(prompt.indexOf('当前章内容')).toBeGreaterThan(prompt.indexOf('引用里的'));
 });
 it('开篇和自然接写分开，不从小说内容、举例、否定要求加载额外场景', () => {
-  expect(ids(setup('接下去', '# 第1章\n\n'))).toEqual(['writer.continue', 'opening']);
+  expect(ids(setup('接下去', '# 第1章\n\n'))).toEqual([]);
   expect(ids(setup('不写追击。原句“安静”。不要刻意回收。'))).toEqual(['writer.continue']);
   expect(ids(setup('保持克制，安排多人在场，最后给他一个抉择。'))).toEqual(['writer.continue', 'choice']);
   expect(ids({ ...setup('伏笔回收'), mode: 'polish' })).toEqual(['writer.polish']);
+});
+it('开书没有现成正文时直接交付作者意图和材料，预览不列未发出的技法', () => {
+  const req = setup('从第一件小事写起。', '# 第一章\n');
+  const preview = invocationPreview(req);
+  const prompt = taskPrompt(req);
+  expect(preview.methods).toEqual([]);
+  expect(prompt).toEqual(taskPrompt(withVariant(req, 'noSkills')));
+  expect(prompt).toContain(req.objective);
+  expect(prompt).toContain('引用里的情绪、冲突与回收');
+  expect(prompt).not.toContain('从这个人过日子');
+  expect(prompt).not.toContain('人物当下想要什么');
+  const { record } = planAttempt({ id: 'open', prompt, startHashes: {}, writable: true, input: req });
+  expect(record.appliedSkills).toEqual([]);
+  expect(ids({ ...req, objective: '第一人称，三人对话' })).toEqual(['viewpoint', 'ensemble']);
+  expect(ids({ ...req, mode: 'rewrite' })).toEqual(['writer.rewrite']);
+  expect(ids(withVariant(req, 'routes'))).toEqual(['routes']);
 });
 it('空白新章仍可承接刚读过的前章，沿用正文轻重，不同时套入开书建议', () => {
   const req = setup('往下写', '# 新章\n');
@@ -72,14 +88,14 @@ it('空白新章仍可承接刚读过的前章，沿用正文轻重，不同时�
   expect(taskPrompt(withVariant(req, 'noSkills'))).not.toContain('前文看人说事的口气');
   expect(taskPrompt({ ...req, mode: 'polish' })).not.toContain('前文看人说事的口气');
   previous.included = false;
-  expect(ids(req)).toContain('opening');
+  expect(ids(req)).toEqual([]);
   expect(taskPrompt(req)).not.toContain('测试内容');
   previous.included = true;
   previous.retrieval = 'named';
-  expect(ids(req)).toContain('opening');
+  expect(ids(req)).toEqual([]);
   previous.retrieval = 'previous';
   previous.content = '# 仅章题\n<!-- 作者笔记 -->';
-  expect(ids(req)).toContain('opening');
+  expect(ids(req)).toEqual([]);
 });
 it('作者补充和档案先于原文，原文、候选和确认分开，不发送记录标识', () => {
   const input = setup('接下去');

@@ -166,6 +166,24 @@ it('本轮只排除一条记录，恢复不动别的条目，模型提交和整�
   expect(host.textContent).toContain('整组未选');
 });
 
+it('没有额外写法时仍能带上所选资料，只有通用对照排除这些材料', async () => {
+  const pack = materials();
+  pack.plan = {
+    intent: { adapterId: 'codex' }, methods: [], criteria: [], signature: 'm', version: 'v', effort: 'high',
+  };
+  const render = async (mode: 'continue' | 'baseline') => {
+    await act(async () => root.render(createElement(ContextPanel, { pack: { ...pack, mode }, onBuild: vi.fn() })));
+    return host.querySelector('.context-methods')!.textContent;
+  };
+  const fresh = await render('continue');
+  expect(fresh).not.toContain('通用写作对照');
+  expect(fresh).toContain('本轮选中的材料');
+  expect(fresh).not.toContain('不使用写作提示、作品资料和偏好');
+  const contrast = await render('baseline');
+  expect(contrast).toContain('通用写作对照');
+  expect(contrast).toContain('不使用写作提示、作品资料和偏好');
+});
+
 it('材料页区分整章与选中部分，能核对完整首尾和中间原句', async () => {
   const pack = materials(),
     filePath = 'manuscript/第二卷/第一章.md';

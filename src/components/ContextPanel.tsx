@@ -18,6 +18,7 @@ function Methods({ pack }: { pack: ContextPack }) {
   const plan = pack.plan;
   if (!plan) return null;
   const { methods, intent, after, previous } = plan;
+  const baseline = pack.mode === 'baseline';
   const writes = pack.writePaths ?? [];
   return (
     <div className="context-methods">
@@ -51,7 +52,7 @@ function Methods({ pack }: { pack: ContextPack }) {
       <Disclosure
         className="context-card"
         keepMounted
-        label={methods.map((row) => row.label).join(' · ') || '通用写作对照'}
+        label={methods.map((row) => row.label).join(' · ') || (baseline ? '通用写作对照' : '按你的要求写')}
       >
         <div>
           {methods.map((row, i) =>
@@ -62,7 +63,11 @@ function Methods({ pack }: { pack: ContextPack }) {
               </p>
             ) : null
           )}
-          {!methods.length && <p>只带入你的要求和当前稿，不使用写作提示、作品资料和偏好。</p>}
+          {!methods.length && (
+            <p>{baseline
+              ? '只带入你的要求和当前稿，不使用写作提示、作品资料和偏好。'
+              : '使用你的要求和本轮选中的材料，不额外指定写法。'}</p>
+          )}
           {intent.keepPassages?.length ? (
             <>
               <b>本轮逐字保留</b>

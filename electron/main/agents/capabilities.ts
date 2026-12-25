@@ -7,7 +7,7 @@ import type { AgentRole, AgentRunRequest, ObserverRunRequest } from '../../../sr
 import { ASSISTANTS, WRITING_ACTIONS } from '../../../src/shared/creative-actions.js';
 
 /** Only selected modules go on the wire. Permissions, version checks and evidence validation live outside prompts. */
-export const CAPABILITY_VERSION = '2026.12.25.1';
+export const CAPABILITY_VERSION = '2026.12.25.2';
 export const EXPLANATION_VERSION = '2026.12.16.6';
 // A different follow-up or revision instruction should not by itself
 // invalidate a paid reading with the same inputs and no rechecks.
@@ -112,7 +112,7 @@ const genres: Array<Skill & { pattern: RegExp }> = [
   },
 ];
 
-function writingFocus(input: AgentRunRequest, continuing: boolean): Skill[] {
+function writingFocus(input: AgentRunRequest): Skill[] {
   const hints = writingHints(input);
   const skills: Skill[] = [];
   const add = (id: string, label: string, text: string) => skills.push({ id, label, text });
@@ -138,13 +138,6 @@ function writingFocus(input: AgentRunRequest, continuing: boolean): Skill[] {
   skills.push(...selected.slice(0, input.passage ? 1 : 2).map((row) => row.skill));
   const focus=sceneFocus(input,hints);
   if(focus)skills.push(focus);
-  if (input.passage) return skills;
-  if (!continuing && (input.mode ?? 'continue') === 'continue' && /灵感|开书|起步|开篇/.test(input.contextPack?.stage ?? ''))
-    add(
-      'opening',
-      '试写开篇',
-      '从这个人过日子、办事或看人的独特方式里找入口。哪一点要是早点说给读者听，他反倒更想看这几个人怎么办？'
-    );
   return skills;
 }
 
@@ -163,11 +156,15 @@ export function selectSkills(input: AgentRunRequest): Skill[] {
     const mode = input.mode ?? 'continue';
     if (!Object.hasOwn(craft, mode)) throw new Error('无法识别写作方式，请重新选择。');
     if (variantOf(input) === 'noSkills') return [];
-    const continuing = mode === 'continue' && !input.passage && hasLeadIn(input);
-    const skills = [
-      { id: 'writer.' + mode, label: WRITING_ACTIONS[mode].label, text: continuing ? carryForward : craft[mode] },
-      ...writingFocus(input, continuing),
-    ];
+    const chapter = mode === 'continue' && !input.passage;
+    const continuing = chapter && hasLeadIn(input);
+    const opening = chapter && !continuing && /灵感|开书|起步|开篇/.test(input.contextPack?.stage ?? '');
+    // The author's brief and selected sources still go through writerBrief.
+    // A fresh opening needs no stock advice on top of the requested focus.
+    const skills = writingFocus(input);
+    if (!opening) {
+      skills.unshift({ id: 'writer.' + mode, label: WRITING_ACTIONS[mode].label, text: continuing ? carryForward : craft[mode] });
+    }
     if(variantOf(input)==='routes'&&!skills.some(row=>row.id==='routes'))
       skills.push({id:'routes',label:'先比较走法',text:'在心里试两条都可行的路。一条由眼前最要紧的事往前走，一条从另一个人物的需要改变局面。只写更贴合本书、更值得读的一条。'});
     return skills;
