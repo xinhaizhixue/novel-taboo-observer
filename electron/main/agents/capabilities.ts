@@ -7,7 +7,7 @@ import type { AgentRole, AgentRunRequest, ObserverRunRequest } from '../../../sr
 import { ASSISTANTS, WRITING_ACTIONS } from '../../../src/shared/creative-actions.js';
 
 /** Only selected modules go on the wire. Permissions, version checks and evidence validation live outside prompts. */
-export const CAPABILITY_VERSION = '2026.12.24.2';
+export const CAPABILITY_VERSION = '2026.12.25.1';
 export const EXPLANATION_VERSION = '2026.12.16.6';
 // A different follow-up or revision instruction should not by itself
 // invalidate a paid reading with the same inputs and no rechecks.
@@ -128,7 +128,11 @@ function writingFocus(input: AgentRunRequest, continuing: boolean): Skill[] {
   const selected = genres
     .flatMap(({ pattern, ...skill }) => {
       const rank = hints.rank(pattern);
-      return rank ? [{ skill, ...rank }] : [];
+      if (!rank) return [];
+      if (skill.id === 'world' && !input.passage && (input.mode ?? 'continue') === 'continue') {
+        skill.text = '沿用本书已有的条件和限制。若一条规矩改变了眼前的局面，读者跟得上它怎么起作用，也能替人物盘算下一步吗？';
+      }
+      return [{ skill, ...rank }];
     })
     .sort((a, b) => a.source - b.source || a.clause - b.clause || a.offset - b.offset);
   skills.push(...selected.slice(0, input.passage ? 1 : 2).map((row) => row.skill));

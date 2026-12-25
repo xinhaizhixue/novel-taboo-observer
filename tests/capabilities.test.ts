@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { selectSkills } from '../electron/main/agents/capabilities.js';
+import { withVariant } from '../electron/main/agents/writer-variant.js';
 import { navigationSchema, taskPrompt } from '../electron/main/agents/prompts.js';
 import { deliveryInstructions } from '../electron/main/agents/delivery.js';
 import { accountUsage } from '../electron/main/agents/usage.js';
@@ -42,6 +43,25 @@ it('题材和视角提示随作者要求变化', () => {
   expect(selectSkills(input)).toHaveLength(1);
   const ids = selectSkills({ ...input, objective: '第一人称的悬疑故事' }).map((row) => row.id);
   expect(ids).toEqual(['writer.continue', 'viewpoint', 'clue']);
+});
+it('整章写奇幻时让读者能跟上规矩的用法，不在局部改字时要求补戏', () => {
+  const request = { ...input, objective: '写奇幻小说的第一章。' };
+  const read = (r: AgentRunRequest) => selectSkills(r).filter((s) => s.id === 'world').map((s) => s.text);
+  const full = read(request);
+  expect(full).toHaveLength(1);
+  expect(full[0]).toContain('读者');
+  expect(full[0]).not.toContain('无需专门展示规则');
+  expect(taskPrompt(request).split(full[0])).toHaveLength(2);
+  expect(read({ ...request, mode: undefined, objective: '按科幻续写' })).toEqual(full);
+  const local = read({ ...request, mode: 'polish' });
+  expect(local).toHaveLength(1);
+  expect(local[0]).toContain('条件和限制');
+  expect(local).not.toEqual(full);
+  expect(read({ ...request, passage: { quote: '旧句' } as never })).toEqual(local);
+  expect(read({ ...request, objective: '别写成奇幻。' })).toEqual([]);
+  expect(taskPrompt(withVariant(request, 'noSkills'))).not.toContain(full[0]);
+  expect(taskPrompt({ ...request, mode: 'baseline' })).not.toContain(full[0]);
+  expect(read(request)).toEqual(full);
 });
 it('只合计终态用量，区分两种适配器的缓存口径，不从字符数推测', () => {
   const codex: Pick<AgentTaskRecord, 'adapterId' | 'usage'> = { adapterId: 'codex' };
