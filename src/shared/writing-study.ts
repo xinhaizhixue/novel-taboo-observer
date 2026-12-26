@@ -146,6 +146,9 @@ export const studyMethods = [
   'previous',
   'noSkills',
   'sceneOnly',
+  'rehearsal',
+  'duet',
+  'improvise',
   'legacyOutput',
   'routes',
   'noLookup',
@@ -164,6 +167,9 @@ export const methodLabels: Record<Method, string> = {
   previous: '上轮交付初稿',
   noSkills: '试验 · 关闭写作技法',
   sceneOnly: '试验 · 仅当次场景技法',
+  rehearsal: '试验 · 逆推与试场',
+  duet: '试验 · 双稿择取',
+  improvise: '试验 · 人物即兴与重写',
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
   noLookup: '试验 · 不另查前文',
@@ -203,6 +209,8 @@ export interface StudyStep {
   answerHash?: string;
   rejected?: { hash: string; characters: number; text?: string };
   inherited?: string;
+  /** Provenance for the two anonymous drafts. Independent of the later adoption vote. */
+  selectedDraft?: { side: 'left' | 'right'; firstOnLeft: boolean; hash: string; otherHash: string };
   comparison?: {
     contender: 'left' | 'right';
     vote: {
@@ -330,11 +338,18 @@ export function studyReading(brief: WritingBrief) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (isOpeningExperiment(method))
+    return !brief.series && brief.mode === 'continue' && !brief.manuscript && !brief.history.length;
   const serial = brief.series;
   if (!serial) return true;
   return serial.chapter <= serial.common
     ? method === 'noLookup'
     : ['D', 'B', 'E', 'noLookup'].includes(method);
+}
+
+export const openingExperiments = ['rehearsal', 'duet', 'improvise'] as const;
+export function isOpeningExperiment(method: Method): method is (typeof openingExperiments)[number] {
+  return openingExperiments.some(x => x === method);
 }
 
 /** Serial stories have independent histories. On the first chapter after a common history

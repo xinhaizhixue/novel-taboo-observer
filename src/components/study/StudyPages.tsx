@@ -221,6 +221,7 @@ function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }
     expected && attempt.finalHash === expected && step.reviewedHash === expected;
   return (
     <section aria-label="两稿复核意见">
+      {attempt.method === 'duet' && <p>这里的原稿为两份候选中选出的主稿，摘要 {original.slice(0,12)}。</p>}
       <h3>独立比较 · {preference} · {checked ? decision : '存稿待核对'}</h3>
       <RevisionEvidence vote={vote} contender={contender} concern={concern} />
     </section>

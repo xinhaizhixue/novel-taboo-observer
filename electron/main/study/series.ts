@@ -4,6 +4,7 @@ import {
   type StudyNotebook,
   type StudyOrder,
   seriesEligible,
+  isOpeningExperiment,
 } from '../../../src/shared/writing-study.js';
 import { uid } from '../utils.js';
 import { type StudyContext, runStudioWriter, studyChapter } from './copies.js';
@@ -27,6 +28,8 @@ export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyO
   const queued = new Set(rows);
   for (const row of rows) {
     const series = row.brief.series;
+    if (isOpeningExperiment(order.method) && !seriesEligible(row.brief, order.method))
+      throw Error('这种写法只用于无前文、无原稿的独立开篇。');
     if (!series) continue;
     if (!seriesEligible(row.brief, order.method))
       throw Error('请先以不另查前文的写作助手完成共同前史，再分别续写。');

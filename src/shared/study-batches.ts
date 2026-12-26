@@ -4,6 +4,7 @@ import {
   type StudyNotebook,
   type StudyItem,
   type StudyOrder,
+  isOpeningExperiment,
   reuseDraft,
   seriesEligible,
   studyReading,
@@ -29,6 +30,9 @@ export const batchTitles = {
   editReadings: '盲读 · 通读自修与审改、通用深写各换序两读，初稿单读',
   skillTrial: '交错试写 · 原有技法、关技法、只按场景',
   skillReadings: '盲读 · 三种技法两两换序各读两次',
+  explore: '四次机会 · 通用深写、逆推试场、双稿择取、人物即兴',
+  exploreReadings: '盲读 · 三种写法分别与通用深写换序两读',
+  exploreProcess: '盲读 · 双稿取舍、吸收、即兴重写、直写初稿',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -42,6 +46,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   common: ['noLookup'],
   editExperiment: ['B', 'D', 'E', 'freeEdit'],
   skillTrial: ['D', 'noSkills', 'sceneOnly'],
+  explore: ['B', 'rehearsal', 'duet', 'improvise'],
 };
 const readings: Partial<Record<BatchName, Pairing[]>> = {
   primary: ['main', 'initial', 'edit'],
@@ -53,6 +58,8 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   knowledge: ['preference', 'memory'],
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
   skillReadings: ['craft', 'scene', 'narrow'],
+  exploreReadings: ['rehearsed', 'combined', 'improvised'],
+  exploreProcess: ['picked', 'absorbed', 'recast', 'plain'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
@@ -65,6 +72,7 @@ function writingCalls(row: StudyItem, m: Method) {
   const b = row.brief;
   if (m === 'A' || m === 'noLookup') return 1;
   if (m === 'freeEdit') return 2;
+  if (isOpeningExperiment(m)) return 4;
   if (m === 'E' && reuseDraft(b)) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
   return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
@@ -89,11 +97,13 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     // Counterbalance which side writes first. The edit still follows its own draft.
     const ordered: Method[] =
       name === 'skillTrial' ? skillOrders[i % skillOrders.length]
+        : name === 'explore' ? openingOrders[i % openingOrders.length]
         : i % 2 === 0 || !methods.includes('B') ? methods
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
-      if (!seriesEligible(brief, method)) throw Error('本组连载不适用这种组合。');
+      if (!seriesEligible(brief, method)) throw Error(isOpeningExperiment(method)
+        ? '四种写法的比较只用于无前文、无原稿的独立开篇。' : '本组连载不适用这种组合。');
       const prior = item.attempts.filter((x) => x.method === method);
       if (prior.length) {
         if (!prior.some((x) => x.state === 'completed' && x.model === model && x.effort === effort))
@@ -136,4 +146,11 @@ const skillOrders: Method[][] = [
   ['D', 'sceneOnly', 'noSkills'],
   ['sceneOnly', 'D', 'noSkills'],
   ['noSkills', 'D', 'sceneOnly'],
+];
+
+const openingOrders: Method[][] = [
+  ['B', 'rehearsal', 'improvise', 'duet'],
+  ['rehearsal', 'duet', 'B', 'improvise'],
+  ['duet', 'improvise', 'rehearsal', 'B'],
+  ['improvise', 'B', 'duet', 'rehearsal'],
 ];

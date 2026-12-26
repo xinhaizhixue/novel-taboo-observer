@@ -43,7 +43,7 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
   const service = new WritingWorkshop(new Notebooks(base), adapter);
   const { book } = await service.register('测试', source);
   const launch = async (
-    method: 'A' | 'B' | 'D' | 'E' | 'freeEdit' | 'previous' | 'noLookup' | 'noMemory' | 'noPreference',
+    method: import('../src/shared/writing-study').Method,
     retry = false
   ) => {
     await service.start({
@@ -63,6 +63,77 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
 const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
+const opening = '【试写】X 独立开篇\n【要求】写第一章。';
+it('四种写法逐题换序，计划同一上限，并拦住非开篇与超额任务', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const briefs = (n: number) => Array.from({ length: n }, (_,i) => opening.replace('X', 'X' + i)).join('\n');
+  const { service } = await fixture(() => '', briefs(4));
+  const book = (await service.state()).book!;
+  const plan = batchPlan(book, 'explore', 'mock', 'medium');
+  expect(plan.maximum).toBe(64);
+  for (let p = 0; p < 4; p++)
+    expect(new Set(plan.manifest.filter((_,i) => i%4 === p).map(x => x.split('/').at(-1))).size).toBe(4);
+  const many = (await service.register('过多',briefs(9))).book!;
+  expect(() => batchPlan(many, 'explore','mock','medium')).toThrow('128');
+  const changed = await fixture(() => '');
+  await expect(changed.launch('duet')).rejects.toThrow('独立开篇');
+  expect(changed.calls).toHaveLength(0);
+});
+it('试场只给作者看，试读和定稿都不拼入构思、片段', async () => {
+  const { calls, launch } = await fixture(n => ['计划甲','试戏乙。','改句。',report()][n-1], opening);
+  const result = await launch('rehearsal');
+  expect(result.state,result.problem).toBe('completed');
+  expect(calls).toHaveLength(4);
+  expect(calls[2].prompt).toContain('计划甲');
+  expect(calls[2].prompt).toContain('试戏乙。');
+  expect(calls[3].prompt).not.toMatch(/计划甲|试戏乙/);
+  expect(result.steps[2].text).toBe('# 第一章\n\n改句。');
+  expect(result.steps[3].reviewedHash).toEqual(result.finalHash);
+});
+it.each([true,false])('双稿等条件、彼此不可见，主稿可以是第二篇，选择性吸收 %s', async (change) => {
+  const { sampleOf, pairOf } = await import('../src/shared/study-reading');
+  const { calls, launch, service } = await fixture((n,p) => {
+    if (n <= 2) return n===1 ? '改句。' : '另文。';
+    if (n === 3) return JSON.stringify({ main:p.indexOf('另文。') < p.indexOf('改句。') ? 'left':'right',
+      reason:'取舍记号',text:change?'合稿。':'另文。' });
+    return change ? vote('L1','R1',p.indexOf('合稿。')<p.indexOf('另文。')?'left':'right') : report([], '另文。');
+  }, opening);
+  const result = await launch('duet');
+  expect(result.state,result.problem).toBe('completed');
+  expect(calls).toHaveLength(4);
+  expect(calls[0].prompt).toBe(calls[1].prompt);
+  expect(new Set(calls.map(c => c.root)).size).toBe(4);
+  expect(calls[3].prompt).not.toContain('取舍记号');
+  const item=(await service.state()).book!.items[0];
+  expect(pairOf(item,'picked')?.map(x=>x.text)).toEqual(['改句。','另文。']);
+  expect(sampleOf(item,'duet')?.text).toBe(change?'合稿。':'另文。');
+  expect(result.steps[3].reviewedHash).toBe(result.finalHash);
+  const pick = item.attempts[0].steps[2].selectedDraft!;
+  pick.hash = pick.otherHash;
+  expect(pairOf(item,'picked')).toBeUndefined();
+});
+it('重写可改变全章，取舍者不读来信；保留第一稿也能研究被弃重写', async () => {
+  const { pairOf } = await import('../src/shared/study-reading');
+  const { calls, launch, service } = await fixture(n =>
+    ['原文。','读者来信甲。','重写。',vote('L1','R1','tie')][n-1],opening);
+  const result = await launch('improvise');
+  expect(result.state,result.problem).toBe('completed');
+  expect(calls[2].prompt).toContain('读者来信甲');
+  expect(calls[3].prompt).not.toContain('读者来信甲');
+  expect(result.finalHash).toBe(result.steps[0].hash);
+  const item=(await service.state()).book!.items[0];
+  expect(pairOf(item,'recast')?.map(x=>x.text)).toEqual(['原文。','重写。']);
+});
+it('选取格式有误时保全两份候选，重试不重复抽稿',async () => {
+  const { calls,launch }=await fixture((n,p)=>n===4?JSON.stringify({main:'left',reason:'取甲',text:p.indexOf('改句。')<p.indexOf('另文。')?'改句。':'另文。'}):
+    n===5?report([],p.includes('另文。')?'另文。':'改句。'):['改句。','另文。','无选择'][n-1],opening);
+  const failed=await launch('duet');
+  expect(failed.state).toBe('failed');
+  const next=await launch('duet',true);
+  expect(next.state,next.problem).toBe('completed');
+  expect(next.steps.slice(0,2).map(x=>x.inherited)).toEqual(failed.steps.slice(0,2).map(x=>x.task.id));
+  expect(calls).toHaveLength(5);
+});
 it('深入试写时通用组和工作台组首条回复等待相同，读稿时限不变', async () => {
   const { service, id, calls } = await fixture(
     (n) => ['新稿。', JSON.stringify({ revise: false, reading: '不动。' }), firstDraft][n - 1],

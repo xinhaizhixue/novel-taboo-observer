@@ -1,4 +1,5 @@
 import { Select } from '../Select';
+import { isOpeningExperiment } from '../../shared/writing-study';
 import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { baselineManifest, methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
@@ -254,7 +255,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {chosen === 'E' && !reuseDraft(item.brief)
+                        {isOpeningExperiment(chosen)
+                          ? '仅限独立开篇，最多四次请求。' + ({
+                              rehearsal: '先比较不同走法、试写关键片段，再写整章。试读意见另存。',
+                              duet: '两份同题独立初稿，匿名选出主稿并酌情吸收另一稿长处，有改动时复核取舍，否则试读。',
+                              improvise: '从人物处境即兴写作，读完一封读者来信再自由重写。改过则另作复核。',
+                            })[chosen]
+                          : chosen === 'E' && !reuseDraft(item.brief)
                           ? '先依本组前文创作一稿，再试读并按需试改与复核。每章 2 至 4 次请求。'
                           : chosen === 'E'
                           ? '核对同条件初稿，另存副本试读。开篇只读正文，有资料时兼查衔接。允许把有依据的意见送改一次，再匿名复核两稿。新增 1 至 3 次请求。'
@@ -266,7 +273,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
                         随写提醒在本机执行，模型调用可能消耗额度。
-                        {!['A', 'noLookup', 'freeEdit'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">

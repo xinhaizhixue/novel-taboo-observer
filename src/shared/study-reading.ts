@@ -42,6 +42,11 @@ export const sampleLabels = {
   trial: '审改试改稿',
   Btrial: '通用试改稿',
   freeTrial: '通读自修试改稿',
+  lead: '双稿选中的原稿',
+  alt: '双稿未选的原稿',
+  blended: '选择性吸收后的试稿',
+  firstScene: '人物即兴初稿',
+  recasting: '自行重写试稿',
 };
 export type Sample = keyof typeof sampleLabels;
 export const pairings = {
@@ -69,6 +74,13 @@ export const pairings = {
   freeMain: ['B', 'freeEdit'],
   freeInitial: ['D', 'freeEdit'],
   freeCandidate: ['D', 'freeTrial'],
+  rehearsed: ['B', 'rehearsal'],
+  combined: ['B', 'duet'],
+  improvised: ['B', 'improvise'],
+  picked: ['alt', 'lead'],
+  absorbed: ['lead', 'blended'],
+  recast: ['firstScene', 'recasting'],
+  plain: ['B0', 'firstScene'],
 } as const satisfies Record<string, readonly [Sample, Sample]>;
 export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
@@ -86,7 +98,8 @@ export const readOnLabels = {
 export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
-  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition'].includes(key) ? 2 : 1;
+  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
+    'rehearsed', 'combined', 'improvised', 'picked'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;
@@ -157,7 +170,9 @@ export function sampleOf(item: StudyItem, source: Sample) {
   const method: Method =
     source === 'B0' || source === 'Btrial' ? 'B'
       : source === 'E0' || source === 'trial' ? 'E'
-      : source === 'freeTrial' ? 'freeEdit' : source;
+      : source === 'freeTrial' ? 'freeEdit'
+      : source === 'lead' || source === 'alt' || source === 'blended' ? 'duet'
+      : source === 'firstScene' || source === 'recasting' ? 'improvise' : source;
   const attempt = item.attempts.find(
     (x) => x.method === method && x.state === 'completed' && x.briefHash === item.hash
   );
@@ -174,15 +189,20 @@ export function sampleOf(item: StudyItem, source: Sample) {
       draft.model !== attempt.model || draft.effort !== attempt.effort
     ) return;
   }
-  const step =
-    source === 'B0' || source === 'E0' || source === 'C'
+  const selection = attempt.steps.find(s => s.stage === '试改')?.selectedDraft;
+  const pick = source === 'lead' || source === 'alt';
+  if (pick && !selection) return;
+  const step = pick && selection
+    ? attempt.steps.find(s => s.stage === (((selection.side === 'left') === selection.firstOnLeft) === (source === 'lead') ? '初稿' : '另稿'))
+    : source === 'B0' || source === 'E0' || source === 'C' || source === 'firstScene'
       ? initial
-      : source === 'trial' || source === 'Btrial' || source === 'freeTrial'
+      : source === 'trial' || source === 'Btrial' || source === 'freeTrial' || source === 'blended' || source === 'recasting'
         ? attempt.steps.find((s) => s.stage === '试改')
         : [...attempt.steps].reverse().find((s) => s.hash === attempt.finalHash && s.text);
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
+  if (pick && selection && step.hash !== (source === 'lead' ? selection.hash : selection.otherHash)) return;
   if (
-    (source === 'B' || source === 'E' || source === 'freeEdit' || source === 'frozenFinal') &&
+    ['B', 'E', 'freeEdit', 'frozenFinal', 'rehearsal', 'duet', 'improvise'].includes(source) &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;
