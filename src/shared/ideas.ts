@@ -1,3 +1,4 @@
+import { discussionWindow } from './discussion-window.js';
 import type { AgentTaskRecord, ViewScope } from './types.js';
 import type { IdeaReference } from './idea-pages.js';
 
@@ -100,33 +101,13 @@ function pinText(p: Bookmark) {
   return '〔' + marks[p.kind] + ' · ' + where + '〕' + p.quote + (p.reason ? '\n作者的分寸或理由　' + p.reason : '');
 }
 
-/** Keep the exact exchange when it fits. For long exchanges keep whole paragraphs,
- * never cut off a negation midway and pretend a truncated clause is a choice. */
-function fitting(text: string, room: number) {
-  if (text.length <= room) return text;
-  const blocks = text.split(/\n+/u);
-  const head: string[] = [];
-  const tail: string[] = [];
-  let left = room - 14;
-  while (blocks.length && blocks[0].length + 1 <= left * 0.62) {
-    const line = blocks.shift()!;
-    head.push(line);
-    left -= line.length + 1;
-  }
-  while (blocks.length && blocks.at(-1)!.length + 1 <= left) {
-    const line = blocks.pop()!;
-    tail.unshift(line);
-    left -= line.length + 1;
-  }
-  return [...head, '〔有段落省略〕', ...tail].join('\n');
-}
 export interface IdeaPacket {
   text: string;
   omitted: number;
   shortened: number;
   oneTime: string[];
 }
-export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400): IdeaPacket {
+export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
   const live = book.turns.filter(t => !t.hidden && t.answer);
   const pins = availablePins(book, writing);
   const chosen = pins.map(pinText).join('\n\n');
@@ -135,16 +116,7 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
   const top = chosen ? '作者亲自标记。只有“已定”可作约定，仍须服从本次要求和已发生的正文。\n' + chosen : '';
   if (mode === 'chosen' || !live.length)
     return { text: top, omitted: live.length, shortened: 0, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
-  const picked = new Map<IdeaTurn, string>();
-  let shortened = 0;
-  let room = limit - top.length - 110;
-  const first = live[0];
-  const last = live.at(-1)!;
-  const total = live.reduce((n,t) => n + t.author.length + 16 +
-    (mode === 'map' ? t.answer!.clues.reduce((m,c) => m + c.text.length + 20, 0) : t.answer!.reply.length), 0);
-  // Preserve the seed and the most recent choices, then older context.
-  for (const t of new Set([first, ...live.slice().reverse()])) {
-    if (room < 140) break;
+  const rows = live.map(t => {
     // An expired request must not be reintroduced by the raw transcript.
     const excluded = book.pins.filter(p => p.turn === t.id && (p.paused || (p.scope === 'once' && !writing)));
     const visible = (s: string) => excluded.reduce((rest, p) => rest.replaceAll(p.quote, '〔原句停用〕'), s);
@@ -152,23 +124,16 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
       (t.pages?.length ? '\n〔这一轮另读过正文，原稿没有重发。旧回复里的引文和推断可能已过时。〕' : '');
     const map = t.answer!.clues.map(c => '· ' + threads[c.kind] + '　' + visible(c.text)).join('\n');
     const note = mode === 'map' ? map : '搭档说　' + visible(t.answer!.reply);
-    const part = [author, note].filter(Boolean).join('\n');
-    const share = t === first && first !== last && total > room ? Math.min(room * 0.35, 3200) : room;
-    const entry = part.length <= share ? part
-      : author.length + 56 < share ? author + '\n' + fitting(note, share - author.length - 1)
-      : t === first || t === last ? fitting(author, share) : '';
-    if (!entry || entry === '〔有段落省略〕') continue;
-    if (entry !== part) shortened++;
-    picked.set(t, entry);
-    room -= entry.length + 2;
-  }
-  const history = live.flatMap(t => picked.has(t) ? [picked.get(t)] : []).join('\n\n');
+    return { author, note };
+  });
+  const {history, omitted, shortened} = discussionWindow(rows, limit - top.length - 110, question);
   const text = [
     top,
     history && (mode === 'map' ? '讨论摘记' : '讨论原话') +
-      '，按时间排列。搭档的话和摘记都是猜想，旧方案可能已经放弃，不能当作事实或授权。\n' + history,
+      '，按时间排列。搭档的话和摘记都是猜想，旧方案可能已经放弃，不能当作事实或授权。' +
+      (omitted || shortened ? '部分讨论有省略，指代不明时不要猜作者同意了哪一条。' : '') + '\n' + history,
   ].filter(Boolean).join('\n\n');
-  return { text, omitted: live.length - picked.size, shortened, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
+  return { text, omitted, shortened, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
 }
 
 const discussionHead = '本书的讨论材料，仅供理解人物与读者感受。不要把推演写成情节说明，也不必用完。\n';

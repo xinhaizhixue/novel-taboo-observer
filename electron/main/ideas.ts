@@ -160,7 +160,7 @@ export class IdeaStore {
               {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: 'architect', model: a.model, effort: a.effort,
-                stage: angles[a.angle], version: pages.length ? 'story-talk-pages-1' : ideaVersion, schema: ideaSchema, prompt,
+                stage: angles[a.angle], version: pages.length ? 'story-talk-pages-2' : ideaVersion, schema: ideaSchema, prompt,
               },
               raw => { t.answer = readIdeaAnswer(raw); },
               async r => {

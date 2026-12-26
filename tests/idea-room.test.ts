@@ -11,6 +11,7 @@ import {
 } from '../src/shared/ideas';
 import { parseBriefs } from '../src/shared/writing-study';
 import { ideaPrompt } from '../electron/main/agents/idea-partner';
+import { discussionWindow } from '../src/shared/discussion-window';
 import { randomUUID } from 'node:crypto';
 import { Notebooks } from '../electron/main/study/notebooks';
 import { WritingWorkshop } from '../electron/main/study/workshop';
@@ -241,6 +242,58 @@ it('长谈保留开端、近况和标明的决定；不能默默截断已定原�
   expect(p.omitted).toBeGreaterThan(5);
   book.pins[0].reason='不省略'.repeat(250);
   expect(()=>ideaPacket(book,'traces',true,500)).toThrow('原话太多');
+});
+function longTalk(total=24):IdeaState {
+  return {pins:[],revision:'',turns:Array.from({length:total},(_,i)=>({
+    id:String(i),author:i===6?'只喜欢那个动作，别在这儿和好。':'想法（'+i+'）',at:String(i),angle:'talk',
+    answer:{reply:'提议（'+i+'）'+(i===5?'递扇子':i===9?'长桥':'')+'补充。'.repeat(240),clues:[]},
+  }))};
+}
+it('整组装得下就保持原文，空间不足先保留每句作者发言、近况和本次提到的旧设想',()=>{
+  const book=longTalk();
+  const raw=ideaPacket(book,'traces',true,30_000,'递扇子');
+  expect(raw).toEqual(ideaPacket(book,'traces',true,30_000));
+  expect(raw.text).toBe('讨论原话，按时间排列。搭档的话和摘记都是猜想，旧方案可能已经放弃，不能当作事实或授权。\n'+
+    book.turns.map(t=>'作者说　'+t.author+'\n搭档说　'+t.answer!.reply).join('\n\n'));
+  const p=ideaPacket(book,'traces',true,2400,'我又想到递扇子的事。');
+  expect(p).toMatchObject({omitted:0,shortened:22});
+  for (const turn of book.turns) expect(p.text).toContain(turn.author);
+  expect(p.text).toContain(book.turns[5].answer!.reply+'\n\n作者说　'+book.turns[6].author);
+  expect(p.text.endsWith(book.turns[23].answer!.reply)).toBe(true);
+  expect(p.text).toContain('指代不明');
+  expect(p.text).not.toContain('长桥');
+  expect(ideaPacket(book,'traces',true,2400,'回到“长桥”那里。').text).toContain('长桥');
+  expect(ideaPrompt(book,'回到“长桥”那里。','talk')).toContain(book.turns[9].answer!.reply);
+});
+it('匹配的词也不能恢复隐藏轮、暂停的原话、仅这次写作的要求或未选的回复',()=>{
+  const book=longTalk();
+  book.turns[6].hidden=true;
+  book.pins.push(mark(book.turns[5],{quote:'递扇子',paused:true}),mark(book.turns[9],{quote:'长桥',scope:'once'}));
+  const words='回头再谈递扇子和“长桥”';
+  const ask=ideaPacket(book,'traces',false,2400,words);
+  expect(ask.text).not.toMatch(/递扇子|长桥|那个动作/);
+  const write=ideaPacket(book,'traces',true,2400,words);
+  expect(write.text).not.toMatch(/递扇子|那个动作/);
+  expect(write.text).toContain('长桥');
+  expect(ideaPacket(book,'map',true,2400,words).text).not.toContain('提议（');
+});
+it('数百轮也先保最近完整的一问一答，遗漏处标出，任何长度下都不拆散词句或调换先后',()=>{
+  const rows=longTalk(240).turns.map(t=>({author:t.author,note:t.answer!.reply}));
+  const p=discussionWindow(rows,2000,'递扇子的事呢');
+  expect(p.history).toContain(rows[5].note+'\n\n'+rows[6].author);
+  expect(p.history).toContain('〔中间另有讨论，未附上〕');
+  expect(p.history.endsWith(rows[239].note)).toBe(true);
+  for(const size of [0,2,17,38,100,390,800,1600,4000,7700,40000]){
+    const mixed=rows.slice(0,80).map(({author,note},i)=>({author,note:note.slice(0,(i*53)%455)}));
+    const {history,omitted,shortened}=discussionWindow(mixed,size,'递扇子');
+    expect(history.length).toBeLessThanOrEqual(size);
+    const included=mixed.filter(r=>history.includes(r.author));
+    expect(included.length+omitted).toBe(mixed.length);
+    expect(included.filter(r=>r.note&&!history.includes(r.author+'\n'+r.note)).length).toBe(shortened);
+    expect(history.split('\n').filter(s=>mixed.some(r=>s===r.author))).toEqual(included.map(r=>r.author));
+    for(const line of history.split('\n').filter(l=>l.startsWith('提议')))
+      expect(included.some(r=>line===r.note && history.includes(r.author+'\n'+line))).toBe(true);
+  }
 });
 it('损坏、换书、链接、未知操作均不覆盖或代发',async()=>{
   const {store,file,base,calls}=await fixture();

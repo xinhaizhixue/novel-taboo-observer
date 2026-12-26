@@ -40,8 +40,8 @@ function pendingKey(scope: IdeaScope) {
 function savedText(key: string) {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
 }
-function preview(book: IdeaState, mode: IdeaMode) {
-  try { return { packet: ideaPacket(book,mode,true) }; }
+function preview(book: IdeaState, mode: IdeaMode, intent: string) {
+  try { return { packet: ideaPacket(book,mode,true,undefined,intent) }; }
   catch(error) { return { error: errorMessage(error) }; }
 }
 type Page = 'talk' | 'notes' | 'write';
@@ -158,7 +158,7 @@ export function IdeaRoom(props: Props) {
       fail((transferred ? '已经交到写作页，单次标记未能暂停，请在标记页核对。' : '')+errorMessage(e));
     }finally{operation.current=false;lock(false);}
   }
-  const {packet,error} = book ? preview(book,mode) : {packet:undefined,error:''};
+  const {packet,error} = book && page==='write' ? preview(book,mode,intent.trim()) : {packet:undefined,error:''};
   const entries=book?.turns.filter(t=>!filter.trim()||[t.author,t.answer?.reply,...(t.answer?.clues||[]).map(c=>c.text)].some(s=>s?.includes(filter.trim())))??[];
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
@@ -213,7 +213,7 @@ export function IdeaRoom(props: Props) {
           <small>一次发送用一次 Codex 请求，带上未停用的讨论和标记{pages.length ? '及这次选读的正文' : ''}。不会自行查书或修改正文。</small>
           <details><summary>这次会带上什么</summary>
             <small>Codex CLI · {model || '默认模型'} · {effort==='high'?'深入':'适中'}</small>
-            <p>{previewDiscussion(book)}</p>
+            <p>{previewDiscussion(book,input.trim())}</p>
           </details>
         </fieldset>
       </>}
@@ -228,7 +228,9 @@ export function IdeaRoom(props: Props) {
         {study && <small>多章请用单独一行 --- 分隔，先封存，之后再选择写法和审阅。</small>}
         <div className="idea-row">
           <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
-          {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 节选 {packet.shortened} 轮</small>}
+          {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</small>}
+          {packet && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
+            <small>长谈优先保留你的原话和这次提到的内容。请核对“就这么写”之类的回应还指不指得清，重要的话可以先标记。</small>}
         </div>
         {error && <p role="alert">{error}</p>}
         {packet && <>
@@ -248,9 +250,9 @@ export function IdeaRoom(props: Props) {
   </Modal>;
 }
 
-function previewDiscussion(book: IdeaState) {
+function previewDiscussion(book: IdeaState, question: string) {
   try {
-    const p=ideaPacket(book,'traces',false);
-    return '旧讨论省略 '+p.omitted+' 轮，节选 '+p.shortened+' 轮。\n'+p.text;
+    const p=ideaPacket(book,'traces',false,undefined,question);
+    return '旧讨论省略 '+p.omitted+' 轮，只带你的话 '+p.shortened+' 轮。\n'+p.text;
   } catch(e) { return errorMessage(e); }
 }

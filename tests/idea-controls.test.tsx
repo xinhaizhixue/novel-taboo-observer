@@ -76,6 +76,29 @@ it('讨论可只为这次选已保存的正文，预览及移除不发请求，�
   await click('发给搭档');
   expect(vi.mocked(api.change).mock.calls[1][2]).not.toHaveProperty('pages');
 });
+it('准备动笔改要求时，旧提议跟着重选，实际带走与最后一次预览一致',async()=>{
+  const {props,api}=fixture();
+  const book:IdeaState={revision:'a',pins:[],turns:Array.from({length:28},(_,i)=>({
+    id:String(i),author:'第'+i+'条想法',angle:'talk',at:String(i),
+    answer:{reply:(i===3?'那把伞':i===8?'桥边店':'旧建议')+'详情。'.repeat(300),clues:[]},
+  }))};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props}/>));
+  await click('准备动笔');
+  const preview=()=>document.querySelector('.idea-write details p')!.textContent;
+  const selector='textarea[aria-label="这次的写作要求"]';
+  await put(selector,'从那把伞说起。');
+  expect(preview()).toContain('那把伞');
+  expect(preview()).not.toContain('桥边店');
+  await put(selector,'说说桥边店。');
+  expect(preview()).not.toContain('那把伞');
+  expect(preview()).toContain('桥边店');
+  expect(document.body.textContent).toContain('长谈优先保留');
+  expect(api.change).not.toHaveBeenCalled();
+  const text=preview();
+  await click('封存到试写集');
+  expect(props.onPrepare).toHaveBeenCalledWith('说说桥边店。',expect.objectContaining({text}),'traces');
+});
 it('新书无名也可先聊，建书只预填，不发送',async()=>{
   const {api}=fixture();
   vi.stubGlobal('ideas',api);
