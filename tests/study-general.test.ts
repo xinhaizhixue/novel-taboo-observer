@@ -894,7 +894,10 @@ it('三种技法轮换全部顺序，独立试写，按实发差异和新旧版�
     await service.idle();
   }
   const row = (await service.state(id)).book!.items[0];
-  expect(row.attempts.map(a => a.steps[0].task.appliedSkills?.length)).toEqual([3, 0, 1]);
+  expect(row.attempts.map(a => a.steps[0].task.appliedSkills)).toEqual([
+    ['从人物看事情的眼光起笔', '视角限制', '世界与代价', '日常与留白'],
+    [], ['日常与留白'],
+  ]);
   expect(new Set(calls.slice(0, 3).map(c => c.prompt))).toHaveLength(3);
   expect(row.judgments?.map(j => j.readings.length)).toEqual([2, 2, 0]);
   expect(row.judgments?.every(j => j.state === 'completed')).toBe(true);

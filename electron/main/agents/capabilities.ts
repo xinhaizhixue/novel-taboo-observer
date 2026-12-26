@@ -7,7 +7,7 @@ import type { AgentRole, AgentRunRequest, ObserverRunRequest } from '../../../sr
 import { ASSISTANTS, WRITING_ACTIONS } from '../../../src/shared/creative-actions.js';
 
 /** Only selected modules go on the wire. Permissions, version checks and evidence validation live outside prompts. */
-export const CAPABILITY_VERSION = '2026.12.25.2';
+export const CAPABILITY_VERSION = '2026.12.26.3';
 export const EXPLANATION_VERSION = '2026.12.16.6';
 // A different follow-up or revision instruction should not by itself
 // invalidate a paid reading with the same inputs and no rechecks.
@@ -168,10 +168,16 @@ export function selectSkills(input: AgentRunRequest): Skill[] {
     const chapter = mode === 'continue' && !input.passage;
     const continuing = chapter && hasLeadIn(input);
     const opening = chapter && !continuing && /灵感|开书|起步|开篇/.test(input.contextPack?.stage ?? '');
-    // The author's brief and selected sources still go through writerBrief.
-    // A fresh opening needs no stock advice on top of the requested focus.
+    // Let a new opening find a voice. Once the writer has actual preceding
+    // prose, take its register and rhythm instead of starting over.
     const skills = writingFocus(input);
-    if (!opening) {
+    if (opening) {
+      skills.unshift({
+        id: 'eyes',
+        label: '从人物看事情的眼光起笔',
+        text: '这个人平日怎么过活，今天又惦记着什么？同一件事，偏他把哪一处看得格外仔细，哪一处又没往心里去？叙述的详略和口气也可以带着这点偏心。',
+      });
+    } else {
       skills.unshift({ id: 'writer.' + mode, label: WRITING_ACTIONS[mode].label, text: continuing ? carryForward : craft[mode] });
     }
     if(variantOf(input)==='routes'&&!skills.some(row=>row.id==='routes'))
