@@ -16,6 +16,7 @@ import { ProjectSession } from './lib/project-session';
 import { useProjectSignals } from './lib/use-project-signals';
 import { rebuildMaterials, watchPreview } from './lib/context-pack';
 import { panelReader } from './lib/panel-reading';
+import { chapterReading } from './lib/chapter-reading';
 import { prepareFactCheck } from './shared/story-range';
 import { StoryPanel, type StoryBookmark } from '@/components/StoryPanel';
 import { DirectionPanel } from './components/DirectionPanel';
@@ -345,6 +346,10 @@ export default function App() {
   const protectOnBlur=useDraftProtection(documents, buffer, settings);
 
   const comments = useMemo(() => buffer ? project?.comments.filter(comment=>comment.anchor.filePath===buffer.path)??[]:[], [project?.comments, buffer?.path]);
+  const currentReading = useMemo(() => {
+    if (!rightOpen || rightTab !== 'comments' || !buffer?.path.startsWith('manuscript/') || !project) return;
+    return chapterReading(buffer.path, buffer.diskHash, project.files, project.reviews ?? []);
+  }, [buffer?.path, buffer?.diskHash, project?.files, project?.reviews, rightOpen, rightTab]);
   const sideReferences=useMemo(()=>{
     if (!comments.length || !rightOpen || rightTab!=='comments') return;
     return commentReferences([...(project?.reviews??[])].sort((left,right)=>right.createdAt.localeCompare(left.createdAt)));
@@ -982,6 +987,8 @@ export default function App() {
       <AssistantPanel visible={showRight} active={rightTab} count={rightCommentCount} onChange={setRightTab} onClose={closeAssistant}
         pages={{
           comments: (<CommentsPanel key={buffer?.path} spot={selectedSpot??recentSpot} onAskSelection={id=>void askSelection(id)}
+            emptyReading={currentReading && buffer && (buffer.state!=='saved'||buffer.conflict||buffer.composing||buffer.content!==buffer.savedContent)
+              ? '这章有未保存的改动。已有精读记录只针对保存过的版本。' : currentReading}
             references={sideReferences} resume={selectedComment?.resume} onReference={traceEvidence} inline={settings.observer.mode==='manual'?'manual':settings.observer.inline}
             hints={localHints} onLocate={hint=>{if(buffer){setView('editor');setLocate({path:buffer.path,...hint,caretOnly:hint.quote.length>160});}}} comments={comments} target={selectedComment} {...commentActions}
             running={observerRunning} readingTask={readingTask} readingReport={readingReport} activeBatch={activeBatch}

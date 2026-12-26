@@ -68,6 +68,7 @@ export interface CommentActions {
 interface Props extends CommentActions {
   comments: ObserverComment[];
   running: boolean;
+  emptyReading?: string;
   target?: { id: string; nonce: number; comparison?: QuoteComparison };
   resume?: FeedbackPosition;
   onVisit?(row: ObserverComment, place: FeedbackPosition): void;
@@ -108,6 +109,7 @@ function Discussion({ comment, history }: { comment: ObserverComment; history?: 
 export function CommentList({
   comments,
   running,
+  emptyReading,
   explaining,
   explanationFailure,
   onCancelExplanation,
@@ -647,7 +649,7 @@ export function CommentList({
         <div className="panel-empty">
           <MessageSquareText size={23} />
           <b>当前章节没有待处理意见</b>
-          <span>审改页可查看审阅进度、检查依据和资料缺口。</span>
+          <span>{emptyReading ?? '审改页可查看审阅进度、检查依据和资料缺口。'}</span>
         </div>
       )}
       {decision && (

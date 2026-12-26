@@ -588,6 +588,19 @@ it('未连接时从评论和审改可原地检查，恢复后仍在刚才的页�
   expect(api.runObserver).not.toHaveBeenCalled();
 });
 
+it('空意见栏区分已存稿的整章精读和正在输入的文字，不自行发起复查', async () => {
+  const { api, state, paths } = await fixture(2, 0, 0);
+  state.reviews = [readingFixture([paths[1]], 'fixture-1', '单元测试')];
+  await act(async () => root.render(<App />));
+  await clickAt('button[aria-label="查看本章意见"]');
+  const status = () => host.querySelector('.comments-panel .panel-empty')?.textContent;
+  expect(status()).toContain('对应当前保存');
+  await act(async () => editor().dispatch({changes:{from:0,insert:'改'}}));
+  expect(status()).toContain('未保存的改动');
+  expect(status()).not.toContain('对应当前保存');
+  expect(api.runObserver).not.toHaveBeenCalled();
+});
+
 it('审改里请解释其他章，不切换编辑器、不丢勾选、不重写上次阅读位置', async () => {
   const { api, state, paths, material } = await fixture(3, 0, 1);
   const path = paths[1];
