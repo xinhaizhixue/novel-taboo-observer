@@ -323,6 +323,8 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   const render = (run: StudyAttempt) => act(async () => root.render(<AttemptView brief={brief} attempt={run} />));
   await render(attempt);
   expect(holder.textContent).not.toContain('指代更清楚');
+  expect(!!holder.querySelector('[aria-label="等你核对"]')).toBe(!adopt);
+  expect(holder.textContent?.includes('时间仍待核实')).toBe(!adopt);
   await click('复核两稿');
   const section = holder.querySelector('section[aria-label="两稿复核意见"]');
   expect(section?.closest('details')).toBeNull();
@@ -337,9 +339,30 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   expect(holder.textContent).toContain('存稿待核对');
   expect(holder.textContent).not.toContain('采用试改');
   await render({ ...attempt, finalHash: 'stale' });
+  expect(holder.querySelector('[aria-label="等你核对"]')).toBeNull();
   expect(holder.textContent).toContain('存稿待核对');
   await click('收起全文与意见');
   expect(holder.textContent).not.toContain('指代更清楚');
+});
+
+it('现稿读过仍有未送改意见，可直接查到原处，未完成的审读不计为读过', async () => {
+  const { brief } = single().items[0];
+  const task = { id:'check', state:'completed' as const, role:'observer' as const, startedAt:'time' };
+  const attempt: StudyAttempt = {
+    id:'run', method:'E', briefHash:'sha',model:'fixture', effort:'high', started:'time', state:'completed',
+    stage:'完成', finalHash:'saved', steps:[
+      {stage:'初稿',task:{...task,id:'draft',role:'writer'},text:'留在本地',hash:'saved'},
+      {stage:'试读',task,reviewedHash:'saved',explanation:'原句仍有疑问',issues:{accepted:0,total:1}},
+    ],
+  };
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={attempt}/>));
+  expect(holder.textContent).toContain('现稿有 1 处意见未送改');
+  await click('查看试读的依据');
+  expect(holder.textContent).toContain('原句仍有疑问');
+  const pending = {...attempt,steps:[attempt.steps[0],{...attempt.steps[1],task:{...task,state:'failed' as const}}]};
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={pending}/>));
+  expect(holder.textContent).toContain('未做模型审读');
+  expect(holder.querySelector('[aria-label="等你核对"]')).toBeNull();
 });
 
 it('待选委托须点名选取，可改名称，核对按钮之外不封存', async () => {

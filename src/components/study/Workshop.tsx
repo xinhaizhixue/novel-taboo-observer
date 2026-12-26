@@ -10,7 +10,7 @@ import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
 import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings } from './ModelReadings';
-import { AttemptView, BriefEditor, BriefView, Inbox, stateLabel } from './StudyPages';
+import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
 import './workshop.css';
 
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
@@ -166,7 +166,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       <b>
                         {n}　{row.brief.title}
                       </b>
-                      <small>{a ? stateLabel[a.state] : '待试写'}</small>
+                      <small>{a ? (readingQuestions(a).length ? '已读待核对' : stateLabel[a.state]) : '待试写'}</small>
                     </button>
                   );
                 })}

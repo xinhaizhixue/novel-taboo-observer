@@ -209,6 +209,19 @@
   color: var(--good);
   font-weight: 600;
 }
+.study-questions {
+  padding: 12px 15px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.study-questions p {
+  line-height: 1.7;
+  margin: 6px 0 0;
+}
+.study-questions button {
+  margin-inline-start: 8px;
+}
 .study .study-bad {
   background: var(--danger-bg);
   color: #802e21;

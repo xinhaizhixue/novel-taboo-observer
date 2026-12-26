@@ -228,6 +228,23 @@ function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }
   );
 }
 
+export function readingQuestions(attempt: StudyAttempt) {
+  if (attempt.state !== 'completed' || !attempt.finalHash) return [];
+  return attempt.steps.flatMap(({ task, reviewedHash, issues, comparison }, index) => {
+    if (!reviewedHash || task.state !== 'completed') return [];
+    const result: { index: number; question: string }[] = [];
+    if (issues && issues.total > issues.accepted) {
+      const version = reviewedHash === attempt.finalHash ? '现稿' : '先前一稿';
+      result.push({ index, question: version + '有 ' + (issues.total - issues.accepted) + ' 处意见未送改，请看依据。' });
+    }
+    const risk = comparison?.vote.risk.trim();
+    if (comparison && risk && reviewedHash === attempt.finalHash &&
+        reviewedHash === (comparison.adopt ? comparison.candidate : comparison.original))
+      result.push({ index, question: '比较两稿时留下的问题 · ' + risk });
+    return result;
+  });
+}
+
 export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: WritingBrief }) {
   // A lookup can precede the first text, and a later decision can retain
   // either draft. Follow the saved version until the reader opens a page.
@@ -236,6 +253,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   const which = opened ?? Math.max(0, saved);
   const show = opened !== undefined;
   const chosen = attempt.steps[which];
+  const questions = readingQuestions(attempt);
   return (
     <section className="study-attempt">
       <h2>
@@ -258,10 +276,23 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
       {attempt.finalHash && (
         <p>
           本轮存稿 {attempt.finalHash.slice(0, 12)} ·{' '}
-          {attempt.steps.some((s) => s.reviewedHash === attempt.finalHash)
+          {attempt.steps.some((s) => s.task.state === 'completed' && s.reviewedHash === attempt.finalHash)
             ? '已核对现稿阅读'
             : '未做模型审读'}
         </p>
+      )}
+      {questions.length > 0 && (
+        <section aria-label="等你核对" className="study-questions">
+          <strong>等你核对</strong>
+          {questions.map(({ index, question }) => (
+            <p key={index}>
+              {question}
+              <button type="button" onClick={() => setOpened(index)}>
+                查看{attempt.steps[index].stage}的依据
+              </button>
+            </p>
+          ))}
+        </section>
       )}
       {attempt.steps.length > 1 && (
         <div className="study-row">
