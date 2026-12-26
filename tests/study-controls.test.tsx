@@ -158,6 +158,18 @@ it.each([
   await click('模型阅读记录');
   expect(holder.textContent).toContain('通用深写 / 写作与审改 · ' + expected);
   expect(holder.textContent).not.toContain('阅读理由');
+  expect(holder.textContent).not.toContain('左稿为');
+  await click('查看通用深写 / 写作与审改');
+  expect(holder.textContent).toContain('左稿为写作与审改　·　右稿为通用深写');
+  expect(holder.textContent).toContain('左稿为通用深写　·　右稿为写作与审改');
+  expect(holder.textContent).toContain('阅读理由');
+  const toggle = holder.querySelector('button')!;
+  expect(document.getElementById(toggle.getAttribute('aria-controls')!)?.getAttribute('aria-label'))
+    .toContain('模型阅读记录');
+  await click('收起模型阅读记录');
+  expect(holder.textContent).not.toContain('阅读理由');
+  await click('查看模型阅读记录');
+  expect(holder.textContent).not.toContain('左稿为');
 });
 
 it('换组只改窗口里的预览，点击执行后清单与预算一致', async () => {

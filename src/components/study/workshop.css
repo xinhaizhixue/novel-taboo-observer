@@ -247,3 +247,21 @@
   outline: 2px solid var(--accent-2);
   outline-offset: -3px;
 }
+.study .study-ballots {
+  margin-block: 9px;
+}
+.study .study-ballots > button {
+  text-align: left;
+  color: var(--good);
+  background: var(--surface);
+  border-color: var(--good-line);
+}
+.study .study-ballots > section {
+  margin: 6px 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--good-line);
+}
+.study .study-ballots section + section {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}

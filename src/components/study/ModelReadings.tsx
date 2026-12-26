@@ -1,6 +1,5 @@
 import { Select } from '../Select';
-import { Disclosure } from '../Disclosure';
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   choiceLabels,
   assessmentLabels,
@@ -9,6 +8,8 @@ import {
   lenses,
   pairingKeys,
   pairingLabel,
+  pairings,
+  sampleLabels,
   pairOf,
   readingPasses,
   readOnLabels,
@@ -102,21 +103,35 @@ function readingSummary(j: Judgment) {
   return resultLabels[result];
 }
 
+// Keep results completely out of a personal reader's view until they choose
+// to reveal them. Name the visible region and the action explicitly, including
+// on desktops that don't announce aria-expanded on an ordinary button.
+function Results({ label, children }: { label: string; children: ReactNode }) {
+  const [show, change] = useState(false);
+  const id = useId();
+  return <div className="study-ballots">
+    <button type="button" aria-controls={show ? id : undefined} aria-expanded={show}
+      onClick={() => change(was => !was)}>{show ? '收起' : '查看'}{label}</button>
+    {show && <section id={id} aria-label={label}>{children}</section>}
+  </div>;
+}
+
 export function ModelReadings({ item }: { item: StudyItem }) {
   if (!item.judgments?.length) return null;
   const completed = item.judgments.filter((r) => r.state === 'completed').length;
   const invalid = item.judgments.filter(invalidBallot).length;
   return (
-    <Disclosure
+    <Results
       key={item.hash}
-      className="study-panel"
       label={`模型阅读记录 · ${completed} 项已完成${invalid ? ' · ' + invalid + ' 项无效' : ''}`}
     >
       {item.judgments.map((j) => (
-        <Disclosure
+        <Results
           key={j.id}
           label={`${pairingLabel(j.pairing)} · ${readingSummary(j)}`}
         >
+          <p>按上方顺序核对两份存稿　{j.sourceHashes.map(h => h.slice(0, 12)).join(' / ')}</p>
+          {j.identical && <p>两稿正文相同，没有另请模型阅读。</p>}
           {j.problem && <p className="study-bad">{j.problem}</p>}
           {j.readings.map((r, i) => (
             <section key={r.task.id}>
@@ -124,6 +139,8 @@ export function ModelReadings({ item }: { item: StudyItem }) {
                 第 {i + 1} 读 · 后者在{r.side === 'left' ? '左' : '右'} ·{' '}
                 {r.vote ? choiceLabels[r.vote.choice] : '未核实判断'}
               </b>
+              <p>{(r.side === 'left' ? [...pairings[j.pairing]].reverse() : pairings[j.pairing])
+                .map((key, n) => (n ? '右稿为' : '左稿为') + sampleLabels[key]).join('　·　')}</p>
               {!r.vote && r.response && (
                 <details>
                   <summary>查看未计票的回复</summary>
@@ -171,8 +188,8 @@ export function ModelReadings({ item }: { item: StudyItem }) {
               </small>
             </section>
           ))}
-        </Disclosure>
+        </Results>
       ))}
-    </Disclosure>
+    </Results>
   );
 }
