@@ -6,7 +6,7 @@ import { proseOnly } from './manuscript.js';
 
 const id = z.string().uuid();
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
-const turn = z
+export const nativeTurn = z
   .object({
     id,
     model: z.string().regex(/^[\w.][\w.-]{0,79}$/),
@@ -20,7 +20,7 @@ export const nativeSchema = z
     number: z.string().min(1).max(32),
     thread: id,
     briefHash: digest,
-    turns: z.tuple([turn, turn]),
+    turns: z.tuple([nativeTurn, nativeTurn]),
   })
   .strict();
 
@@ -31,7 +31,7 @@ export function checkSources(book: StudyNotebook) {
     if (!native) continue;
     const [a, b] = native.turns;
     if (
-      brief.series ||
+      brief.series || book.items.some(item => item.conversation) ||
       brief.mode !== 'continue' ||
       native.briefHash !== hash ||
       native.number !== brief.number ||

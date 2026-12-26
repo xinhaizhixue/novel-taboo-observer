@@ -17,6 +17,7 @@ import { type StudyContext, runStudioWriter } from './copies.js';
 import { editDraft, sourceDraft } from './edited.js';
 import { generalWriting } from './general.js';
 import { openingExperiment } from './openings.js';
+import { attachConversation } from './conversation-source.js';
 import { isOpeningExperiment, openingExperiments } from '../../../src/shared/writing-study.js';
 import { checkOrder, editSeries, withHistory } from './series.js';
 import {
@@ -71,6 +72,7 @@ export const availableMethods: Method[] = [
   'noPreference',
   'noMemory',
   'freeEdit',
+  'mapDraft',
   ...openingExperiments,
 ];
 
@@ -134,7 +136,9 @@ export class WritingWorkshop implements StudyApi {
     return this.actions.run(async () => {
       if (this.busy || this.closing) throw Error('请先结束本轮任务。');
       const book = await this.store.get(id);
-      attachSources(book, receipts);
+      if (typeof receipts === 'string' && receipts.trimStart().startsWith('{'))
+        await attachConversation(this.store.base, book, receipts);
+      else attachSources(book, receipts);
       await this.store.save(book);
       return this.state(id);
     });
@@ -293,11 +297,15 @@ export class WritingWorkshop implements StudyApi {
       try {
         signal.throwIfAborted();
         const materialized = await withHistory(this.store.base, batch.book, item, attempt);
+        const writing = method === 'mapDraft' ? {
+          ...materialized,
+          brief: { ...materialized.brief, references: item.conversation!.map },
+        } : materialized;
         signal.throwIfAborted();
         await this.execute({
           base: this.store.base,
           adapter: this.adapter,
-          item: materialized,
+          item: writing,
           attempt,
           signal,
           update,

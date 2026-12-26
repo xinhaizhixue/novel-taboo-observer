@@ -154,6 +154,7 @@ export const studyMethods = [
   'noLookup',
   'noPreference',
   'noMemory',
+  'mapDraft',
 ] as const;
 export type Method = (typeof studyMethods)[number];
 export const methodLabels: Record<Method, string> = {
@@ -175,6 +176,7 @@ export const methodLabels: Record<Method, string> = {
   noLookup: '试验 · 不另查前文',
   noPreference: '试验 · 不用本书偏好',
   noMemory: '试验 · 不用原句记录',
+  mapDraft: '试验 · 讨论摘记初稿',
 };
 export interface StudyStep {
   stage: string;
@@ -255,11 +257,23 @@ export interface NativeSource {
   turns: [NativeTurn, NativeTurn];
 }
 export interface StudyItem {
+  conversation?: ConversationSource;
   judgments?: import('./study-reading.js').Judgment[];
   native?: NativeSource;
   brief: WritingBrief;
   hash: string;
   attempts: StudyAttempt[];
+}
+export interface ConversationSource {
+  thread: string;
+  code: string;
+  ordinal: number;
+  briefHash: string;
+  requests: string[];
+  discussionHash: string;
+  map: string;
+  turn: NativeTurn;
+  digest: string;
 }
 export interface StudyNotebook {
   id: string;
@@ -305,7 +319,7 @@ export function baselineManifest(book: StudyNotebook) {
   const first = book.items[0].attempts[0];
   if (!first) return;
   for (const row of book.items) {
-    if (row.brief.series || row.judgments?.length || row.native ||
+    if (row.brief.series || row.judgments?.length || row.native || row.conversation ||
         row.attempts.some(a => !['D', 'E'].includes(a.method) || a.state === 'running' ||
           a.briefHash !== row.hash || a.model !== first.model || a.effort !== first.effort)) return;
     const delivered = row.attempts.filter(a => a.state === 'completed');
@@ -338,6 +352,8 @@ export function studyReading(brief: WritingBrief) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (method === 'mapDraft') return (!brief.series || brief.series.chapter === 1) &&
+    !brief.manuscript && !brief.history.length && brief.mode === 'continue';
   if (isOpeningExperiment(method))
     return !brief.series && brief.mode === 'continue' && !brief.manuscript && !brief.history.length;
   const serial = brief.series;

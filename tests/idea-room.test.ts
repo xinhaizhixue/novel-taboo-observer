@@ -11,6 +11,12 @@ import {
 } from '../src/shared/ideas';
 import { parseBriefs } from '../src/shared/writing-study';
 import { ideaPrompt } from '../electron/main/agents/idea-partner';
+import { randomUUID } from 'node:crypto';
+import { Notebooks } from '../electron/main/study/notebooks';
+import { WritingWorkshop } from '../electron/main/study/workshop';
+import { makeSpread } from '../src/shared/blind-book';
+import { batchPlan } from '../src/shared/study-batches';
+import { lenses } from '../src/shared/study-reading';
 
 const roots: string[]=[];
 afterEach(async()=>{for(const root of roots.splice(0))await rm(root,{force:true,recursive:true});});
@@ -42,6 +48,76 @@ async function fixture(reply=async()=>json){
 function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
+
+it('连续讨论核对每个输入，摘记仅用于首章，真人和模型读者只看双方共同要求和各自前文',async()=>{
+  const read={follow:'sample',edit:'touch',fatigue:'some'};
+  const ballot=JSON.stringify({readOn:{left:'stop',right:'next'},assessment:{left:read,right:read},
+    choice:'right',reason:'读感。',leftQuote:'L1',rightQuote:'R1',
+    dimensions:Object.fromEntries(Object.keys(lenses).map(k=>[k,'unknown']))});
+  const answers=[json,...[1,2,3].flatMap(i=>[
+    JSON.stringify({action:'write',text:'本地'+i+'。'}),
+    JSON.stringify({reading:'读完。',keep:'本地'+i+'。',why:'原由。',issues:[]}),
+  ]),JSON.stringify({action:'write',text:'摘记成稿。'})];
+  const {store,base,calls,adapter}=await fixture(async()=>answers.shift()??ballot);
+  const code='Book',owner=hashText(JSON.stringify(['study',code]));
+  const talk=await store.change(owner,'',ask);
+  const dir=path.join(base,'试写');
+  const api=new WritingWorkshop(new Notebooks(dir),adapter);
+  const orders=['开篇','续写','写第三章'];
+  const state=await api.register('共创',seriesFromIdeas(code,orders.join('\n---\n'),ideaPacket(talk,'traces',true)));
+  const config={id:state.book!.id,observer:true,model:'local',effort:'high' as const};
+  const evidence={code,thread:randomUUID(),requests:[ask.author],chapters:orders.map((author,i)=>{
+    const text='第'+(i+1)+'章\n\n同题'+(i+1)+'。';
+    return {author,turn:{id:randomUUID(),text,hash:hashText(text),model:'local',effort:'high'}};
+  })};
+  const send=(v:unknown)=>api.attach(config.id,JSON.stringify(v));
+  await expect(send(evidence)).rejects.toThrow('共创对话');
+  await api.start({...config,method:'E',numbers:['Book_1','Book_2','Book_3']});
+  await api.idle();
+  expect((await api.state()).book!.items.map(i=>i.attempts[0]?.state)).toEqual(Array(3).fill('completed'));
+  for (const edit of [
+    {requests:['不同的要求']},
+    {chapters:evidence.chapters.slice(0,2)},
+    {chapters:[evidence.chapters[0],{...evidence.chapters[1],author:'漏字'},evidence.chapters[2]]},
+    {chapters:evidence.chapters.map(c=>({...c,turn:{...c.turn,text:'修改过。'}}))},
+    {chapters:evidence.chapters.map(c=>({...c,turn:{...c.turn,id:evidence.chapters[0].turn.id}}))},
+  ]) await expect(send({...evidence,...edit})).rejects.toThrow('共创对话');
+  const linked=(await send(evidence)).book!;
+  expect(linked.items[0].conversation?.map).toContain('店员也要下班');
+  expect(linked.items[0].conversation?.map).not.toContain('街角那把伞');
+  await expect(send(evidence)).rejects.toThrow('不能更换');
+  await expect(api.start({...config,method:'mapDraft',numbers:['Book_2']})).rejects.toThrow('首章');
+  const transfer=batchPlan(linked,'transfer','local','high');
+  expect(transfer.maximum).toBe(1);
+  await api.combine({...config,name:'transfer',manifest:transfer.manifest,maximum:1});
+  await api.idle();
+  expect(calls[7].prompt).toContain('店员也要下班');
+  expect(calls[7].prompt).not.toMatch(/街角那把伞|同题1/);
+  const mapped=(await api.state()).book!;
+  const spread=makeSpread(mapped,mapped.items[2],'coauthor')!;
+  expect(spread.notes).toContain(ask.author);
+  expect(spread.notes).not.toMatch(/店员也要下班|街角那把伞/);
+  expect(spread.papers[0].prior).toBe('同题1。\n\n同题2。');
+  expect(spread.papers[1].prior).toBe('本地1。\n\n本地2。');
+  const plan=batchPlan(mapped,'discussReading','local','high');
+  expect(plan.maximum).toBe(6);
+  await api.combine({...config,name:'discussReading',manifest:plan.manifest,maximum:6});
+  await api.idle();
+  const done=(await api.state()).book!;
+  expect(done.items.flatMap(i=>i.judgments??[]).map(j=>j.state)).toEqual(Array(3).fill('completed'));
+  expect(calls).toHaveLength(14);
+  for(const call of calls.slice(8)){
+    expect(call.prompt).toContain(ask.author);
+    expect(call.prompt).not.toMatch(/街角那把伞|店员也要下班|原生连续共创|讨论原话/);
+    if(call.prompt.includes('同题3。')){
+      expect(call.prompt).toContain('同题1。');
+      expect(call.prompt).toContain('本地2。');
+    }
+  }
+  const file=path.join(dir,config.id+'.json');
+  await writeFile(file,(await readFile(file,'utf8')).replace('店员也要下班','换掉摘记'));
+  await expect(api.state()).rejects.toThrow();
+});
 it('只携带同一本书明确的讨论，保留原话与用量，重启后可续谈，模型想法未定',async()=>{
   const {base,store,adapter,calls}=await fixture();
   const first=await store.change(one,'',ask);

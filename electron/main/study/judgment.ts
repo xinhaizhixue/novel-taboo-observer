@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { manuscriptBody } from '../../../src/shared/manuscript.js';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -6,6 +7,7 @@ import {
   pairingKeys,
   pairOf,
   readingPasses,
+  sharedConversation,
   type Judgment,
   type ReadingOrder,
   type SampleText,
@@ -165,13 +167,19 @@ async function frozenFolder(base: string, step: StudyStep) {
   throw Error('找不到对应的原版存稿。');
 }
 
-async function checkedMaterials(base: string, book: StudyNotebook, item: StudyItem, sample: SampleText) {
+async function checkedMaterials(base: string, book: StudyNotebook, item: StudyItem, sample: SampleText, common?: string) {
   const { attempt, step } = sample;
-  if (!attempt || !step) return rawMaterials(item.brief);
+  const source = common ? item.conversation : undefined;
+  if (!attempt || !step) {
+    if (!source || !common) return rawMaterials(item.brief);
+    const history = book.items.slice(0, source.ordinal - 1).map(r => manuscriptBody(r.conversation!.turn.text));
+    return rawMaterials({ ...item.brief, references: common, history });
+  }
   const { brief } = await withHistory(base, book, item, { ...attempt });
   const copyFolder = step.copyFolder ?? (attempt.method === 'C' ? await frozenFolder(base, step) : undefined);
   await verifyPage(base, { ...step, copyFolder }, studyChapter(brief).path);
-  return rawMaterials(brief);
+  return common ? rawMaterials({ ...brief, references: common, history: brief.history.map(manuscriptBody) })
+    : rawMaterials(brief);
 }
 
 interface Job {
@@ -203,7 +211,8 @@ export async function judgePair(job: Job) {
   const invalid: string[] = [];
   try {
     await save('核对两份存稿');
-    const sources = await Promise.all(pair.map((x) => checkedMaterials(base, book, item, x)));
+    const shared = sharedConversation(item, pairing);
+    const sources = await Promise.all(pair.map((x) => checkedMaterials(base, book, item, x, shared)));
     signal.throwIfAborted();
     if (pair[0].text === pair[1].text) {
       record.identical = true;

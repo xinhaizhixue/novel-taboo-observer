@@ -59,7 +59,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   if (regular) return <>{workspace}</>;
   const visible = [
     ...new Set([
-      ...available,
+      ...available.filter(m => m !== 'mapDraft' || book?.items[0].conversation),
       ...(book?.items.flatMap((row) => row.attempts.map((attempt) => attempt.method)) ?? []),
     ]),
   ];
@@ -140,11 +140,12 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   void receive(() => api.freeze!(book.id, prior));
                 }}>确认保留全部 {book.items.length} 篇原版</button>
               </details>}
-              {!book.items[0].brief.series && <Disclosure
+              {(!book.items[0].brief.series || book.title.endsWith(' · 讨论原话')) && <Disclosure
                 key={book.id}
-                label={`原生对话证据 · 已核对 ${book.items.filter(x => x.native).length} 篇`}
+                label={`原生对话证据 · 已核对 ${book.items.filter(x => x.native || x.conversation).length} 篇`}
               >
                 <p>选入本机对话记录。按本组题意和资料摘要核对，只供对读，不写入作品。</p>
+                {book.title.endsWith(' · 讨论原话') && <p>整本共创需先完成审改。逐轮核对作者输入，保留各章交稿。读者只看共同委托与原话、两边各自的前文。首章可另用摘记试写。</p>}
                 <Inbox key={book.id} inbox={api.inbox} kind="native" disabled={disabled}
                   onSelect={text => void receive(() => api.attach(book.id, text))} />
                 <input aria-label="选入原生对话证据" type="file" disabled={disabled} accept=".json" onChange={e=>{
@@ -255,7 +256,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {isOpeningExperiment(chosen)
+                        {chosen === 'mapDraft'
+                          ? '只写首章一次。与讨论原话采用同一组作者输入和原始要求，搭档的回答只附摘记。'
+                          : isOpeningExperiment(chosen)
                           ? '仅限独立开篇，最多四次请求。' + ({
                               rehearsal: '先比较不同走法、试写关键片段，再写整章。试读意见另存。',
                               duet: '两份同题独立初稿，匿名选出主稿并酌情吸收另一稿长处，有改动时复核取舍，否则试读。',
@@ -273,7 +276,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
                         随写提醒在本机执行，模型调用可能消耗额度。
-                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'mapDraft'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">
@@ -306,6 +309,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
                   <ModelReadings item={item}/>
                   <BriefView item={item} />
+                  {item.conversation && <Disclosure label="连续共创 · 已核对逐轮输入与本章答复">
+                    <p>本机讨论版本 {item.conversation.discussionHash.slice(0,12)}</p>
+                    {item.conversation.requests.map((r,i)=><p key={i}>{r}</p>)}
+                    {item.conversation.map && <details><summary>对照首章使用的摘记</summary><p>{item.conversation.map}</p></details>}
+                    <p>原生第 {item.conversation.ordinal} 章 · {item.conversation.turn.hash.slice(0,12)}</p>
+                    <p>{item.conversation.turn.text}</p>
+                  </Disclosure>}
                   {item.native && <Disclosure label="原生对话 · 已核对两轮答复">
                     {item.native.turns.map((x, k) => (
                       <Disclosure key={x.id} label={`${k ? '自主修订' : '首次交稿'} · ${x.model} · ${x.effort} · ${x.hash.slice(0,12)}`}>

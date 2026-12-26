@@ -2,6 +2,7 @@ import { choices, type ReadingChoice } from './reading-votes.js';
 import {
   lenses,
   pairOf,
+  sharedConversation,
   pairings,
   sampleLabels,
   type Pairing,
@@ -9,6 +10,7 @@ import {
   type Answer,
 } from './study-reading.js';
 import { readingNotes } from './study-memory.js';
+import { manuscriptBody } from './manuscript.js';
 import type { StudyItem, StudyNotebook } from './writing-study.js';
 
 export interface Paper {
@@ -58,7 +60,7 @@ export interface ReaderSession {
   votes: Record<string, FirstVote>;
   revealed?: string;
 }
-function priorText(book: StudyNotebook, sample: SampleText) {
+function priorText(book: StudyNotebook, sample: SampleText, clean: boolean) {
   return (
     sample.attempt?.priorChapters
       ?.map((pin) => {
@@ -72,7 +74,7 @@ function priorText(book: StudyNotebook, sample: SampleText) {
         );
         const page = attempt?.steps.find((x) => x.hash === pin.hash && x.text);
         if (!page) throw Error('这篇的连载前文不完整。');
-        return page.text;
+        return clean ? manuscriptBody(page.text!) : page.text;
       })
       .join('\n\n') ?? ''
   );
@@ -82,10 +84,13 @@ export function makeSpread(book: StudyNotebook, item: StudyItem, key: Pairing): 
   const pair = pairOf(item, key);
   if (!pair) return;
   const { brief } = item;
-  const earlier = pair.map((s) => priorText(book, s));
+  const dialogue = sharedConversation(item, key);
+  const earlier = pair.map((s) => dialogue && !s.attempt
+    ? book.items.slice(0, item.conversation!.ordinal - 1).map(r => manuscriptBody(r.conversation!.turn.text)).join('\n\n')
+    : priorText(book, s, !!dialogue));
   const common = earlier[0] === earlier[1];
   const notes = [
-    brief.references,
+    dialogue ?? brief.references,
     brief.preference,
     ...readingNotes(brief.memories, brief.history),
     ...brief.history,

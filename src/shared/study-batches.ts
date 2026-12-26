@@ -33,6 +33,8 @@ export const batchTitles = {
   explore: '四次机会 · 通用深写、逆推试场、双稿择取、人物即兴',
   exploreReadings: '盲读 · 三种写法分别与通用深写换序两读',
   exploreProcess: '盲读 · 双稿取舍、吸收、即兴重写、直写初稿',
+  transfer: '共创 · 换用讨论摘记再写首章',
+  discussReading: '盲读 · 共创首稿、定稿与讨论继承',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -47,6 +49,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   editExperiment: ['B', 'D', 'E', 'freeEdit'],
   skillTrial: ['D', 'noSkills', 'sceneOnly'],
   explore: ['B', 'rehearsal', 'duet', 'improvise'],
+  transfer: ['mapDraft'],
 };
 const readings: Partial<Record<BatchName, Pairing[]>> = {
   primary: ['main', 'initial', 'edit'],
@@ -60,6 +63,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   skillReadings: ['craft', 'scene', 'narrow'],
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
   exploreProcess: ['picked', 'absorbed', 'recast', 'plain'],
+  discussReading: ['coauthorInitial', 'coauthor', 'handover'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
@@ -82,8 +86,12 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   const invalid: { number: string; pairing: Pairing }[] = [];
   let maximum = 0;
   const series = book.items[0].brief.series;
+  if ((name === 'transfer' || name === 'discussReading') && !book.items.every(i => i.conversation))
+    throw Error('请先核对这本书的共创对话和各章交稿。');
   if (name === 'common' && !series?.common) throw Error('本组没有共同前史。');
   const rows = book.items.filter((row) => {
+    if (name === 'transfer') return row.conversation?.ordinal === 1;
+    if (name === 'discussReading') return [1, 3, 5].includes(row.conversation?.ordinal ?? 0);
     const s = row.brief.series;
     return s ? (name === 'common' ? s.chapter <= s.common : s.chapter > s.common) : true;
   });
@@ -102,6 +110,8 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
+      if (method === 'mapDraft' && (item.conversation?.turn.model !== model || item.conversation.turn.effort !== effort))
+        throw Error('必须沿用同一模型和推理力度。');
       if (!seriesEligible(brief, method)) throw Error(isOpeningExperiment(method)
         ? '四种写法的比较只用于无前文、无原稿的独立开篇。' : '本组连载不适用这种组合。');
       const prior = item.attempts.filter((x) => x.method === method);
@@ -117,8 +127,11 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   // Finish all primary votes before starting secondary comparisons.
   for (const pairing of readings[name] ?? []) {
     for (const item of rows) {
+      if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
       const pair = pairOf(item, pairing);
       if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
+      if (name === 'discussReading' && pairing === 'coauthor' && item.conversation?.ordinal === 1 &&
+          pairOf(item, 'coauthorInitial')?.[1].text === pair[1].text) continue;
       const prior = item.judgments?.filter((x) => x.pairing === pairing);
       if (prior?.length) {
         if (!prior.some((x) => x.state === 'completed')) {

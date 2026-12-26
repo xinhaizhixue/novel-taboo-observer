@@ -47,6 +47,7 @@ export const sampleLabels = {
   blended: '选择性吸收后的试稿',
   firstScene: '人物即兴初稿',
   recasting: '自行重写试稿',
+  clientStory: '原生连续共创',
 };
 export type Sample = keyof typeof sampleLabels;
 export const pairings = {
@@ -81,10 +82,18 @@ export const pairings = {
   absorbed: ['lead', 'blended'],
   recast: ['firstScene', 'recasting'],
   plain: ['B0', 'firstScene'],
+  coauthorInitial: ['clientStory', 'E0'],
+  coauthor: ['clientStory', 'E'],
+  handover: ['mapDraft', 'E0'],
 } as const satisfies Record<string, readonly [Sample, Sample]>;
 export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
 export const pairingLabel = (key: Pairing) => pairings[key].map((k) => sampleLabels[k]).join(' / ');
+export function sharedConversation(item: StudyItem, key: Pairing) {
+  if (!['coauthorInitial', 'coauthor', 'handover'].includes(key)) return;
+  if (!item.conversation) throw Error('缺少共创原始回执。');
+  return ['作者历次输入。不同发展方向都可以成立。', ...item.conversation.requests].join('\n');
+}
 
 export const readOnChoices = ['next', 'enough', 'stop', 'unsure'] as const;
 export const readOnLabels = {
@@ -99,7 +108,7 @@ export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
-    'rehearsed', 'combined', 'improvised', 'picked'].includes(key) ? 2 : 1;
+    'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;
@@ -160,6 +169,12 @@ export interface ReadingOrder {
 }
 
 export function sampleOf(item: StudyItem, source: Sample) {
+  if (source === 'clientStory') {
+    const record = item.conversation;
+    if (!record || record.briefHash !== item.hash) return;
+    const { text, model, effort, hash } = record.turn;
+    return { text: manuscriptBody(text), hash, model, effort, attempt: undefined, step: undefined };
+  }
   if (source === 'N' || source === 'N0') {
     const native = item.native;
     if (!native) return;
@@ -217,6 +232,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
 }
 export type SampleText = NonNullable<ReturnType<typeof sampleOf>>;
 export function pairOf(item: StudyItem, key: Pairing) {
+  if (key === 'handover' && (!item.conversation?.map || item.conversation.ordinal !== 1)) return;
   const [first, second] = pairings[key].map((x) => sampleOf(item, x));
   if (!first?.text || !second?.text || first.model !== second.model || first.effort !== second.effort) return;
   if (key === 'editPath') {
