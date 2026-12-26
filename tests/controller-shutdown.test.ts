@@ -593,7 +593,9 @@ it('本轮材料展示实际方法与模型。预览后切换模型、要求或�
   await updateBuffer(original.content,false);
   const pack={...await prepare(),previewed:true};
   expect(pack.plan).toMatchObject({model:'test-writer',after:{check:'full',model:'test-review'},criteria:['保留听觉细节']});
-  expect(pack.plan.methods.map((item:{label:string})=>item.label)).toEqual(['视角限制','喜剧节奏']);
+  // Clearing the unsaved opening restores the new-chapter method in the
+  // preview. The in-progress text above must still use continuation.
+  expect(pack.plan.methods.map((item:{label:string})=>item.label)).toEqual(['从人物看事情的眼光起笔','视角限制','喜剧节奏']);
   const start=(patch={})=>handlers.get('workbench:runAgent')!({},{...common,...intent,scope:[file],objective:task,contextPack:pack,...patch});
   await expect(start({checkAfter:'manual'})).rejects.toThrow('尚未调用模型');
   await expect(start({completionCriteria:['改掉声音']})).rejects.toThrow('尚未调用模型');
