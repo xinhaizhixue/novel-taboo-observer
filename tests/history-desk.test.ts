@@ -62,6 +62,14 @@ it('连续补读先浏览线索、再写正文，日志区分两种用料并核�
   expect(calls[1].prompt).toContain('蓝雨靴在藤箱底。');
   expect(result.materialSummary!.some(m=>m.title.startsWith('查找线索'))).toBe(true);
 });
+it('保留首次和末次，余下位置不让反复出现的原句挤掉只说过一次的事',()=>{
+  const pages=trailPages(Array.from({length:90},(_,i)=>
+    '重复段。'.repeat(450) + (i===18?'回执，贰月结清。':i===53?'回执，另存一份。':'回执，后来归还。') +
+    '重复段。'.repeat(530)));
+  const result=readingDesk(pages,'查一处单据','',true).resolve(query(['回执']));
+  expect(result.selected.map(x=>x.order)).toEqual([0,18,53,89]);
+  expect(result.selected.every(s=>s.hash===pages[s.order].hash)).toBe(true);
+});
 it('哪怕查找结束时一个词也没点，浏览过的版本变了就不继续',async()=>{
   const {run,project,change,setPlan,calls,historyGrant}=await fixture();
   change(()=>project.writeFile(file(1),'换稿。'));

@@ -3,7 +3,7 @@ import { recallHistory, surrounding, type HistoryPage, type PassageHit } from '.
 
 export type HistoryPlan = { terms: string[]; chapters: number[]; order: 'first'|'last'|'both' };
 const fold = (s: string) => s.replace(/[A-Z]/g, c => c.toLowerCase());
-type Spot = { page: HistoryPage; at: number; length: number; term: number; score: number; links: number[] };
+type Spot = { page: HistoryPage; at: number; length: number; term: number; score: number; links: number[]; phrase?: string };
 const inOrder = (a: Spot,b: Spot) => a.page.order - b.page.order || a.at - b.at;
 
 // A few visible lines can give the reader search terms that the current scene
@@ -28,6 +28,7 @@ export function browsingSamples(pages: HistoryPage[], task: string, scene: strin
 function positions(pages: HistoryPage[], words: string[]) {
   const spots: Spot[] = [];
   const freq = words.map(() => 0);
+  const repeated = new Map<string,number>();
   // Avoid an unbounded cross product when a name repeats on every line.
   for (const page of pages) {
     const plain = fold(readingText(page.content));
@@ -45,6 +46,9 @@ function positions(pages: HistoryPage[], words: string[]) {
       if (end > last) local.push({ page, term, at: end, length: word.length, score: 0, links: [] });
     }
     for (const hit of local) {
+      const phrase = plain.slice(Math.max(0,hit.at - 10),hit.at + hit.length + 10).replace(/\s+/gu,' ');
+      hit.phrase = phrase;
+      repeated.set(phrase,(repeated.get(phrase) ?? 0) + 1);
       const around = plain.slice(Math.max(0, hit.at - 210), hit.at + hit.length + 210);
       hit.links = words.flatMap((w,i) => inPage[i] && around.includes(w) ? [i] : []);
       // A turn of events is only a tie-breaker, never evidence by itself.
@@ -55,6 +59,8 @@ function positions(pages: HistoryPage[], words: string[]) {
   }
   for (const hit of spots) {
     hit.score += hit.links.reduce((sum,i) => sum + 1 + 1 / Math.sqrt(freq[i]), 0);
+    if (freq[hit.term] >= 6 && repeated.get(hit.phrase!) === 1)
+      hit.score += 0.25;
   }
   return { spots: spots.sort(inOrder), freq };
 }
@@ -144,6 +150,7 @@ export function followHistory(pages: HistoryPage[], plan: HistoryPlan, samples: 
   // mentions in distant chapters are not assumed to describe the same event.
   if (both || groups.length > 1) {
     for (const hit of [...spots].sort(ranked)) {
+      if (chosen.some(old=>old.phrase === hit.phrase)) continue;
       if (hit.links.length > 1 || (both && hit.score > 1 + 1 / Math.sqrt(freq[hit.term]))) add(hit);
     }
   }
