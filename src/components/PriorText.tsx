@@ -14,6 +14,7 @@ import { FACT_STATUS, threadLabel } from '../shared/story';
 import type { ProjectState, Passage } from '../shared/types';
 import { viewScope } from '../shared/work-scope';
 import { Modal } from './Modal';
+import { PriorHit, PriorTrail } from './PriorTrail';
 
 interface Props {
   project: ProjectState;
@@ -27,6 +28,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
   const { chapterLabel } = useFileNames();
   const term = selectedTerm(passage.quote);
   const [filter, apply] = useState<PriorFilter>({});
+  const [origin, follow] = useState<Mention>();
   const [cursors, turn] = useState<string[]>([]);
   const [error, warn] = useState('');
   const cursor = cursors.at(-1);
@@ -42,8 +44,11 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
   const [failure, fail] = useState('');
   const [serial, retry] = useState(0);
   const { projectRoot, projectId, workId, localCopyId } = viewScope(project);
+  const identity = JSON.stringify([projectRoot, projectId, workId, localCopyId, passage]);
+  const [opening] = useState({ identity, text });
+  const moved = opening.identity !== identity || opening.text !== text;
   useEffect(() => {
-    if (!term) return;
+    if (!term || moved) return;
     let live = true;
     show(undefined);
     fail('');
@@ -61,16 +66,34 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     return () => {
       live = false;
     };
-  }, [passage.filePath, projectRoot, projectId, workId, localCopyId, term, serial, filter, cursor]);
+  }, [passage.filePath, projectRoot, projectId, workId, localCopyId, term, serial, filter, cursor, moved]);
   const earlier = result?.hits ?? [];
   const hits = filter.earliest
     ? earlier.concat(result && !result.more ? local : [])
     : (cursor ? [] : local).concat(earlier);
   const next = result?.more && earlier.at(-1)?.path;
+  const go = (hit: Mention) => {
+    close();
+    onGo(hit);
+  };
+  if (moved) return <Modal title="查前文" onClose={close}>
+    <p role="alert">当前作品或正文有变化，请回到稿件重新选中原句。</p>
+  </Modal>;
   return (
     <Modal title={term ? '前文里的「' + term + '」' : '查前文'} onClose={close}>
       {!term ? (
         <p>请在同一行选中人名、物件或短语。</p>
+      ) : origin ? (
+        <PriorTrail
+          scope={viewScope(project)} origin={origin} text={text} passage={passage} term={term} onGo={go}
+          back={refresh => {
+            follow(undefined);
+            if (refresh) {
+              turn([]);
+              retry(n => n + 1);
+            }
+          }}
+        />
       ) : (
         <div className="prior-text">
           <p>只查本书选区之前的正文。点引句可回到原文，按 Esc 继续写。</p>
@@ -89,9 +112,9 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
               turn([]);
               apply({ ...(alias && {alias}), ...(near && {near}), earliest: fields.has('earliest') });
             }}>
-              <label>也查这个称呼<input name="alias" maxLength={40}/></label>
-              <label>前后还出现过<input name="near" maxLength={40}/></label>
-              <label className="check-line"><input type="checkbox" name="earliest"/>从最早一处看起</label>
+              <label>也查这个称呼<input name="alias" defaultValue={filter.alias} maxLength={40}/></label>
+              <label>前后还出现过<input name="near" defaultValue={filter.near} maxLength={40}/></label>
+              <label className="check-line"><input type="checkbox" name="earliest" defaultChecked={filter.earliest}/>从最早一处看起</label>
               <button type="submit">重新查前文</button>
               <small>只看引句前后各 64 个字符。两处叫法是否指同一个人或物，还要对照原文。</small>
               {error && <span role="alert">{error}</span>}
@@ -137,21 +160,10 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
             </details>
           )}
           {hits.map((hit) => (
-            <button
-              className="prior-hit"
-              key={hit.path + '-' + hit.start}
-              onClick={() => {
-                close();
-                onGo(hit);
-              }}
-            >
-              <b>{hit.path === passage.filePath ? '本章前文' : chapterLabel(hit.path)}</b>
-              <span>
-                {hit.before}
-                <mark>{hit.quote}</mark>
-                {hit.after}
-              </span>
-            </button>
+            <div className="prior-row" key={hit.path + '-' + hit.start}>
+              <PriorHit hit={hit} here={passage.filePath} onGo={go} />
+              <button onClick={() => follow(hit)}>从这里往后看</button>
+            </div>
           ))}
           {failure ? (
             <div role="alert">

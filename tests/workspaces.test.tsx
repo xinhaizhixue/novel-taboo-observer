@@ -1405,6 +1405,65 @@ it('复盘把本章读法、原句和作者确认的事分开，点原句在交�
 });
 
 import {PriorText} from '../src/components/PriorText';
+it('查两处之间先看天色与过夜，回到原条件再查。未存稿和锚点周围文字不发给主进程',async()=>{
+ const book=project(),term='小方',text='天亮后说定。白纸。小方。秘密。',start=text.indexOf(term);
+ const old={path:'manuscript/序.md',quote:'老方',start:2,end:4,hash:'old',before:'那日',after:'答应。'};
+ const middle={path:'manuscript/上.md',quote:'入夜',start:0,end:2,hash:'then',before:'',after:'灯灭了。'};
+ const api={previousMentions:vi.fn().mockResolvedValueOnce({hits:[],more:false,skipped:0})
+  .mockResolvedValueOnce({hits:[old],more:false,skipped:0}).mockResolvedValue({hits:[middle],more:false,skipped:1}),
+  writeFile:vi.fn(),runAgent:vi.fn()};
+ window.workbench=api as unknown as WorkbenchApi;
+ const onGo=vi.fn(),close=vi.fn();
+ const props={project:book,text,passage:{filePath,start,end:start+2,hash:'draft',quote:term},close,onGo};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const input=(name:string)=>modal().querySelector<HTMLInputElement>('[name='+name+']')!;
+ const click=async(label:string)=>act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+ input('alias').value='老方';input('near').value='那日';input('earliest').checked=true;
+ await click('重新查前文');
+ await click('从这里往后看');
+ expect(modal().textContent).toContain('无法读取');
+ expect(modal().textContent).not.toContain('秘密');
+ expect([...modal().querySelectorAll('mark')].map(m=>m.textContent)).toEqual(['老方','入夜','天亮']);
+ expect(api.previousMentions).toHaveBeenLastCalledWith({path:filePath,term,alias:old.quote,trail:{
+   from:{path:old.path,hash:'old',quote:'老方',start:2,end:4},cue:{kind:'change'}
+ }},expect.objectContaining({workId:'one'}));
+ await click('回到前文结果');
+ expect(input('alias').value).toBe('老方');expect(input('earliest').checked).toBe(true);
+ expect(input('near').value).toBe('那日');
+ await click('从这里往后看');
+ await click('约定与改口');
+ expect(modal().querySelector('button[aria-pressed=true]')!.textContent).toBe('约定与改口');
+ expect(modal().querySelectorAll('mark')[2].textContent).toBe('说定');
+ input('word').value='白纸';
+ await click('找这个词');
+ expect(modal().querySelectorAll('mark')[2].textContent).toBe('白纸');
+ await act(async()=>modal().querySelectorAll<HTMLButtonElement>('.prior-hit')[1].click());
+ expect(onGo).toHaveBeenCalledWith(middle);
+ expect(close).toHaveBeenCalledOnce();
+ expect(api.writeFile).not.toHaveBeenCalled();
+ expect(api.runAgent).not.toHaveBeenCalled();
+ expect(JSON.stringify(api.previousMentions.mock.calls)).not.toMatch(/秘密|那日老方|答应|天亮后/);
+});
+
+it('全在本章时独立翻页，不经后台也不丢同一章的相邻命中。当前稿替换时收起旧引句',async()=>{
+ const term='纸船',text='纸船。'+'次晨'.repeat(37)+'。纸船。',start=text.lastIndexOf(term);
+ const api={previousMentions:vi.fn().mockResolvedValue({hits:[],more:false,skipped:0})};
+ window.workbench=api as unknown as WorkbenchApi;
+ const props={project:project(),text,passage:{filePath,start,end:start+2,hash:'draft',quote:term},close:vi.fn(),onGo:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const click=async(label:string)=>act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+ await click('从这里往后看');
+ expect(modal().querySelectorAll('mark')).toHaveLength(19);
+ await click('再往后看');await click('再往后看');
+ expect(modal().querySelectorAll('mark')).toHaveLength(2);
+ await click('上一组引句');
+ expect(modal().querySelectorAll('mark')).toHaveLength(19);
+ expect(api.previousMentions).toHaveBeenCalledOnce();
+ await act(async()=>root.render(createElement(PriorText,{...props,text:text+'一'})));
+ expect(modal().textContent).toContain('重新选中');
+ expect(modal().textContent).not.toContain('次晨');
+});
+
 it('查前文不调模型或保存，当前编辑中的前文直接可读。失败能重试，原句保留版本和精确位置',async()=>{
  const book=project(),term='林计',text='林计在客厅。林计不该提前知道的后文。';
  book.facts=[];

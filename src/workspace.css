@@ -600,6 +600,11 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-hit:hover,.prior-hit:focus-visible{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .prior-hit b{color:var(--good);font-size:12px}
 .prior-hit mark {background:var(--caution-bg);color:var(--caution);border-radius:3px}
+.prior-row {padding-bottom:10px}
+.prior-row>button:last-child {font-size:12px}
+.trail-filter {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.trail-filter input {flex:1;min-width:150px}
+.trail-filter [aria-pressed=true] {background:var(--good);color:var(--paper)}
 
 
 /* Keep manuscript tools outside the editable sheet and its IME handlers. */
