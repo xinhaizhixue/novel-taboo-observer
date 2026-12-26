@@ -8,6 +8,7 @@
 .idea-room > .idea-row, .idea-room > [role=alert] { padding:8px 22px; }
 .idea-row > small, .idea-compose .primary { margin-left:auto; }
 .idea-room small, .idea-quote small { color:var(--muted); font-size:13px; }
+.idea-quote .idea-material {white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;padding:12px;background:var(--paper-2);margin-bottom:12px}
 .idea-room :is(fieldset,article),fieldset.idea-quote { margin:0; min-width:0; border:0; padding:0; }
 .idea-room .idea-log { padding:12px 32px 20px; overflow:auto; min-height:90px; flex:auto; }
 .idea-room article { padding:16px 0; border-bottom:1px solid var(--line); }

@@ -41,6 +41,7 @@ export interface IdeaReply {
 }
 export interface IdeaTurn {
   id: string;
+  aside?: { pinId: string; turnId: string; hash: string };
   direction?: Omit<DirectionExcerpt,'text'> & { title:string; hash:string };
   pages?: Array<IdeaReference & { characters: number }>;
   at: string;
@@ -75,7 +76,7 @@ export interface IdeaState extends IdeaBook {
 }
 export type IdeaAction =
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
-  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt }
+  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
   | { type: 'mute'; turn: string; hidden: boolean }
@@ -109,6 +110,20 @@ function pinText(p: Bookmark) {
   return '〔' + marks[p.kind] + ' · ' + where + '〕' + p.quote + (p.reason ? '\n作者的分寸或理由　' + p.reason : '');
 }
 
+/** A single, deliberate what-if. Keep other proposals out in both directions. */
+export function tryOneIdea(book: IdeaBook, id: string) {
+  const pins = availablePins(book, false);
+  const source = pins.find(p => p.id === id);
+  if (!source || source.kind === 'avoid') throw Error('这条标记已删除、停用或不适合单独推演，请重新选择。');
+  const limits = pins.filter(p => p.id !== id && (p.kind === 'keep' || p.kind === 'avoid'));
+  const text = [
+    '这次想试的原话\n' + pinText(source),
+    limits.length ? '作者已定和明确不走的路\n' + limits.map(pinText).join('\n\n') : '',
+  ].filter(Boolean).join('\n\n');
+  if (text.length > 16400) throw Error('已定与排除的原话太多，请先核对标记。');
+  return { source, text };
+}
+
 export interface IdeaPacket {
   text: string;
   omitted: number;
@@ -118,7 +133,7 @@ export interface IdeaPacket {
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
   // One reader's impression may be discussed afterwards. Keep it out of the
   // writing request unless the author explicitly selects an excerpt.
-  const live = book.turns.filter(t => !t.hidden && t.answer && !(writing && isLetter(t)));
+  const live = book.turns.filter(t => !t.hidden && !t.aside && t.answer && !(writing && isLetter(t)));
   const pins = availablePins(book, writing);
   const chosen = pins.map(pinText).join('\n\n');
   if (chosen.length > limit - 150)

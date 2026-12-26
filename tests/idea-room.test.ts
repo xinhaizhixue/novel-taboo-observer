@@ -135,6 +135,45 @@ function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
 
+it('只试一个可能，已定和拒绝仍在。尝试不回流，除非亲自从中选句',async()=>{
+  let reply=json;
+  const {store,calls}=await fixture(async()=>reply);
+  let b=await store.change(one,'',ask);
+  const pin=async(options:Partial<Bookmark>)=>{
+    b=await store.change(one,b.revision,{type:'mark',pin:mark(b.turns[0],options)});
+  };
+  await pin({});
+  await pin({quote:'一开始',source:'author',kind:'keep',reason:'不可更改'});
+  await pin({quote:'要不要给他',kind:'avoid',reason:'不必送还'});
+  await pin({quote:'店员也要下班',source:'clue',kind:'later',reason:'另一条路'});
+  await pin({quote:'有人在等',kind:'keep',scope:'once'});
+  const test={...ask,tryPin:b.pins[0].id,angle:'doubt',author:'他要是不肯来呢？'};
+  const before=ideaPacket(b,'traces',false).text;
+  for (const tryPin of [b.pins[2].id,b.pins[4].id,'pin-'+randomUUID()])
+    await expect(store.change(one,b.revision,{...test,tryPin})).rejects.toThrow('标记');
+  await expect(store.change(one,b.revision,{...test,pages:[{path:'manuscript/一.md',hash:one}]})).rejects.toThrow('单独');
+  await expect(store.change(two,'',test)).rejects.toThrow('标记');
+  expect(calls).toHaveLength(1);
+  reply=JSON.stringify({reply:'他请了邻居代领。是谁去找的邻居？',clues:[]});
+  b=await store.change(one,b.revision,test);
+  const t=(await store.read(one)).turns.at(-1)!;
+  expect(t.aside).toMatchObject({pinId:b.pins[0].id,turnId:b.turns[0].id});
+  expect(t.receipt?.promptVersion).toBe('story-alternative-1');
+  const input=calls[1].prompt;
+  for(const quote of ['留着悬念','不可更改','不必送还','街角那把伞',test.author])expect(input).toContain(quote);
+  expect(input).not.toMatch(/另一条路|店员也要下班|有人在等|一开始只有一把伞/);
+  expect(ideaPacket(b,'traces',false).text).toEqual(before);
+  expect(ideaPacket(b,'traces',true).text).not.toMatch(/肯来|邻居/);
+  b=await store.change(one,b.revision,{type:'mark',pin:mark(t,{quote:'邻居代领'})});
+  expect(ideaPacket(b,'map',true).text).toContain('邻居代领');
+  expect(ideaPacket(b,'traces',true).text).not.toMatch(/谁去找的|肯来/);
+  b=await store.change(one,b.revision,{type:'mark',pin:{...b.pins[0],paused:true}});
+  await expect(store.change(one,b.revision,test)).rejects.toThrow('标记');
+  b=await store.change(one,b.revision,{type:'remove',id:b.pins[0].id});
+  expect((await store.read(one)).turns.at(-1)?.answer?.reply).toContain('邻居代领');
+  expect(calls).toHaveLength(2);
+});
+
 it('只拿眼前一条走法试中段，逐字核对再发送，旧方案不会在下次谈话或写作时当成作者的话', async()=>{
   const {store,calls,file}=await fixture();
   const r={id:'a',title:'尝试一',pitch:'候选甲',firstChapterGoal:'近期甲',tradeoffs:[],requiredSetup:[],risks:['风险甲'],causalChain:['起因甲','后果甲'],followUpImpact:'以后甲'};

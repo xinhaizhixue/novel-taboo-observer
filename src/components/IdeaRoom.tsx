@@ -5,6 +5,7 @@ import { IdeaPages, type DiscussionShelf } from './IdeaPages';
 import type { IdeaPage } from '../shared/idea-pages';
 import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
+import { TryIdea } from './TryIdea';
 import { errorMessage } from '../lib/format';
 import {
   angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
@@ -64,6 +65,8 @@ export function IdeaRoom(props: Props) {
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
+  const [branch, tryPin] = useState('');
+  const [unsentTry, recoverTry] = useState('');
   const [busy,lock] = useState(false);
   const [pages, selectPages] = useState<IdeaPage[]>([]);
   const [loading, load] = useState(false);
@@ -131,7 +134,7 @@ export function IdeaRoom(props: Props) {
       set(next);
       if(action.type==='listen'){
         if(next.turns.at(-1)?.answer)selectPages([]);
-      } else if(ask){
+      } else if(ask && !action.tryPin){
         draft('');selectPages([]);
         if(direction){selectDirection(undefined);focus('talk');}
       }
@@ -172,7 +175,7 @@ export function IdeaRoom(props: Props) {
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
   const labels = study ? '封存到试写集' : '带到写作页';
-  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin} onClose={onClose}>
+  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch} onClose={onClose}>
     <section className="idea-room">
       <nav className="idea-row" aria-label="这本书的讨论">
         {Object.entries(tabs).map(([id,text])=>
@@ -180,6 +183,10 @@ export function IdeaRoom(props: Props) {
         <small>仅本机 · {book?.turns.length??0} 轮</small>
       </nav>
       {problem && <div role="alert">{problem} {!book && <button onClick={()=>retry(x=>x+1)}>重新读取</button>}</div>}
+      {unsentTry && <div className="idea-page">
+        <details><summary>单独推演未能确认 · 刚才的问题</summary><p>{unsentTry}</p></details>
+        <button onClick={()=>recoverTry('')}>关闭提示</button>
+      </div>}
       {warning && <p role="alert">{warning}</p>}
       {!book && !problem && <p>正在找上次聊到的地方…</p>}
       {book && page==='talk' && <>
@@ -243,11 +250,13 @@ export function IdeaRoom(props: Props) {
         </fieldset>
       </>}
       {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
-        <Pins book={book} mark={mark} submit={submit} locate={id=>{showMore(book.turns.length);search('');locate(id);view('talk');}}/>
+        <Pins book={book} mark={mark} submit={submit} explore={study ? undefined : tryPin}
+          locate={id=>{showMore(book.turns.length);search('');locate(id);view('talk');}}/>
       </fieldset></div>}
       {book && page==='write' && <fieldset disabled={active} className="idea-log idea-write">
         <h3>想写到哪里？</h3>
         {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
+        {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
         <label>这次的要求
           <textarea aria-label="这次的写作要求" value={intent} rows={4} onChange={e=>instruction(e.target.value)}/>
         </label>
@@ -276,6 +285,12 @@ export function IdeaRoom(props: Props) {
     </section>
     {book && pin && <QuoteEditor turn={book.turns.find(t=>t.id===pin.turn)!} source={pin} problem={problem} pending={busy}
       submit={submit} close={()=>{mark(undefined);fail('');}}/>}
+    {book && branch && <TryIdea book={book} pin={branch} cancel={()=>tryPin('')}
+      send={(author,angle)=>{
+        tryPin('');view('talk');
+        void submit({type:'ask',author,angle,model,effort,tryPin:branch})
+          .then(ok=>{if(!ok)recoverTry(author);});
+      }}/>}
   </Modal>;
 }
 

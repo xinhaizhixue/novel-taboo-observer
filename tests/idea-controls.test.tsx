@@ -48,6 +48,27 @@ function fixture(){
   };
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
+it('单独试一条标记，预览先于发送，不夹带或清空常规输入',async()=>{
+  const {props,api}=fixture();
+  const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1'};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope}/>));
+  await put(room,'先聊第一句');
+  await click('发给搭档');
+  await click('标记搭档原话');
+  await click('保存标记');
+  await put(room,'我还没想好说什么');
+  await click('标记和线索');
+  await click('单独试试');
+  expect(document.querySelector('.idea-material')?.textContent).toContain('还可以再想想。');
+  expect(api.change).toHaveBeenCalledTimes(2);
+  await put('.idea-quote textarea','她有别的办法吗？');
+  await click('只试这条');
+  expect(api.change).toHaveBeenLastCalledWith(scope,'later',{
+    type:'ask',tryPin:'p1',author:'她有别的办法吗？',angle:'doubt',model:'model',effort:'high',
+  });
+  expect(value()).toBe('我还没想好说什么');
+});
+
 it('讨论可只为这次选已保存的正文，预览及移除不发请求，换轮不再默认携带',async()=>{
   const {props,api}=fixture();
   const path='manuscript/第二章.md',hash='2'.repeat(64);

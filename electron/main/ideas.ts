@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  angles, letterVersion, marks, ranges, sourceOf, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
+  angles, letterVersion, marks, ranges, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
 import { manuscriptPath, pageCount, pageRoom, resolvePages, type IdeaFileReader } from '../../src/shared/idea-pages.js';
@@ -38,6 +38,7 @@ const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('listen'), page, ...assistant }).strict(),
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(angles)),
+    tryPin: markId.optional(),
     pages: z.array(page).min(1).max(pageCount).optional(),
     direction:direction.optional(),
     ...assistant,
@@ -49,6 +50,7 @@ const action = z.discriminatedUnion('type', [
 ]);
 const turn = z.object({
   id: turnId, at: z.string(), author, angle: z.enum(keys(angles)), answer: answerFormat.optional(),
+  aside: z.object({pinId: markId, turnId, hash:key}).strict().optional(),
   pages: z.array(page.extend({ characters: z.number().int().positive().max(pageRoom) })).min(1).max(pageCount).optional(),
   direction:z.object({...routeIds, title:z.string().max(160), hash:key}).strict().optional(),
   hidden: z.boolean().optional(), problem: z.string().optional(),
@@ -161,6 +163,9 @@ export class IdeaStore {
           break;
         case 'listen':
         case 'ask': {
+          const aside = a.type === 'ask' && a.tryPin ? tryOneIdea(book, a.tryPin) : undefined;
+          if (aside && a.type === 'ask' && (a.pages || a.direction))
+            throw Error('单独推演只看标记，不再附带正文或其他走法。');
           const pages = await resolvePages(a.type === 'listen' ? [a.page] : a.pages ?? [], read);
           const route = a.type === 'ask' ? a.direction : undefined;
           if (route) {
@@ -175,7 +180,8 @@ export class IdeaStore {
             author: a.type === 'ask' ? a.author : '只读这一章',
             angle: a.type === 'ask' ? a.angle : 'learn',
           };
-          const prompt = letter?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text);
+          const prompt = letter?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text, aside?.text);
+          if (aside) t.aside = {pinId:aside.source.id, turnId:aside.source.turn, hash:hashText(aside.text)};
           if (route) {
             const {proposalId,routeId,text}=route;
             t.direction={proposalId,routeId,title:text.split('\n')[0].slice(0,160),hash:hashText(text)};
@@ -190,7 +196,7 @@ export class IdeaStore {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter ? 'editor' : 'architect', model: a.model, effort: a.effort,
                 stage: letter ? '单章试读' : angles[t.angle],
-                version: letter ? letterVersion : route ? 'story-route-1' : pages.length ? 'story-talk-pages-2' : ideaVersion,
+                version: letter ? letterVersion : aside ? 'story-alternative-1' : route ? 'story-route-1' : pages.length ? 'story-talk-pages-2' : ideaVersion,
                 schema: letter?.schema ?? ideaSchema, prompt,
               },
               raw => {

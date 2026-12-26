@@ -72,6 +72,7 @@ export function Talk({ turn, mark, submit, restore }: {
   const r = turn.receipt;
   const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
+    {turn.aside && <small>单独推演 · 之后只带标记的字句 · 当时的材料 {turn.aside.hash.slice(0,12)}</small>}
     {letter ? <small>单章试读 · AI 只读了当时的这章正文，未看讨论，不代表审改结果</small> :
       <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>}
     {turn.direction && <small>当时另看过 {turn.direction.title} · 本轮以后不重发</small>}
@@ -89,7 +90,7 @@ export function Talk({ turn, mark, submit, restore }: {
         {turn.hidden?'重新带上这轮':'这轮和它的标记先不带'}
       </button>
     </>}
-    {turn.problem && <div role="alert">{turn.problem} {restore && !letter && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
+    {turn.problem && <div role="alert">{turn.problem} {restore && !letter && !turn.aside && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
     {r && <details>
       <summary>这轮用了 {r.calls?.length ?? 0} 次请求{turn.hidden ? ' · 已停用' : ''}</summary>
       <small>{r.model || '默认模型'} · {r.reasoningEffort==='high'?'深入':'适中'} · {r.promptVersion} · {r.startedAt}
@@ -100,8 +101,8 @@ export function Talk({ turn, mark, submit, restore }: {
   </article>;
 }
 
-export function Pins({ book, mark, submit, locate }: {
-  book: IdeaState; mark(p:Bookmark):void; submit: Dispatch; locate(id:string):void;
+export function Pins({ book, mark, submit, locate, explore }: {
+  book: IdeaState; mark(p:Bookmark):void; submit: Dispatch; locate(id:string):void; explore?(id:string):void;
 }) {
   const [removing, set] = useState('');
   return <>
@@ -114,6 +115,8 @@ export function Pins({ book, mark, submit, locate }: {
         {p.reason && <p>我的理由　{p.reason}</p>}
         <div className="idea-row">
           <button onClick={()=>locate(p.turn)}>看出处</button>
+          {explore && !t.hidden && !p.paused && p.kind !== 'avoid' && p.scope !== 'once' &&
+            <button onClick={()=>explore(p.id)}>单独试试</button>}
           <button onClick={()=>mark(p)}><Pencil size={14}/> 调整</button>
           <button onClick={()=>void submit({type:'mark',pin:{...p,paused:!p.paused}})}>
             {p.paused?<><Play size={14}/> 恢复</>:<><Pause size={14}/> 暂停</>}
