@@ -21,6 +21,7 @@ import { prepareFactCheck } from './shared/story-range';
 import { StoryPanel, type StoryBookmark } from '@/components/StoryPanel';
 import { DirectionPanel } from './components/DirectionPanel';
 import { IdeaRoom } from './components/IdeaRoom';
+import type { RevisitIdea } from './components/IdeaOnReturn';
 import { writingRequest } from './shared/ideas';
 import { manuscriptBody } from './shared/manuscript';
 import { TasksPanel } from './components/TasksPanel';
@@ -145,7 +146,7 @@ export default function App() {
   const [fileMove, setFileMove] = useState<(ProjectFile & {hash:string}) | null>(null);
   const [newWork, setNewWork] = useState<{ title: string; error: string; submitting: boolean } | null>(null);
   const [looseDraft,setLooseDraft]=useState<ImportPreview>();
-  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt}>();
+  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea}>();
   const opening=useRef(false);
   const [projectHub, setProjectHub] = useState<'home' | StartMode | null>(null);
 
@@ -898,7 +899,8 @@ export default function App() {
           if(projectSession.switching||epoch!==projectSession.epoch||!unsent.snapshot().includes(row)||(row.path&&row.path!==documents.current?.path))return;
           openAgent(row.role,'',undefined,{recoverToken:row.token});
         }} activeFile={buffer?.path}/>} onHistory={openHistory} onOpen={openFile} openDraft={buffer} onRoutes={()=>selectNavigation('journey',true)} onPrepare={prepareTask}  refresh={refresh} onSubmission={()=>setSubmissionOpen(true)} project={project} onContinue={returnToChapter} onWriter={(note,target)=>void startWriting(note,target)}
-          onTalk={window.ideas ? chapter=>talk({owner:bookKey,chapter}) : undefined}
+          onTalk={window.ideas ? (chapter,revisit)=>talk({owner:bookKey,chapter,revisit}) : undefined}
+          talking={discussion?.owner===bookKey}
           onStuck={target=>void exploreFromHome(target)}
           onNext={(from,note)=>{if(homeDestination(from)?.end===from)createFile('manuscript',{from,note});}}
           onObserver={toggleObserver} observerActive={observer.active} inline={settings.observer.mode==='manual'?'manual':settings.observer.inline} observerName={agents.find(item=>item.id===observerAdapter)?.name||observerAdapter}
@@ -1038,6 +1040,7 @@ export default function App() {
       {window.ideas && discussion?.owner===bookKey && <IdeaRoom key={bookKey} scope={viewScope(project)}
         api={window.ideas} name={project.manifest.title}
         direction={discussion.direction}
+        revisit={discussion.revisit}
         seed={discussion.seed || project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'')}
         model={settings.agents.codexWriterModel}
         effort={['high','xhigh'].includes(settings.agents.writerReasoning)?'high':'medium'}

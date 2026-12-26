@@ -102,9 +102,10 @@ export function Talk({ turn, mark, submit, restore }: {
   </article>;
 }
 
-export function Pins({ book, mark, submit, locate, explore, compare }: {
+export function Pins({ book, mark, submit, locate, explore, compare, home }: {
   book: IdeaState; mark(p:Bookmark):void; submit: Dispatch; locate(id:string):void; explore?(id:string):void;
   compare?(pin:Bookmark):void;
+  home?: { id:string; choose(id:string):void };
 }) {
   const [removing, set] = useState('');
   return <>
@@ -117,6 +118,11 @@ export function Pins({ book, mark, submit, locate, explore, compare }: {
         {p.reason && <p>我的理由　{p.reason}</p>}
         <div className="idea-row">
           <button onClick={()=>locate(p.turn)}>看出处</button>
+          {home && (home.id===p.id
+            ? <button onClick={()=>home.choose('')}>从首页取下</button>
+            : !t.hidden && !p.paused && <button title="仅在本机提醒我，不改变写作要求" onClick={()=>home.choose(p.id)}>
+                {home.id ? '换这条留在首页' : '留在写作首页'}
+              </button>)}
           {compare && <button onClick={()=>compare(p)}>对照正文</button>}
           {explore && !t.hidden && !p.paused && p.kind !== 'avoid' && p.scope !== 'once' &&
             <button onClick={()=>explore(p.id)}>单独试试</button>}

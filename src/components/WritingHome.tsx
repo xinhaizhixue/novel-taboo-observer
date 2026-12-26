@@ -17,9 +17,10 @@ import { adviceLabel, revisedPlan } from '../shared/attempts';
 import { pendingChange } from '../shared/change-review';
 import { DraftReminder, type OpenHistory } from './BackupLibrary';
 import { StoppingPlace } from './StoppingPlace';
+import { IdeaOnReturn, type RevisitIdea } from './IdeaOnReturn';
 import type { BufferState } from '../lib/document-session';
 import { HomeNote, WritingPlan } from './WritingPlan';
-import { activeWork } from '../shared/work-scope';
+import { activeWork, viewScope } from '../shared/work-scope';
 import { writingResume } from '../lib/writing-resume';
 import { ASSISTANTS } from '../shared/creative-actions';
 import { deliveryIndex, deliveryState } from '../shared/delivery-state';
@@ -36,7 +37,8 @@ interface Props {
   observerName: string;
   onPrepare(task: ProjectState['tasks'][number]): void;
   onRoutes(): void;
-  onTalk?(target?:string):void;
+  onTalk?(target?:string, revisit?:RevisitIdea):void;
+  talking?:boolean;
   refresh(): Promise<void>;
   onSubmission(): void;
   onObserver(): void;
@@ -192,6 +194,10 @@ export function WritingHome(props: Props) {
             draft={props.openDraft}
             onOpen={props.onOpen}
           />
+        )}
+        {props.onTalk && !props.talking && window.ideas && (
+          <IdeaOnReturn scope={viewScope(project)} api={window.ideas} hasChapters={stats.draftedChapterCount>0}
+            open={revisit=>props.onTalk?.(chapter,revisit)} />
         )}
         <HomeNote
           key={JSON.stringify([

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { IdeaRoom } from '../src/components/IdeaRoom';
+import { IdeaOnReturn, homeIdea, setHomeIdea, visibleIdea } from '../src/components/IdeaOnReturn';
 import { IdeaPreview } from '../src/components/IdeaPreview';
 import { places } from '../src/components/KeepWords';
 import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
@@ -95,6 +96,78 @@ function fixture(){
   };
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
+const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+function remembered():IdeaState {
+  return {
+    revision:'rev1',
+    turns:Array.from({length:8},(_,i)=>({id:'t'+i,at:'2026-01-01',angle:'talk',author:'讨论'+i,answer:{reply:'可选的原话'+i,clues:[]}})),
+    pins:[{id:'abc',source:'reply',turn:'t1',quote:'可选的原话1',reason:'还记得这件小事',kind:'love',scope:'book',person:'',paused:false}],
+  };
+}
+it('自选一条留在首页，只保存指针，能回到较早一轮或直接去对照正文',async()=>{
+  const {api,props}=fixture();
+  vi.mocked(api.read).mockResolvedValue(remembered());
+  const open=vi.fn();
+  const shelf={chapters:['manuscript/01.md'],read:vi.fn()};
+  const home=<IdeaOnReturn scope={homeScope} api={api} open={open} hasChapters/>;
+  await act(async()=>root.render(home));
+  expect(api.read).not.toHaveBeenCalled();
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('标记和线索');
+  await click('留在写作首页');
+  expect(homeIdea(homeScope)).toBe('abc');
+  expect(JSON.stringify(localStorage)).not.toMatch(/原话|小事/);
+  await act(async()=>root.render(home));
+  expect(node.textContent).toContain('还记得这件小事');
+  expect(node.textContent).toContain('喜欢，未定');
+  await click('回到当时的讨论');
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} revisit={open.mock.calls[0][0]}/>));
+  expect(document.querySelector('[data-turn="t1"]')?.textContent).toContain('讨论1');
+  expect(value()).toBe('');
+  await act(async()=>root.render(home));
+  await click('对照正文');
+  const revisit=open.mock.calls[1][0];
+  await act(async()=>root.render(<IdeaRoom {...props} shelf={shelf} scope={homeScope} revisit={revisit}/>));
+  expect(document.querySelector('.beside-note')?.textContent).toContain('可选的原话1');
+  expect(shelf.read).not.toHaveBeenCalled();
+  vi.mocked(api.read).mockResolvedValue({...remembered(),revision:'newer'});
+  await act(async()=>root.render(<IdeaRoom {...props} key="changed" shelf={shelf} scope={homeScope} revisit={revisit}/>));
+  expect(document.querySelector('.beside-note')).toBeNull();
+  expect(document.body.textContent).toContain('讨论已变化');
+  await act(async()=>root.render(home));
+  await click('从首页取下');
+  expect(homeIdea(homeScope)).toBe('');
+  expect(node.textContent).toBe('');
+  expect(api.change).not.toHaveBeenCalled();
+  expect(props.onPrepare).not.toHaveBeenCalled();
+});
+it('首页标记尊重暂停与停用，副本、各部与试写集隔离，切书后迟到的数据不重新出现',async()=>{
+  const {api}=fixture();
+  const book=remembered();
+  expect(setHomeIdea({study:'x'},'abc')).toBe(false);
+  expect(setHomeIdea(homeScope,'abc')).toBe(true);
+  for(const key of Object.keys(homeScope)) expect(homeIdea({...homeScope,[key]:'other'})).toBe('');
+  let finish!:(book:IdeaState)=>void;
+  vi.mocked(api.read).mockReturnValueOnce(new Promise(r=>{finish=r;}));
+  const open=async(workId:string)=>act(async()=>root.render(<IdeaOnReturn scope={{...homeScope,workId}} api={api} open={vi.fn()} hasChapters/>));
+  await open('one');
+  await open('two');
+  await act(async()=>finish(book));
+  expect(node.textContent).toBe('');
+  book.pins[0].paused=true;
+  expect(visibleIdea(book,'abc')).toBeUndefined();
+  book.pins[0].paused=false;
+  book.pins[0].quote='换掉的句子';
+  expect(visibleIdea(book,'abc')).toBeUndefined();
+  book.pins[0].quote='可选的原话1';
+  book.turns[1].hidden=true;
+  vi.mocked(api.read).mockResolvedValue(book);
+  await open('one');
+  expect(node.textContent).not.toMatch(/可选的|小事/);
+  expect(node.textContent).toContain('已停用');
+  await click('从首页取下');
+  expect(homeIdea(homeScope)).toBe('');
+});
 it('讨论摘记漏掉喜欢的原话时，查到和确定留下是两次操作，换书不沿用选法',async()=>{
   const {props,api}=fixture();
   const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1',localCopyId:'this'};

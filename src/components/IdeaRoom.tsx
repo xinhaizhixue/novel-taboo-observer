@@ -8,6 +8,7 @@ import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
 import { ReadBesideIdea } from './ReadBesideIdea';
 import { IdeaPreview } from './IdeaPreview';
+import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
@@ -27,6 +28,7 @@ type Props = {
   api: IdeasApi;
   name: string;
   seed?: string;
+  revisit?: RevisitIdea;
   direction?: DirectionExcerpt;
   model: string;
   effort: 'high' | 'medium';
@@ -60,6 +62,7 @@ export function IdeaRoom(props: Props) {
   const key = pendingKey(scope);
   const [page, view] = useState<Page>('talk');
   const [book,set] = useState<IdeaState>();
+  const [home,leave] = useState(()=>homeIdea(scope));
   const [direction,selectDirection] = useState(()=>study ? undefined : props.direction);
   const [input,type] = useState(()=>savedText(key) || (direction ? tryMiddle : ''));
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
@@ -108,6 +111,17 @@ export function IdeaRoom(props: Props) {
       if(dead)return;
       set(b);
       fail('');
+      if (!study && props.revisit) {
+        const {id,revision,beside} = props.revisit;
+        const spot = visibleIdea(b,id);
+        if (b.revision !== revision || homeIdea(scope) !== id || !spot) {
+          fail('这条标记或讨论已变化，请重新核对。');
+        } else {
+          showMore(b.turns.length);
+          locate(spot.turn.id);
+          if (beside && props.shelf?.chapters.length) compare(spot.pin);
+        }
+      }
       if(!b.turns.length && props.seed && !props.direction && !savedText(key)) type(props.seed);
     }).catch(e=>{if(!dead)fail(errorMessage(e));});
     return ()=>{dead=true;};
@@ -254,6 +268,11 @@ export function IdeaRoom(props: Props) {
       </>}
       {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
         <Pins book={book} mark={mark} submit={submit} explore={study ? undefined : tryPin}
+          home={study ? undefined : { id:home, choose:id=>{
+            if(!setHomeIdea(scope,id)){fail('无法更新首页标记，请检查本机存储。');return;}
+            leave(id);
+            fail('');
+          }}}
           compare={!study && props.shelf?.chapters.length ? compare : undefined}
           locate={id=>{showMore(book.turns.length);search('');locate(id);view('talk');}}/>
       </fieldset></div>}
