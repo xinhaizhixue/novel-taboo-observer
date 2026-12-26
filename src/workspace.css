@@ -599,6 +599,8 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 
 .selection-tools .prior-open{color:var(--good);font-weight:600}
 .prior-text {line-height:1.7;overflow-wrap:anywhere}
+.prior-text blockquote {white-space:pre-line;margin:8px 0;padding:4px 12px;border-inline-start:3px solid var(--line)}
+.prior-hit span {white-space:pre-line}
 .prior-word {display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .prior-word input {min-width:0;flex:1 1 190px}
 .prior-word small {color:var(--danger);flex-basis:100%}

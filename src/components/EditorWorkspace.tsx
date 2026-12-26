@@ -2,6 +2,7 @@ import { useNavigationNames } from '../lib/file-names';
 import { passageExtent } from '../lib/passage-extent';
 import { primaryShortcut, plainShortcut } from '../lib/shortcuts';
 import { PriorText } from './PriorText';
+import { phraseLimit } from '../shared/prior-phrases';
 import type { Mention } from '../shared/prior-text';
 import { SelectionNote } from './StoryForm';
 import { ChapterFind } from './ChapterFind';
@@ -104,7 +105,7 @@ export function EditorWorkspace(props: Props) {
     );
   const manuscript = index !== -1;
   const showTools = !find && !focusMode && manuscript && selection.length > 0 && !readOnly && !buffer.composing;
-  const hasLookup = props.prior && props.notes && selection.length <= 40;
+  const hasLookup = props.prior && props.notes && selection.length <= phraseLimit;
   const afterModes = selectionTools.length + (hasLookup ? 1 : 0);
   const inspectIndex = afterModes + (props.onAskSelection ? 1 : 0);
   const tabAt = (index: number) => ((focus?.index ?? 0) === index ? 0 : -1);

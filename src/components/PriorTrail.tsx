@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useFileNames } from '../lib/file-names';
 import { errorMessage } from '../lib/format';
+import { visibleQuote } from '../shared/manuscript';
 import { anchor, cueWord, currentTrail, type Cue } from '../shared/prior-trail';
 import type { EarlierText, Mention } from '../shared/prior-text';
 import type { Passage, ViewScope } from '../shared/types';
@@ -65,11 +66,13 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo }: P
     setCue(option);
   };
   const next = page?.more && page.hits.at(-1);
+  const endpoint = passage.quote.length <= 40 && !/[\r\n]/.test(passage.quote) && visibleQuote(text, passage.quote, passage.start)
+    ? '「' + passage.quote + '」' : '段落';
   return <div className="prior-text">
     <button onClick={() => back(!!failure)} autoFocus>{failure ? '重新查前文' : '回到前文结果'}</button>
     <h3>中间发生了什么？</h3>
     {page && <PriorHit hit={origin} here={here} onGo={onGo} />}
-    <p>从这处引句往后，查到本章选中的「{passage.quote}」之前。回忆、假设和日后打算也会出现，要读原文才能判断。</p>
+    <p>从这处引句往后，查到本章选中的{endpoint}之前。回忆、假设和日后打算也会出现，要读原文才能判断。</p>
     <form className="trail-filter" onSubmit={event => {
       event.preventDefault();
       const word = cueWord(new FormData(event.currentTarget).get('word'));

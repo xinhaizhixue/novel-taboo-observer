@@ -1,6 +1,8 @@
 import { useFileNames } from '../lib/file-names';
 import { useEffect, useMemo, useState } from 'react';
 import { errorMessage } from '../lib/format';
+import { phraseSelection } from '../shared/prior-phrases';
+import { visibleQuote } from '../shared/manuscript';
 import {
   mentionsBefore,
   priorRecords,
@@ -26,7 +28,11 @@ interface Props {
 
 export function PriorText({ project, text, passage, close, onGo }: Props) {
   const { chapterLabel } = useFileNames();
-  const [term, chooseTerm] = useState(()=>selectedTerm(passage.quote));
+  const selection = useMemo(() => phraseSelection(text, passage), [text, passage]);
+  const [word, chooseTerm] = useState(() => visibleQuote(text, passage.quote, passage.start)
+    ? selectedTerm(passage.quote) : '');
+  const [phrases, lookForPhrases] = useState(false);
+  const term = phrases ? selection : word;
   const [searchId, resetFilter] = useState(0);
   const [termError, setTermError] = useState('');
   const [filter, apply] = useState<PriorFilter>({});
@@ -35,12 +41,12 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
   const [error, warn] = useState('');
   const cursor = cursors.at(-1);
   const local = useMemo(
-    () => mentionsBefore(text, passage.filePath, passage.hash, term, passage.start, 3, filter),
-    [text, passage, term, filter]
+    () => phrases ? [] : mentionsBefore(text, passage.filePath, passage.hash, term, passage.start, 3, filter),
+    [text, passage, term, filter, phrases]
   );
   const notes = useMemo(
-    () => priorRecords(project, passage, term),
-    [project.files, project.facts, passage, term]
+    () => phrases ? [] : priorRecords(project, passage, term),
+    [project.files, project.facts, passage, term, phrases]
   );
   const [result, show] = useState<EarlierText>();
   const [failure, fail] = useState('');
@@ -56,7 +62,8 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     fail('');
     void window.workbench
       .previousMentions(
-        { path: passage.filePath, term, ...filter, ...(cursor && { resumeAfter: cursor }) },
+        phrases ? { path: passage.filePath, term, phrases: true }
+          : { path: passage.filePath, term, ...filter, ...(cursor && { resumeAfter: cursor }) },
         { projectRoot, projectId, workId, localCopyId }
       )
       .then((answer) => {
@@ -68,7 +75,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     return () => {
       live = false;
     };
-  }, [passage.filePath, projectRoot, projectId, workId, localCopyId, term, serial, filter, cursor, moved]);
+  }, [passage.filePath, projectRoot, projectId, workId, localCopyId, term, serial, filter, cursor, moved, phrases]);
   const earlier = result?.hits ?? [];
   const hits = filter.earliest
     ? earlier.concat(result && !result.more ? local : [])
@@ -78,34 +85,43 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     close();
     onGo(hit);
   };
+  const search = (next?: string) => {
+    setTermError('');
+    warn('');
+    show(undefined);
+    turn([]);
+    apply({});
+    resetFilter(n => n + 1);
+    lookForPhrases(!next);
+    if (next) chooseTerm(next);
+  };
   if (moved) return <Modal title="查前文" onClose={close}>
     <p role="alert">当前作品或正文有变化，请回到稿件重新选中原句。</p>
   </Modal>;
   return (
-    <Modal title={term ? '前文里的「' + term + '」' : '查前文'} onClose={close}>
+    <Modal title={phrases ? '前几章里的相似说法' : term ? '前文里的「' + term + '」' : '查前文'} onClose={close}>
       {!origin && <form className="prior-word" onSubmit={event=>{
         event.preventDefault();
         const next = selectedTerm(String(new FormData(event.currentTarget).get('query') ?? ''));
         if (!next) { setTermError('请填入四十字内的人名、物件或短语。'); return; }
-        setTermError('');
-        warn('');
-        show(undefined);
-        turn([]);
-        apply({});
-        resetFilter(n=>n+1);
-        chooseTerm(next);
+        search(next);
         const input = event.currentTarget.querySelector('input');
         if (input) input.value = next;
       }}>
-        <input aria-label="在选段之前找" name="query" maxLength={40} defaultValue={term} placeholder="人名、物件或短语"/>
+        <input aria-label="在选段之前找" name="query" maxLength={40} defaultValue={word} placeholder="人名、物件或短语"/>
         <button>只查这个词</button>
+        {!phrases && selection.length >= 5 &&
+          <button type="button" onClick={() => search()}>用选段找相似说法</button>}
         {termError && <small role="alert">{termError}</small>}
       </form>}
       {!term ? (
-        <p>请在同一行选中人名、物件或短语。也可以在上面填入。</p>
+        <p>{selection.length >= 5
+          ? '想不起原来的用词？用刚才选中的这段话，找找前面几章有没有相同的字眼。只在本机查找。'
+          : '请在上面填入人名、物件或短语。'}</p>
       ) : origin ? (
         <PriorTrail
-          scope={viewScope(project)} origin={origin} text={text} passage={passage} term={term} onGo={go}
+          scope={viewScope(project)} origin={origin} text={text} passage={passage}
+          term={phrases ? origin.quote : term} onGo={go}
           back={refresh => {
             follow(undefined);
             if (refresh) {
@@ -116,6 +132,10 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
         />
       ) : (
         <div className="prior-text">
+          {phrases ? <>
+            <blockquote>{selection}</blockquote>
+            <p>只查本书更早的章节。优先列出少见、连用的字眼，最多六章，每章一处。点引句回看，自己判断是不是同一件事。</p>
+          </> : <>
           <p>只查本书选区之前的正文。换词不动原文。点引句可回到原文，按 Esc 继续写。</p>
           <details key={searchId}>
             <summary>还记得别的叫法、附近的人或地方？</summary>
@@ -147,6 +167,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
             {!!cursors.length && ' · 第 ' + (cursors.length + 1) + ' 组'}
           </p>
           {cursor && <button onClick={()=>turn(cursors.slice(0,-1))}>上一组</button>}
+          </>}
           {notes.length > 0 && !filter.near && !filter.alias && !cursor && (
             <details>
               <summary>有前文依据的故事记录 · {notes.length} 条</summary>
@@ -194,7 +215,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
           ) : (
             <>
               {!hits.length && <p role="status">{cursor ? '余下的前文里' : '可读的前文里'}没有合适的引句。可以试试简称或更短的词。</p>}
-              {hits.length > 0 && (
+              {!phrases && hits.length > 0 && (
                 <small>
                   本章最多列三处。前面每章列满足条件的{filter.earliest ? '第一处' : '最后一处'}。
                 </small>

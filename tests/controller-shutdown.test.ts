@@ -706,6 +706,12 @@ it('查前文的桌面入口只读取前章正文，过滤后文、规划和失�
  await controller.project.writeFile('planning/下一步.md','燕归在计划里。');
  const earlier=await lookup('manuscript/第二章.md');
  expect(earlier.hits.map((item:{path:string})=>item.path)).toEqual(['manuscript/第一章.md']);
+ const phrases=(view=scope)=>handlers.get('workbench:previousMentions')!({},
+   {path:'manuscript/第二章.md',term:'燕归来时，在后文。在计划里。',phrases:true},view);
+ const evidence=await phrases();
+ expect(evidence.hits.map((item:{path:string})=>item.path)).toEqual(['manuscript/第一章.md']);
+ expect(evidence.hits[0]).toMatchObject({quote:'燕归',after:'到家。'});
+ await expect(phrases({...scope,workId:'expired'})).rejects.toThrow('已');
  await expect(lookup('planning/下一步.md')).rejects.toThrow('正文');
  await expect(lookup('manuscript/第二章.md',{...scope,workId:'expired'})).rejects.toThrow('已');
 });

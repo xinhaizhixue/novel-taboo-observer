@@ -1405,6 +1405,50 @@ it('复盘把本章读法、原句和作者确认的事分开，点原句在交�
 });
 
 import {PriorText} from '../src/components/PriorText';
+it('圈选跨行原话才主动查找，回看变化只交出命中的短句。回到词查时不沿用圈选结果', async()=>{
+ const book=project();
+ const quote='私语-->她不说话。\r\n“还挂着那只风铃吗？”<!--旁';
+ const text='雨里。<!--'+quote+'注-->没说完。';
+ const start=text.indexOf(quote);
+ const origin={path:'manuscript/序.md',quote:'风铃',start:8,end:10,hash:'then',before:'雨里响了。\n',after:'。'};
+ const api={previousMentions:vi.fn().mockResolvedValueOnce({hits:[origin],more:false,skipped:1})
+  .mockResolvedValue({hits:[],more:false,skipped:0})};
+ window.workbench=api as unknown as WorkbenchApi;
+ const props={project:book,text,passage:{filePath,start,end:start+quote.length,hash:'draft',quote},close:vi.fn(),onGo:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const click=async(label:string)=>act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+ expect(api.previousMentions).not.toHaveBeenCalled();
+ await click('用选段找相似说法');
+ expect(api.previousMentions.mock.calls[0][0]).toEqual({path:filePath,term:'她不说话。\r\n“还挂着那只风铃吗？”',phrases:true});
+ expect(modal().textContent).toContain('有 1 章无法读取');
+ expect(modal().textContent).toContain('雨里响了');
+ await click('从这里往后看');
+ expect(api.previousMentions.mock.calls[1][0]).toMatchObject({path:filePath,term:'风铃',
+  trail:{from:{path:origin.path,hash:origin.hash,start:8,end:10,quote:'风铃'}}});
+ expect(modal().textContent).not.toContain('私语');
+ await click('回到前文结果');
+ modal().querySelector<HTMLInputElement>('[name=query]')!.value='年夜';
+ await click('只查这个词');
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]).toEqual({term:'年夜',path:filePath});
+ expect(modal().textContent).not.toContain('雨里响了');
+ expect(JSON.stringify(api.previousMentions.mock.calls)).not.toMatch(/私语|没说完/);
+});
+
+it('前文章节异步返回时切换作品，旧入口失效', async()=>{
+ const text='日落时分，老客说话了。',quote='老客说话了。';
+ const start=text.indexOf(quote),book=project();
+ let done!:(x:unknown)=>void;
+ const api={previousMentions:vi.fn().mockResolvedValueOnce({hits:[],more:false,skipped:0}).mockReturnValueOnce(new Promise(resolve=>{done=resolve;}))};
+ window.workbench=api as unknown as WorkbenchApi;
+ const props={project:book,text,passage:{filePath,start,end:start+quote.length,hash:'draft',quote},close:vi.fn(),onGo:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ await act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent==='用选段找相似说法')!.click());
+ await act(async()=>root.render(createElement(PriorText,{...props,project:{...book,root:book.root+'/else'}})));
+ await act(async()=>done({hits:[{quote:'旧书内容',path:'old',hash:'v1'}],more:false,skipped:0}));
+ expect(modal().textContent).toContain('回到稿件重新选中原句');
+ expect(modal().textContent).not.toContain('旧书内容');
+});
+
 it('前文查询允许换词，起点仍用原选区，旧过滤条件和选段后的原文不进入新结果',async()=>{
  const book=project(),term='那年',text='风筝。天亮了。那年秋天。风筝后来丢了。',start=text.indexOf(term);
  const api={previousMentions:vi.fn().mockResolvedValue({hits:[],more:false,skipped:0})};

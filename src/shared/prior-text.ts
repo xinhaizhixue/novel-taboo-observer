@@ -2,6 +2,7 @@ import { storyAt, storyOrder } from './story-range.js';
 import { usableFact } from './story.js';
 import { searchableProse } from './manuscript.js';
 import { earlierTrail, type Trail } from './prior-trail.js';
+import { earlierPhrases } from './prior-phrases.js';
 import type { Passage, ProjectFile, ProjectState, StoryFact } from './types.js';
 
 export interface PriorFilter {
@@ -14,6 +15,7 @@ export interface PriorRequest extends PriorFilter {
   term: string;
   resumeAfter?: string;
   trail?: Trail;
+  phrases?: true;
 }
 export interface Mention {
   path: string;
@@ -98,7 +100,12 @@ export async function precedingText(
   const term = selectedTerm(input.term);
   const { positions, chapters } = storyOrder(files);
   const at = positions.get(input.path);
-  if (at === undefined || !term) throw new Error('请在当前作品的正文中选中一个人名、物件或短语。');
+  if (at === undefined || (!term && !input.phrases)) throw new Error('请在当前作品的正文中选中一个人名、物件或短语。');
+  if (input.phrases !== undefined) {
+    if (input.phrases !== true || [input.trail, input.resumeAfter, input.alias, input.near, input.earliest].some(x => x !== undefined))
+      throw new Error('请单独查找选段中的说法。');
+    return earlierPhrases(input.term, chapters.slice(0, at), read);
+  }
   const alias = filterTerm(input.alias);
   filterTerm(input.near);
   if (input.trail !== undefined) {
