@@ -5,7 +5,9 @@ import { it, expect, afterEach } from 'vitest';
 import { ProjectService } from '../electron/main/project';
 import { AgentHub } from '../electron/main/agents/hub';
 import { earlierFiles } from '../src/shared/history-grant';
-import { readingDesk, authorisedDesk } from '../electron/main/agents/history-desk';
+import { readingDesk, authorisedDesk, logHistory } from '../electron/main/agents/history-desk';
+import { editorMaterials } from '../electron/main/study/edited';
+import { parseBriefs, studyChapter, type StudyStep } from '../src/shared/writing-study';
 import type { AdapterRunOptions, AgentAdapter } from '../electron/main/agents/adapter';
 import type { AgentRunRequest, ContextPack } from '../src/shared/types';
 import { hashText } from '../electron/main/utils';
@@ -51,7 +53,7 @@ it('连续补读先浏览线索、再写正文，日志区分两种用料并核�
   const {run,calls,historyGrant,source}=await fixture();
   const result=await run({followChanges:true,historyGrant:historyGrant.slice(0,1)});
   expect(result.state,result.error).toBe('completed');
-  expect(result.promptVersion).toMatch(/\/read-3$/);
+  expect(result.promptVersion).toMatch(/\/read-4$/);
   expect(calls).toHaveLength(2);
   expect(calls[0].prompt).not.toMatch(/不可见的批注|完全独立的后文|无关内容/);
   const {previews,pages}=result.historyReading!;
@@ -61,6 +63,68 @@ it('连续补读先浏览线索、再写正文，日志区分两种用料并核�
   expect(calls[0].prompt).toContain(source.slice(previews![0].start,previews![0].end));
   expect(calls[1].prompt).toContain('蓝雨靴在藤箱底。');
   expect(result.materialSummary!.some(m=>m.title.startsWith('查找线索'))).toBe(true);
+});
+it('有确切原词时，同尾字和一个模糊线索不能抢走它的位置，旧收据仍按原算法回放', () => {
+  const pages = trailPages(['铜丝做的架子。', '办事员指着铜丝做的架子。', '他收好了旧箱子。']);
+  const request = query(['旧箱子', '办事员']);
+  const before = readingDesk(pages, '查阅', '', 'read-3').resolve(request);
+  const after = readingDesk(pages, '查阅', '', true).resolve(request);
+  expect(before.selected.map(x => x.order)).toEqual([0, 1, 2]);
+  expect(after.selected.map(x => x.order)).toEqual([1, 2]);
+  const stronger = trailPages(['铜丝做的架子。','办事员和小弟都指着铜丝做的架子。','他收好了旧箱子。']);
+  const more = readingDesk(stronger, '查阅', '', true).resolve(query(['旧箱子', '办事员', '小弟']));
+  expect(more.selected.map(x => x.order)).toEqual([0, 1, 2]);
+  const local = trailPages(['铜丝做的架子。','办事员把旧箱子放在铜丝做的架子上。']);
+  expect(readingDesk(local, '查阅', '', true).resolve(request).selected.map(x => x.order)).toEqual([0, 1]);
+  expect(readingDesk(pages, '查阅', '', true).resolve(query(['旧箱子', '办事员', '事员'])).selected)
+    .toEqual(after.selected);
+});
+it('同章远处有两处线索，重叠的节选按原坐标并在一起，批注仍不可见', () => {
+  const pages = trailPages(['先交出钥匙。' + '过道。'.repeat(600) + '<!--隐文-->终于拿回钥匙。' + '𠀀'.repeat(800)]);
+  const plan = query(['钥匙'], [1]);
+  const before = readingDesk(pages, '接写', '', 'read-3').resolve(plan);
+  const result = readingDesk(pages, '接写', '', true).resolve(plan);
+  expect(before.context).not.toContain('先交出');
+  expect(result.selected).toHaveLength(1);
+  const [page] = result.selected;
+  expect(page.content).toContain('先交出钥匙。');
+  expect(page.content).toContain('终于拿回钥匙。');
+  expect(page.content).not.toContain('隐文');
+  expect(page.content.match(/钥匙/g)).toHaveLength(2);
+  expect(page.content.length).toBe(page.span.end - page.span.start);
+  expect(page.content.length).toBeLessThanOrEqual(6000);
+  expect(page.content).not.toMatch(/[\uD800-\uDBFF]$/u);
+});
+it('同页的另一个词靠近末次提及，节选仍没盖住原句时利用余量补齐', () => {
+  const body = '记录首次。' + '格'.repeat(2910) + '记录末次。' + '格'.repeat(1100) + '另一项。' + '格'.repeat(2100);
+  const result = readingDesk(trailPages([body]), '核对', '', true).resolve(query(['记录', '另一项']));
+  expect(result.context).toContain('记录首次。');
+  expect(result.context).toContain('记录末次。');
+  expect(result.context).toContain('另一项。');
+  expect(result.selected.reduce((n,row) => n + row.content.length, 0)).toBeLessThanOrEqual(6000);
+});
+it('复查历史存稿仍按当时的查找方式还原，不能把新版多找到的依据记到旧稿上', () => {
+  const history = [
+    '起初是钥匙。' + '走廊。'.repeat(710) + '最后取回钥匙。' + '另页'.repeat(600),
+    ...Array.from({ length: 11 }, (_, i) => ('条目' + i).repeat(2500)),
+  ];
+  const [brief] = parseBriefs('【试写】r 旧版\n【要求】接着写\n' + history.map(s => '【前文】' + s).join('\n'));
+  const pages = trailPages(brief.history).map(p => ({ ...p, source: 'manuscript/第' + (p.order+1) + '章.md' }));
+  const scene = brief.history.at(-1) + '\n' + studyChapter(brief).text;
+  for (const version of ['read-3', 'read-4'] as const) {
+    const legacy = version === 'read-3';
+    const desk = readingDesk(pages, brief.intent, scene, legacy ? 'read-3' : true);
+    const result = desk.resolve(query(['钥匙'], [1]));
+    const task: StudyStep['task'] = {
+      id: version, state: 'completed', role: 'writer', startedAt: 'T', promptVersion: 'writer/' + version,
+    };
+    logHistory(task, desk.prompt, result);
+    const read = editorMaterials(brief, task);
+    expect(read.version).toBe('/' + version);
+    expect(read.materials.includes('起初是钥匙。')).toBe(!legacy);
+    expect(read.materials).toContain('最后取回钥匙。');
+    expect(() => editorMaterials(brief, { ...task, promptVersion: legacy ? 'w/read-4' : 'w/read-3' })).toThrow('补读');
+  }
 });
 it('保留首次和末次，余下位置不让反复出现的原句挤掉只说过一次的事',()=>{
   const pages=trailPages(Array.from({length:90},(_,i)=>

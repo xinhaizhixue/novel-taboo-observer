@@ -76,7 +76,7 @@ function edge(page: HistoryPage, first: boolean): Spot | undefined {
 // A long reference may name the same object differently. Look for a rarer
 // repeated phrase with the same head noun near another clue. A single shared
 // character is never enough. Limit the scan and discard repeated boilerplate.
-function echoes(pages: HistoryPage[], terms: string[], hits: Spot[]) {
+function echoes(pages: HistoryPage[], terms: string[], hits: Spot[], frequencies?: number[]) {
   const ends = new Set(terms.filter(t => /^[\p{Script=Han}]{3,}$/u.test(t)).map(t => t.at(-1)!));
   if (!ends.size || pages.length < 2) return [];
   const anchors = new Set(hits.map(h => h.page));
@@ -105,8 +105,17 @@ function echoes(pages: HistoryPage[], terms: string[], hits: Spot[]) {
   const local = (hit: Spot) => {
     if (!anchors.has(hit.page)) return false;
     if (!visible.has(hit.page)) visible.set(hit.page,fold(readingText(hit.page.content)));
-    const text=visible.get(hit.page)!.slice(Math.max(0,hit.at - 240),hit.at + hit.length + 240);
-    return terms.some(t => text.includes(t));
+    const original = visible.get(hit.page)!;
+    const text = original.slice(Math.max(0, hit.at - 240), hit.at + hit.length + 240);
+    if (!frequencies) return terms.some(t => text.includes(t));
+    // A different description is useful when the phrase itself is missing.
+    // If it exists elsewhere, require two independent local clues. One may
+    // be the exact phrase, but not a shorter part of the same phrase.
+    const suffix = original[hit.at + hit.length - 1];
+    const possible = (t: string) => t.length >= 3 && t.endsWith(suffix);
+    const context = terms.filter(t => text.includes(t));
+    if (terms.some((t,i) => possible(t) && !frequencies[i])) return context.some(t => !possible(t));
+    return context.some(a => context.some(b => !a.includes(b) && !b.includes(a)));
   };
   const best = [...phrases.values()].filter(group => group.length >= 2 && group.length <= 4 && group.some(local))
     .sort((a,b) => b[0].length - a[0].length || a.length - b.length)[0];
@@ -117,10 +126,11 @@ function echoes(pages: HistoryPage[], terms: string[], hits: Spot[]) {
 
 /** Distribute a fixed budget over actual passages, including developments in
  * the middle. Chapter numbers constrain the set, never establish a fact. */
-export function followHistory(pages: HistoryPage[], plan: HistoryPlan, samples: PassageHit[]) {
+export function followHistory(pages: HistoryPage[], plan: HistoryPlan, samples: PassageHit[], replayV3 = false) {
   const terms = [...new Set(plan.terms.map(fold))];
   const { spots, freq } = positions(pages, terms);
-  const linked = plan.order === 'first' ? [] : echoes(pages, terms, spots);
+  // Require stronger evidence before displacing a literal hit with an echo.
+  const linked = plan.order === 'first' ? [] : echoes(pages, terms, spots, replayV3 ? undefined : freq);
   const chosen: Spot[] = [];
   const first = plan.order === 'first';
   const both = plan.order === 'both';
@@ -135,7 +145,8 @@ export function followHistory(pages: HistoryPage[], plan: HistoryPlan, samples: 
     const page = pages.find(p => p.order + 1 === n);
     if (!page) throw Error('补读请求超出本轮授权，未继续写作。');
     const sample = samples.find(s => s.order === page.order);
-    const exact = spots.filter(s => s.page === page).sort(ranked)[0];
+    const exact = spots.filter(s => s.page === page).sort(!replayV3 && both
+      ? (a,b) => b.links.length - a.links.length || inOrder(a,b) : ranked)[0];
     const match = linked.find(s => s.page === page);
     add(match ?? exact ?? (sample && both ? {page,at:sample.span.at,length:sample.span.term.length,score:0,links:[],term:-1}
       : edge(page,first)));
@@ -157,12 +168,41 @@ export function followHistory(pages: HistoryPage[], plan: HistoryPlan, samples: 
   const size = Math.min(1800, Math.floor(6000 / Math.max(chosen.length,1)));
   const selected: PassageHit[] = [];
   let room = 6000;
-  for (const [index,hit] of chosen.entries()) {
-    const available = Math.min(room - 650 * (chosen.length - index - 1), size + (index < plan.chapters.length || hit.term < 0 ? 260 : 0));
-    const page = surrounding(hit.page, hit.at, hit.length, available);
-    if (selected.some(s => s.source === page.source && s.span.start < page.span.end && page.span.start < s.span.end)) continue;
+  function excerpt(hit: Spot, available: number) {
+    let page = surrounding(hit.page, hit.at, hit.length, available);
+    const overlap = selected.filter(s => s.source === page.source && s.span.start < page.span.end && page.span.start < s.span.end);
+    if (overlap.length) {
+      if (replayV3) return;
+      // The later window can contain a second clue outside the first. Join
+      // overlapping, already authorised spans, charging every character once.
+      const start = Math.min(page.span.start, ...overlap.map(s => s.span.start));
+      const end = Math.max(page.span.end, ...overlap.map(s => s.span.end));
+      for (const prior of overlap) {
+        selected.splice(selected.indexOf(prior), 1);
+        room += prior.content.length;
+      }
+      page = { ...page, span: { ...page.span, start, end }, content: readingText(hit.page.content).slice(start, end) };
+    }
     selected.push(page);
     room -= page.content.length;
+  }
+  for (const [index,hit] of chosen.entries()) {
+    const available = Math.min(room - 650 * (chosen.length - index - 1), size + (index < plan.chapters.length || hit.term < 0 ? 260 : 0));
+    excerpt(hit, available);
+  }
+  // Clustering nearby hits is only an estimate. After paragraph boundaries
+  // and overlaps are known, use spare room for any missing literal endpoint.
+  if (!replayV3) {
+    for (const { hits } of groups) {
+      const ends = both ? [hits[0], hits.at(-1)!] : [first ? hits[0] : hits.at(-1)!];
+      for (const hit of ends) {
+        if (room < 650 || selected.length >= 6) break;
+        if (!selected.some(s => s.source === hit.page.source &&
+            s.span.start <= hit.at && s.span.end >= hit.at + hit.length)) {
+          excerpt(hit, Math.min(room, size));
+        }
+      }
+    }
   }
   return selected.sort((a,b) => a.order - b.order || a.span.start - b.span.start);
 }

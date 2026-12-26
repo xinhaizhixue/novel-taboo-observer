@@ -11,7 +11,8 @@ import { parseObject } from './structured-result.js';
 import { browsingSamples, followHistory } from '../history-trail.js';
 
 export const historyVersion = 'read-2';
-export const trailVersion = 'read-3';
+export const previousTrail = 'read-3';
+export const trailVersion = 'read-4';
 const order = ['first', 'last', 'both'] as const;
 const request = z
   .object({
@@ -52,7 +53,9 @@ function ranges(numbers: number[]) {
 
 /** The planner asks for literal words and page numbers. It cannot return instructions,
  * choose a path, claim a fact or directly supply the secondary context. */
-export function readingDesk(pages: HistoryPage[], intent: string, scene: string, follow = false) {
+export function readingDesk(
+  pages: HistoryPage[], intent: string, scene: string, follow: boolean | typeof previousTrail = false
+) {
   const numbered = new Map(pages.map((p) => [p.order + 1, p]));
   const directory = ranges([...numbered.keys()].sort((a, b) => a - b));
   const previews = follow ? browsingSamples(pages, intent, scene) : [];
@@ -72,7 +75,7 @@ export function readingDesk(pages: HistoryPage[], intent: string, scene: string,
     if (!parsed.success) throw Error('未收到有效的补读要求，未继续写作。');
     const { terms, chapters, order } = parsed.data;
     if (chapters.some((num) => !numbered.has(num))) throw Error('补读请求超出本轮授权，未继续写作。');
-    const hits = follow ? followHistory(pages, parsed.data, previews) : terms.length
+    const hits = follow ? followHistory(pages, parsed.data, previews, follow === previousTrail) : terms.length
       ? recallHistory(pages, { task: '', terms, order, limit: 3, characters: 3000 })
       : [];
     const selected: PassageHit[] = [...hits];

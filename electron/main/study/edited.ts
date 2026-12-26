@@ -8,7 +8,7 @@ import {
   type StudyStep,
   type WritingBrief,
 } from '../../../src/shared/writing-study.js';
-import { historyVersion, readingDesk, trailVersion } from '../agents/history-desk.js';
+import { historyVersion, previousTrail, readingDesk, trailVersion } from '../agents/history-desk.js';
 import { taskText } from '../materials.js';
 import { quickRead } from '../agents/quick-read.js';
 import { parseObject } from '../agents/structured-result.js';
@@ -93,7 +93,8 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
   const plan = studyReading(brief);
   if (!start || !plan.ask) return plain;
   const issue = '初稿补读的范围或版本无法复核，未继续审改。';
-  const follow = task.promptVersion?.endsWith('/' + trailVersion) === true;
+  const follow = task.promptVersion?.endsWith('/' + previousTrail) ? previousTrail :
+    task.promptVersion?.endsWith('/' + trailVersion) === true;
   if (!reading || (!follow && !task.promptVersion?.endsWith('/' + historyVersion))) throw Error(issue);
   const pages = brief.history.map((content, order) => ({
     content,
@@ -129,7 +130,7 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
     chapters: [...chapters, ...missing.map(({ order, span }) => ({
       number: order + 1, original: brief.history[order], start: span.start, end: span.end,
     }))],
-    version: '/' + (follow ? trailVersion : historyVersion),
+    version: '/' + (follow === previousTrail ? previousTrail : follow ? trailVersion : historyVersion),
   };
 }
 
