@@ -2044,6 +2044,39 @@ it('保留整段时接受行尾换行，可一次选两句。预览和写入约�
   hasher.mockRestore();
 });
 
+it('按当次预览提示全量章节，短句提示另选，材料变更即撤销', async () => {
+  const book=project();
+  const path='manuscript/二.md';
+  book.files.push({...book.files[0],path,hash:'second'});
+  const row={kind:'manuscript',source:filePath,hash:'current',included:true,truncated:false,content:'上一回'};
+  const plan={version:'1',effort:'medium',intent:{adapterId:'codex',checkAfter:'manual'}};
+  const pack={id:'p',previewed:true,projectId:'a',workId:'one',filePath:path,task:'续写',role:'writer',
+    mode:'continue',writePaths:[path],characters:20,items:[row],plan};
+  const runAgent=vi.fn().mockResolvedValue({id:'written',state:'running'});
+  window.workbench={runAgent} as unknown as WorkbenchApi;
+  const props={project:book,settings:DEFAULT_SETTINGS,agents:[{id:'codex',available:true,name:'测试'}],
+    buffer:{path,content:'样本',savedContent:'样本',version:2},events:[],
+    preset:{nonce:77,role:'writer',objective:'续写',checkAfter:'manual'},onSave:vi.fn(async()=>true),
+    onRefresh:vi.fn(),onContext:vi.fn(),onShowContext:vi.fn(),onSending:vi.fn(),onSent:vi.fn()};
+  const render=async (contextPack: typeof pack)=>act(async()=>root.render(createElement(AssistPanel,{...props,contextPack} as never)));
+  const checkbox=(term:string)=>[...host.querySelectorAll('label')].find(l=>l.textContent?.includes(term))?.querySelector('input')!;
+  await render(pack);
+  expect(host.textContent).toContain('已带齐这 1 篇');
+  expect(checkbox('只用短句')).toBeFalsy();
+  await act(async()=>checkbox('按需补读').click());
+  expect(checkbox('只用短句').checked).toBe(false);
+  await act(async()=>checkbox('只用短句').click());
+  await render({...pack,id:'q',items:[{...row,truncated:true}]});
+  expect(checkbox('只用短句')).toBeFalsy();
+  expect(host.textContent).not.toContain('已带齐');
+  await render({...pack,id:'r'});
+  expect(checkbox('只用短句').checked).toBe(false);
+  await act(async()=>checkbox('只用短句').click());
+  await act(async()=>host.querySelector<HTMLButtonElement>('.run-agent')!.click());
+  expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({briefRepeats:true,
+    historyGrant:[{filePath,hash:'current'}]}));
+});
+
 it('改模型或更换要求不会让单独排除的故事记录重新参与下一次发送',async()=>{
  const runAgent=vi.fn(async()=>({id:'wrong'}));
  const plan={version:'1',effort:'medium',intent:{adapterId:'codex',checkAfter:'manual'}};

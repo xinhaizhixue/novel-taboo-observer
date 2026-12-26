@@ -166,7 +166,8 @@ function run(value: Fields, row: NovelEvent) {
     if (!object(history) || !texts(history.terms) || !Array.isArray(history.chapters) ||
       !history.chapters.every(Number.isSafeInteger) || !Array.isArray(history.pages)) invalid(label);
     for(const page of [...records(history,'pages',label,['source','hash']), ...records(history,'previews',label,['source','hash'])])
-      if(!Number.isSafeInteger(page.start)||!Number.isSafeInteger(page.end)) invalid(label);
+      if(!Number.isSafeInteger(page.start)||!Number.isSafeInteger(page.end)||
+        (page.reminder!==undefined&&page.reminder!==true)) invalid(label);
   }
   for(const row of records(value, 'materialSummary', label, ['title', 'source'])) strings(row,['hash'],label);
   for (const choice of records(value,'materialChoices',label,['kind','source'])){

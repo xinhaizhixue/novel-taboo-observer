@@ -94,7 +94,8 @@ export function planAttempt({
       .map((item) => item.content),
     promptVersion: observer
       ? readingVersion(observer)
-      : [CAPABILITY_VERSION, variantOf(input), input.historyGrant && (input.followChanges === true ? trailVersion : historyVersion)].filter(Boolean).join('/'),
+      : [CAPABILITY_VERSION, variantOf(input), input.historyGrant && input.briefRepeats === true && 'brief-repeats-1',
+          input.historyGrant && (input.followChanges === true ? trailVersion : historyVersion)].filter(Boolean).join('/'),
     promptDigest: input.role==='writer'?hashText(prompt):undefined,
     inputHash: input.contextPack?.inputHash,
     appliedSkills: observer

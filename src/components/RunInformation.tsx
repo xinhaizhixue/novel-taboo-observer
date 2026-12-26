@@ -35,6 +35,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
   const { chapterLabel, fileTitle } = useFileNames();
   const receipt = completeUsage(record);
   const verdict = record.revisionVerdict;
+  const reminders = record.historyReading?.pages.filter(p => p.reminder).length ?? 0;
   const comparison = verdict && revisionReading(verdict.choice, verdict.contender, verdict.adopt, verdict.risk);
   const independent = record.role === 'observer' && record.calls?.some((call) => call.phase === '独立阅读');
   const contextual = independent && record.calls?.some((call) => call.phase === '依据复核');
@@ -96,6 +97,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
       )}
       {record.historyReading && (
         <p>按需补读 · 另查 {record.historyReading.pages.length} 处
+          {reminders > 0 && ' · 其中 ' + reminders + ' 处已有全文，只提示位置'}
           {record.historyReading.previews && ' · 先浏览 ' + record.historyReading.previews.length + ' 处线索'}
           {record.historyReading.terms.length > 0 && ' · 查找“' + record.historyReading.terms.join('”“') + '”'}
           {record.historyReading.chapters.length > 0 && ' · 另点目录第 ' + record.historyReading.chapters.join('、') + ' 篇'}

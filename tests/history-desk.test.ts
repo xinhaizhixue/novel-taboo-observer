@@ -266,6 +266,50 @@ it('独立预读、正文两次调用按原任务记账。实际引文可回原�
   expect(source.slice(first.start, first.end)).toContain('藤箱');
   expect((await project.readFile(file(13))).content).toContain('测试已交付');
 });
+it.each([true,false])('只缩写已附全文的第二份提示，查书不变，保留另外的原文和定位 · 追查 %s', follow => {
+  const pages = trailPages(['甲'.repeat(1340)+'<!--灯下暗语-->田埂那头有灯。'+'𠮷'.repeat(700),
+    '乙'.repeat(903)+'石阶七级。'+'丙'.repeat(850)]);
+  const term = query(['田埂','石阶'],[1,2]);
+  const pack = {items:pages.map((p,i)=>({...p,kind:'manuscript',included:true,truncated:!!i,
+    content:i ? p.content.slice(-88) : p.content}))} as unknown as ContextPack;
+  const standard = readingDesk(pages,'查','',follow);
+  const request = readingDesk(pages,'查','',follow,pack);
+  expect(request.prompt).toBe(standard.prompt);
+  const before = standard.resolve(term);
+  const after = request.resolve(term);
+  expect(after.previews).toEqual(before.previews);
+  expect(after.selected[1]).toEqual(before.selected[1]);
+  const hit = after.selected[0];
+  expect(hit.reminder).toBe(true);
+  expect(hit.span.at).toBe(before.selected[0].span.at);
+  expect(hit.content.length).toBeLessThanOrEqual(96);
+  expect(hit.content).toContain('田埂');
+  expect(hit.content).not.toMatch(/灯下暗语|[\uD800-\uDBFF]$/u);
+  expect(after.context).not.toContain('灯下暗语');
+  expect(pages[0].content.slice(hit.span.start,hit.span.end)).toContain('田埂');
+  expect(hit.span.end-hit.span.start).toBe(hit.content.length);
+  expect(after.context.length).toBeLessThan(before.context.length);
+  for (const bad of [{hash:'old'},{truncated:true},{included:false},{source:pages[1].source},
+    {content:'别章同名'},{kind:'canon'}]) {
+    const invalid={items:[{...pack.items[0],...bad}]} as ContextPack;
+    expect(readingDesk(pages,'查','',follow,invalid).resolve(term)).toEqual(before);
+  }
+});
+it('真实任务分开记录位置提示与整章，取同一版本，仍只两次请求', async () => {
+  const {run,calls,setPlan}=await fixture();
+  setPlan(query([],[12]));
+  const task=await run({briefRepeats:true,readPaths:[file(12)]});
+  expect(task.state, task.error).toBe('completed');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain('无关内容。'.repeat(700));
+  expect(calls[1].prompt).toContain('已附全文，此处只提示位置');
+  const hit=task.historyReading!.pages[0];
+  expect(hit.reminder).toBe(true);
+  expect(hit.end-hit.start).toBeLessThanOrEqual(96);
+  expect(task.promptVersion).toMatch(/brief-repeats-1\/read-2$/);
+  expect(task.promptDigest).toBe(hashText(calls[1].prompt));
+  expect(task.materialSummary?.some(row=>row.title.startsWith('已有全文') && row.hash===hit.hash)).toBe(true);
+});
 it('未授权只写一次。手动排除、未来、伪造路径、旧摘要、选段与重复授权都不能放行', async () => {
   const { run, calls, project, historyGrant, input } = await fixture();
   const excluded = {

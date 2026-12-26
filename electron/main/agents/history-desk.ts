@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { earlierFiles } from '../../../src/shared/history-grant.js';
+import { earlierFiles, wholeChapters } from '../../../src/shared/history-grant.js';
 import { readingText } from '../../../src/shared/manuscript.js';
 import { chapterLabel } from '../../../src/shared/work-scope.js';
-import type { AgentRunRequest, AgentTaskRecord } from '../../../src/shared/types.js';
+import type { AgentRunRequest, AgentTaskRecord, ContextPack } from '../../../src/shared/types.js';
 import type { ProjectService } from '../project.js';
 import { recallHistory, surrounding, type HistoryPage, type PassageHit } from '../history-search.js';
 import { hashText } from '../utils.js';
@@ -54,9 +54,13 @@ function ranges(numbers: number[]) {
 /** The planner asks for literal words and page numbers. It cannot return instructions,
  * choose a path, claim a fact or directly supply the secondary context. */
 export function readingDesk(
-  pages: HistoryPage[], intent: string, scene: string, follow: boolean | typeof previousTrail = false
+  pages: HistoryPage[], intent: string, scene: string, follow: boolean | typeof previousTrail = false,
+  briefRepeats?: Pick<ContextPack, 'items'>
 ) {
   const numbered = new Map(pages.map((p) => [p.order + 1, p]));
+  const whole = briefRepeats && wholeChapters(
+    pages.map(({ source, hash }) => ({ filePath: source, hash })), briefRepeats
+  );
   const directory = ranges([...numbered.keys()].sort((a, b) => a - b));
   const previews = follow ? browsingSamples(pages, intent, scene) : [];
   const prompt = [
@@ -78,7 +82,7 @@ export function readingDesk(
     const hits = follow ? followHistory(pages, parsed.data, previews, follow === previousTrail) : terms.length
       ? recallHistory(pages, { task: '', terms, order, limit: 3, characters: 3000 })
       : [];
-    const selected: PassageHit[] = [...hits];
+    const selected: Array<PassageHit & { reminder?: true }> = [...hits];
     for (const num of new Set(follow ? [] : chapters)) {
       const page = numbered.get(num)!;
       if (selected.some((p) => p.source === page.source)) continue;
@@ -96,9 +100,23 @@ export function readingDesk(
       selected.push(surrounding(page, index, text.codePointAt(index)! > 65535 ? 2 : 1, 1000));
     }
     selected.sort((a, b) => a.order - b.order || a.span.start - b.span.start);
+    // Keep the planner and every hit unchanged. Shorten only the repeated
+    // copy, inside its selected span, with the original text still in view.
+    if (whole?.size) for (const [i, hit] of selected.entries()) {
+      const original = numbered.get(hit.order + 1);
+      const sent = whole.get(hit.source);
+      if (!original || !sent || (sent !== original.content && sent !== readingText(original.content)) ||
+          hit.content.length <= 96 || hit.span.term.length > 96) continue;
+      const offset = hit.span.start;
+      const short = surrounding(hit, hit.span.at - offset, hit.span.term.length, 96);
+      selected[i] = { ...short, reminder: true, span: {
+        ...hit.span, start: offset + short.span.start, end: offset + short.span.end
+      } };
+    }
     const excerpts = selected.map(
       (row) =>
         '第 ' + (row.order + 1) + ' 篇 · ' + chapterLabel(row.source) +
+        (row.reminder ? ' · 已附全文，此处只提示位置' : '') +
         ' · 位置 ' + (row.span.start + 1) + '–' + row.span.end + '\n' + row.content
     );
     return {
@@ -172,7 +190,8 @@ export async function authorisedDesk(project: ProjectService, input: AgentRunReq
     (i) => i.included && i.kind === 'manuscript' && i.retrieval === 'previous'
   );
   const last = lead && pages.find((p) => p.source === lead.source && p.hash === lead.hash);
-  return readingDesk(pages, input.objective, (last?.content ?? '') + '\n' + current, input.followChanges === true);
+  return readingDesk(pages, input.objective, (last?.content ?? '') + '\n' + current,
+    input.followChanges === true, input.briefRepeats === true ? input.contextPack : undefined);
 }
 
 export function logHistory(
@@ -186,16 +205,18 @@ export function logHistory(
     chapters: result.chapters,
     order: result.order,
     previews: result.previews?.map(({source,hash,span}) => ({source,hash,start:span.start,end:span.end})),
-    pages: result.selected.map(({ source, hash, span }) => ({
+    pages: result.selected.map(({ source, hash, span, reminder }) => ({
       source,
       hash,
       start: span.start,
       end: span.end,
+      ...(reminder && { reminder }),
     })),
   };
   for (const hit of [...(result.previews ?? []), ...result.selected]) {
     (record.materialSummary ??= []).push({
-      title: (result.previews?.includes(hit) ? '查找线索 · 位置 ' : '补读前文 · 位置 ') + (hit.span.start + 1) + '–' + hit.span.end,
+      title: (result.previews?.includes(hit) ? '查找线索 · 位置 ' :
+        'reminder' in hit && hit.reminder ? '已有全文 · 提示位置 ' : '补读前文 · 位置 ') + (hit.span.start + 1) + '–' + hit.span.end,
       source: hit.source,
       hash: hit.hash,
       characters: hit.content.length,

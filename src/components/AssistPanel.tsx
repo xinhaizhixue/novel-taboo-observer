@@ -1,4 +1,4 @@
-import { earlierFiles } from '../shared/history-grant';
+import { earlierFiles, wholeChapters } from '../shared/history-grant';
 import { sourceProblemText } from '../shared/file-selection';
 import { useFileSelection } from '../lib/use-file-selection';
 import { useFileNames } from '../lib/file-names';
@@ -147,6 +147,7 @@ export function AssistPanel(props: Props) {
   const [showScope, setShowScope] = useState(false);
   const [extraReading, setExtraReading] = useState('');
   const [trackReading, track] = useState('');
+  const [repeatScope, setRepeatScope] = useState('');
   const [compareScope, setCompareScope] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -433,6 +434,14 @@ export function AssistPanel(props: Props) {
       (sameLines(contextPack.plan.intent.keepPassages, keepPassages) &&
         contextPack.plan.intent.adapterId === adapter &&
         contextPack.plan.intent.checkAfter === (writer ? checkAfter : undefined)));
+  const completeChapters = useMemo(() =>
+    previewMatches && contextPack?.previewed ? wholeChapters(historyOptions, contextPack).size : 0,
+    [previewMatches, contextPack, historyOptions]);
+  const repeatKey = historyEnabled && completeChapters ? JSON.stringify([historyKey, contextPack?.id]) : '';
+  const briefRepeats = !!repeatKey && repeatScope === repeatKey;
+  useEffect(() => {
+    if (repeatScope && !briefRepeats) setRepeatScope('');
+  }, [repeatScope, briefRepeats]);
   const [discardedRetry, setDiscardedRetry] = useState<number>();
   const linkedSelection = useMemo(
     () => (preset && preset.role === role && !external ? linkedExclusions(project, preset) : undefined),
@@ -593,6 +602,7 @@ export function AssistPanel(props: Props) {
     editedReferences,
     historyEnabled ? historyKey : '',
     followChanges,
+    briefRepeats ? repeatKey : '',
     compareRevision,
     allowNetwork,
     passage?.hash,
@@ -805,6 +815,7 @@ export function AssistPanel(props: Props) {
           compareRevision: compareRevision || undefined,
           historyGrant: historyEnabled ? historyOptions.map(({filePath,hash})=>({filePath,hash})) : undefined,
           followChanges: followChanges || undefined,
+          briefRepeats: briefRepeats || undefined,
           commentVersions: writer ? preset?.commentVersions : undefined,
           publicRetryId: external ? publicLookup?.id : undefined,
           allowNetwork: role === 'researcher' && allowNetwork,
@@ -1267,6 +1278,18 @@ export function AssistPanel(props: Props) {
               <input type="checkbox" checked={historyEnabled} disabled={busy}
                 onChange={e=>setExtraReading(e.target.checked ? historyKey : '')} />
               本次允许在本部前 {historyOptions.length} 篇可用原稿里按需补读，另用一次请求，最多补充六千字符。手动排除的章节不参与。
+            </label>
+          )}
+          {completeChapters > 0 && <p className="muted">
+            {completeChapters === historyOptions.length
+              ? '本轮已带齐这 ' + completeChapters + ' 篇全文。不补读也会送给写手。'
+              : '本轮已带上其中 ' + completeChapters + ' 篇全文。'}
+          </p>}
+          {historyEnabled && completeChapters > 0 && (
+            <label className="check-line">
+              <input type="checkbox" checked={briefRepeats} disabled={busy}
+                onChange={e=>setRepeatScope(e.target.checked ? repeatKey : '')} />
+              已带全文的地方只用短句提示位置，其他地方仍补读原段。
             </label>
           )}
           {historyEnabled && (
