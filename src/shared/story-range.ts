@@ -1,6 +1,7 @@
 import { compareNaturalPath } from './natural-sort.js';
 import type { Passage, ProjectFile, StoryFact } from './types.js';
 import { openThread, usableFact } from './story.js';
+import { datedResolution, hasTurns, moment, TURN_NAMES } from './story-turns.js';
 
 export function storyOrder(files: ProjectFile[]) {
   const chapters = files
@@ -51,7 +52,17 @@ export function storyAt(
   target?: string,
   passage?: Passage
 ): StoryFact {
-  if (!target || fact.thread !== 'resolved' || fact.needsCheck) return fact;
+  if (!target || fact.needsCheck) return fact;
+  if (hasTurns(fact)) {
+    const at = fact.evidence.findIndex(e => e.turn && placement([e], positions, target, passage) === 'later');
+    if (at < 0) return fact;
+    const { change: _change, ...earlier } = fact;
+    return {
+      ...earlier, ...moment(fact.evidence[at].turn!.before),
+      evidence: fact.evidence.slice(0, at),
+    };
+  }
+  if (fact.thread !== 'resolved') return fact;
   const payoff = fact.evidence.find((row) => row.purpose === 'payoff');
   if (!payoff || placement([payoff], positions, target, passage) !== 'later') return fact;
   const { change: _change, ...earlier } = setupOnly(fact);
@@ -60,9 +71,24 @@ export function storyAt(
 
 // When the budget only allows two citations, keep both ends of a promise.
 export function readingEvidence(fact: StoryFact) {
+  if (hasTurns(fact)) {
+    // Old interpretations can contain private notes. Keep only the source quotes.
+    const rows = fact.evidence;
+    return [rows[0], rows[rows.length - 1]].map(({ turn: _turn, ...source }) => source);
+  }
   if (fact.evidence.length <= 2) return fact.evidence;
   const last = fact.evidence.find((row) => row.purpose === 'payoff');
   return last ? [fact.evidence[0], last] : fact.evidence.slice(0, 2);
+}
+
+export function canDevelop(fact: StoryFact, passage: Passage, positions: Map<string, number>) {
+  const target = positions.get(passage.filePath);
+  return target !== undefined && usableFact(fact) && fact.evidence.length > 0 &&
+    fact.evidence.every(row => {
+      const index = positions.get(row.filePath);
+      return !!row.hash && !row.sourceRemoved && index !== undefined &&
+        (index < target || (index === target && row.end !== undefined && row.end <= passage.start));
+    });
 }
 
 export function canLinkPayoff(fact: StoryFact, passage: Passage, positions: Map<string, number>) {
@@ -84,8 +110,10 @@ export function factScope(fact: StoryFact, positions: Map<string, number>, targe
   const timing = placement(fact.evidence, positions, target, passage);
   if (timing === 'later') return '后文参考，不能当作当前人物已知事实';
   if (timing === 'unplaced') return '无法确定原文时点，不能据此判断此时人物知情';
-  if (fact.thread === 'resolved' && !fact.evidence.some((source) => source.purpose === 'payoff'))
+  if (fact.thread === 'resolved' && !datedResolution(fact))
     return '已兑现是全书标记，未指定兑现原句，不能判断此时是否已兑现';
+  const last = fact.evidence.at(-1)?.turn;
+  if (last) return '前后有变化，最末一处为“' + TURN_NAMES[last.kind] + '”。请按当前记录，别把最初的情形沿用至今。';
   return undefined;
 }
 

@@ -125,7 +125,10 @@ export function storyMaterials({
     .map((fact) => {
       // Keep an earlier promise in scope when the author is still writing
       // towards it. Explicitly requested later material remains labelled.
-      if (input.role !== 'writer' || fact.thread !== 'resolved') return fact;
+      if (input.role !== 'writer') return fact;
+      if (fact.evidence.some(source => source.turn))
+        return storyAt(fact, manuscriptOrder, input.filePath, input.passage);
+      if (fact.thread !== 'resolved') return fact;
       const paid = fact.evidence.find((item) => item.purpose === 'payoff');
       if (!paid || futureReferences.has(paid.filePath)) return fact;
       return storyAt(fact, manuscriptOrder, input.filePath, input.passage);
@@ -178,7 +181,7 @@ export function storyMaterials({
     status: usableFact(fact) ? fact.status : ('unverified' as const),
     scope:
       (usableFact(fact) ? '' : '旧记录缺原始版本，仅供核对，不能当作事实。') +
-      factScope(fact, manuscriptOrder, input.filePath, input.passage),
+      (factScope(fact, manuscriptOrder, input.filePath, input.passage) ?? ''),
     evidence: readingEvidence(fact),
   }));
   const reason =

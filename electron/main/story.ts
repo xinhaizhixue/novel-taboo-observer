@@ -11,7 +11,8 @@ import {
   usableFact,
   type StoryCandidate,
 } from '../../src/shared/story.js';
-import { canLinkPayoff, setupOnly, storyOrder } from '../../src/shared/story-range.js';
+import { canDevelop, canLinkPayoff, setupOnly, storyOrder } from '../../src/shared/story-range.js';
+import { hasTurns, moment, nextThread, TURN_NAMES, validSequence } from '../../src/shared/story-turns.js';
 import { analyzeCanonImpact } from './canon-impact.js';
 import type { ProjectService } from './project.js';
 import { hashText, now, uid } from './utils.js';
@@ -157,7 +158,7 @@ export async function decideStory(
   const chapters = new Set(
     state.files.filter((file) => file.category === 'manuscript').map((file) => file.path)
   );
-  if (input.action === 'payoff') {
+  if (input.action === 'payoff' || input.action === 'develop') {
     const item = state.facts.find((fact) => fact.id === input.id);
     if (!item || item.updatedAt !== input.updatedAt) throw new Error('资料已经更新，请重新选择。');
     const passage = input.passage;
@@ -167,11 +168,35 @@ export async function decideStory(
       !Number.isSafeInteger(passage.start) ||
       passage.start < 0 ||
       passage.end !== passage.start + passage.quote.length ||
-      !canLinkPayoff(item, passage, storyOrder(state.files).positions)
+      !(input.action === 'payoff' ? canLinkPayoff : canDevelop)(item, passage, storyOrder(state.files).positions)
     )
-      throw new Error('请选择埋下线索之后的原句，关联仍待回收的伏笔或承诺。');
+      throw new Error(input.action === 'payoff' ? '请选择埋下线索之后的原句，关联仍待回收的伏笔或承诺。'
+        : '请先核实旧记录，再选它之后发生变化的原句。');
     // Never trust a selection or the source list from a previous renderer snapshot.
     const evidence = await verifyStoryEvidence(project, chapters, [...item.evidence, passage], ensureSaved);
+    if (input.action === 'develop' || hasTurns(item)) {
+      const kind = input.action === 'payoff' ? 'fulfilled' : input.kind;
+      if (!Object.hasOwn(TURN_NAMES, kind)) throw Error('请选择发生了什么变化。');
+      const update = input.action === 'develop' ? input.now : item;
+      const before = moment(item);
+      if (['promise', 'foreshadowing'].includes(item.category)) before.thread ??= 'open';
+      const next = cleanDraft({
+        category: item.category, subject: item.subject, statement: update.statement,
+        when: update.when, knownBy: update.knownBy, unknownTo: update.unknownTo,
+        thread: nextThread(before.thread, kind),
+      });
+      for (const [index, source] of item.evidence.entries()) {
+        if (source.turn) evidence[index].turn = source.turn;
+        if (source.purpose === 'payoff') {
+          evidence[index].turn = { kind: 'fulfilled', before: { ...before, thread: 'open' } };
+        }
+      }
+      evidence[evidence.length - 1].turn = { kind, before };
+      const fact: StoryFact = { ...item, ...next, evidence, status: 'author-confirmed', updatedAt: time };
+      if (!validSequence(fact)) throw Error('先后次序无法核实，请检查原句和章序。');
+      await project.eventStore.append('fact.upsert', fact, 'author');
+      return;
+    }
     evidence[evidence.length - 1].purpose = 'payoff';
     const fact: StoryFact = { ...item, thread: 'resolved', evidence, updatedAt: time };
     await project.eventStore.append('fact.upsert', fact, 'author');
@@ -244,6 +269,10 @@ export async function decideStory(
   let evidence = item.evidence;
   let status: StoryFact['status'];
   if (action === 'edit') {
+    if (hasTurns(item) && !replaceEvidence &&
+        (draft.subject !== item.subject || draft.category !== item.category || draft.thread !== item.thread ||
+          item.needsCheck))
+      throw Error('请为改变归属、进度或失效的记录重新指定出处。也可以先停用旧记录，保留历次变化。');
     if (replaceEvidence) {
       evidence = await verifyStoryEvidence(project, chapters, [manual], ensureSaved);
       if (filePath && !links.includes(filePath)) links.push(filePath);
@@ -254,6 +283,8 @@ export async function decideStory(
     ) {
       // If just the closing quote disappeared, do not throw away a valid setup.
       evidence = await verifyStoryEvidence(project, chapters, setupOnly(item).evidence, ensureSaved);
+    } else if (hasTurns(item)) {
+      await verifyStoryEvidence(project, chapters, evidence, ensureSaved);
     } else if (changed || item.needsCheck) evidence = [];
     const unsure = typeof uncertain === 'boolean' ? uncertain : !usableFact(item);
     if (!unsure && evidence.some((source) => source.unversioned)) {

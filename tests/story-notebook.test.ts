@@ -311,6 +311,8 @@ it('改写时同章选段之后才出现的事实附加时点限制，未经核�
 });
 
 import { priorRecords } from '../src/shared/prior-text.js';
+import { stageRecap } from '../src/shared/stage-recap.js';
+import type { StoryMoment, StoryTurn } from '../src/shared/types.js';
 import { storyAt, readingEvidence, firstAppearance } from '../src/shared/story-range.js';
 import { factBasis } from '../electron/main/fact-basis.js';
 const last = 'manuscript/work-1/第三章.md';
@@ -327,6 +329,92 @@ async function payoffChoice(filePath: string, quote: string) {
   };
 }
 const answer = '她把钥匙归还门房。';
+
+const middle = 'manuscript/work-1/第二章.md';
+const denial = '她把钥匙拢进袖子里。';
+async function develop(path: string, quote: string, kind: StoryTurn, now: Omit<StoryMoment, 'thread'>) {
+  await decideStory(project, { ...await payoffChoice(path, quote), action: 'develop', kind, now });
+  return (await project.state()).facts[0];
+}
+
+it('答应、反悔、另约、兑现，早章保留当时知情人，写回内容和按章回看均不偷用后来解释', async () => {
+  await sendDraft({ ...fromNote(), knownBy: '白露', unknownTo: '门房' });
+  await project.writeFile(middle, '# 第二章\n\n' + denial + '\n\n只借到下月。');
+  await project.writeFile(last, '# 第三章\n\n' + answer);
+  const prior = await develop(middle, denial, 'reversed', { statement: '白露决定不还', when: '第四日' });
+  expect(prior.thread).toBe('dropped');
+  expect(prior.knownBy).toBeUndefined();
+  const again = await develop(middle, '只借到下月。', 'renewed', {
+    statement: '双方改约下月归还', knownBy: '门房、白露', when: '夜里',
+  });
+  expect(again.thread).toBe('open');
+  const paid = await develop(last, answer, 'fulfilled', { statement: '已经还清', knownBy: '门房、访客乙' });
+  expect(paid.thread).toBe('resolved');
+  const state = await project.state();
+  const { positions, chapters } = storyOrder(state.files);
+  const initial = storyAt(paid, positions, file);
+  expect(initial).toMatchObject({ statement: basic.statement, knownBy: '白露', unknownTo: '门房', thread: 'open' });
+  expect(initial.evidence).toHaveLength(1);
+  const at = storyAt(paid, positions, middle, (await payoffChoice(middle, denial)).passage);
+  expect(at).toMatchObject({ statement: '白露决定不还', thread: 'dropped', when: '第四日' });
+  expect(at.knownBy).toBeUndefined();
+  expect(storyAt(paid, positions, middle)).toMatchObject({ statement: again.statement, knownBy: again.knownBy });
+  expect(readingEvidence(paid).map(source=>source.quote)).toEqual([fromNote().quote, answer]);
+  expect(JSON.stringify(readingEvidence(paid))).not.toContain('before');
+  expect(factScope(paid, positions, last)).toContain('兑现');
+  const notes=await sent();
+  expect(notes).toContain('答应归还');
+  expect(notes).not.toMatch(/已经还清|双方改约|不还|undefined|访客乙/);
+  const pages = await Promise.all(chapters.map(async page => ({
+    ...page, text: (await project.readFile(page.path)).content, title: page.path,
+    characters: page.bodyCharacters || 0, warnings: [], hash: page.hash!,
+  })));
+  const recap = stageRecap(state, pages, new Map());
+  expect(recap.map(r=>r.facts[0].fact.statement)).toEqual([basic.statement,again.statement,paid.statement]);
+  expect(recap[1].facts[0].quote).toBe('只借到下月。');
+  await project.addWork('另一本');
+  expect((await project.state()).facts).toEqual([]);
+});
+
+it('已有兑现原句的旧记录后来失效，重写过去时保留兑现时点，拒绝未保存和过期出处', async () => {
+  await sendDraft();
+  await project.writeFile(middle, '# 第二章\n\n' + answer);
+  await decideStory(project, await payoffChoice(middle, answer));
+  await project.writeFile(last, '# 第三章\n\n锁换过了。');
+  const request = { ...await payoffChoice(last,'锁换过了。'), action: 'develop' as const, kind: 'expired' as const,
+    now: { statement: '交还的那把已经失效' } };
+  await expect(decideStory(project,request,path=>{if (path===file) throw Error('未保存');})).rejects.toThrow('未保存');
+  await expect(decideStory(project,{...request,passage:{...request.passage, hash:'旧版'}})).rejects.toThrow('章节已改动');
+  await decideStory(project, request);
+  await expect(decideStory(project, request)).rejects.toThrow('资料已经更新');
+  const state=await project.state(), fact=state.facts[0];
+  expect(fact.thread).toBe('dropped');
+  const {positions}=storyOrder(state.files);
+  expect(storyAt(fact,positions,middle).thread).toBe('resolved');
+  expect(storyAt(fact,positions,file).thread).toBe('open');
+  await expect(develop(file,fromNote().quote!,'reversed',{statement:'更早'})).rejects.toThrow('之后');
+  await project.writeFile(middle,'# 第二章\n\n她没进门。');
+  expect((await project.state()).facts[0].needsCheck).toBe(true);
+  expect(await sent()).not.toContain(basic.statement);
+  await expect(transition('edit',{uncertain:false})).rejects.toThrow('重新指定出处');
+});
+
+it('人物关系变化不自动继承知情人，修正当下说明和暂停不会破坏以前的依据', async () => {
+  await sendDraft({...fromNote(),category:'relationship',statement:'互相猜忌',knownBy:'甲'});
+  await project.writeFile(last,'# 第三章\n\n'+answer);
+  await expect(develop(last,answer,'changed',{statement:'互相照料',knownBy:'乙',unknownTo:'乙'})).rejects.toThrow('同一时点');
+  const latest = await develop(last,answer,'reframed',{statement:'互相照料',unknownTo:'乙'});
+  expect(latest.knownBy).toBeUndefined();
+  const fixed = await transition('edit',{statement:'互相照顾，不说破'});
+  expect(fixed.evidence).toEqual(latest.evidence);
+  expect(fixed.thread).toBeUndefined();
+  await transition('deprecate');
+  expect(await sent()).not.toContain('互相猜忌');
+  await transition('restore');
+  expect(await sent()).toContain('互相猜忌');
+  await project.writeFile(last,'# 第三章\n\n这一切只是假装。\n\n'+answer);
+  expect((await project.state()).facts[0].needsCheck).toBe(true);
+});
 
 it('将兑现原句关联到先前的承诺，回写早章只取埋线处，撤回跟进保留原出处', async () => {
   await sendDraft();

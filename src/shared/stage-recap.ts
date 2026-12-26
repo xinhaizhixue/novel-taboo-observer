@@ -61,6 +61,19 @@ export function stageRecap(
       final = Math.max(idx, final);
     }
     if (final < 0) continue;
+    if (fact.evidence.some(source => source.turn)) {
+      const origins = fact.evidence.filter(s => !s.turn);
+      const start = Math.max(...origins.map(s => positions.get(s.filePath)!));
+      const milestones = new Map(fact.evidence.filter(s => s.turn || positions.get(s.filePath) === start)
+        .map(s => [s.filePath, s]));
+      for (const [at, point] of milestones) {
+        const page = rows.get(at);
+        if (page) page.facts.push({
+          fact: storyAt(fact, positions, at), quote: point.quote, sourceStart: point.start,
+        });
+      }
+      continue;
+    }
     const row = rows.get(ordered[final].path);
     const payoff = fact.evidence.find((source) => source.purpose === 'payoff');
     const source =

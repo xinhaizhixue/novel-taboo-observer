@@ -15,7 +15,9 @@ import type {
 import { STORY_GROUPS, THREADS, usableFact, type storyNotes } from '../shared/story';
 import { errorMessage } from '../lib/format';
 import { Modal } from './Modal';
-import { canLinkPayoff, storyOrder } from '../shared/story-range';
+import { canDevelop, canLinkPayoff, storyOrder } from '../shared/story-range';
+import { hasTurns } from '../shared/story-turns';
+import { StoryDevelopment, type Development } from './StoryDevelopment';
 import { Select } from './Select';
 
 type Note = ReturnType<typeof storyNotes>[number];
@@ -54,8 +56,15 @@ export function StoryForm({
     return project.facts.filter((fact) => canLinkPayoff(fact, passage, positions));
   }, [project.facts, project.files, passage]);
   const [payoff, choosePayoff] = useState<StoryFact>();
+  const earlierFacts = useMemo(() => {
+    if (!passage) return [];
+    const { positions } = storyOrder(project.files);
+    return project.facts.filter(fact => canDevelop(fact, passage, positions));
+  }, [project.facts, project.files, passage]);
+  const [development, develop] = useState<Development>();
   const outdated =
-    !!payoff && !payoffs.some((row) => row.id === payoff.id && row.updatedAt === payoff.updatedAt);
+    (!!payoff && !payoffs.some((row) => row.id === payoff.id && row.updatedAt === payoff.updatedAt)) ||
+    (!!development && !earlierFacts.some(row => row.id === development.item.id && row.updatedAt === development.item.updatedAt));
   const [draft, setDraft] = useState<StoryDraft>({
     category: item?.category || note?.category || category || 'character',
     subject: item?.subject || note?.subject || '',
@@ -95,6 +104,13 @@ export function StoryForm({
   };
   const confirm = async () => {
     if (pending || checking) return;
+    if (development) {
+      const { item, kind, now } = development;
+      if (passage && !outdated && now.statement.trim()) await onDecide({
+        ...viewScope(project), action: 'develop', id: item.id, updatedAt: item.updatedAt, passage, now, kind,
+      });
+      return;
+    }
     if (payoff) {
       if (passage && !outdated)
         await onDecide({
@@ -195,13 +211,17 @@ export function StoryForm({
               )}
             </section>
           )}
-          {(payoffs.length > 0 || payoff) && (
+          {(earlierFacts.length > 0 || development || payoffs.length > 0 || payoff) && (
             <label>
               这段原文
               <Select
                 aria-label="记录方式"
-                value={outdated ? 'stale' : payoff?.id || ''}
-                onChange={(e) => choosePayoff(payoffs.find((row) => row.id === e.target.value))}
+                value={outdated ? 'stale' : development ? 'change/' + development.item.id : payoff?.id || ''}
+                onChange={(e) => {
+                  const previous = earlierFacts.find(row => 'change/' + row.id === e.target.value);
+                  develop(previous ? { item: previous, kind: 'changed', now: { statement: '' } } : undefined);
+                  choosePayoff(payoffs.find((row) => row.id === e.target.value));
+                }}
                 entries={[
                   { value: '', label: '记一条新线索' },
                   ...(outdated ? [{ value: 'stale', label: '原记录有变，请重新选择', disabled: true }] : []),
@@ -209,11 +229,15 @@ export function StoryForm({
                     value: row.id,
                     label: '兑现 · ' + row.subject + ' · ' + row.statement.slice(0, 100),
                   })),
+                  ...earlierFacts.map(row => ({
+                    value: 'change/' + row.id,
+                    label: '记下变化 · ' + row.subject + ' · ' + row.statement.slice(0, 100),
+                  })),
                 ]}
               />
             </label>
           )}
-          {payoff ? (
+          {development ? <StoryDevelopment value={development} onChange={develop} /> : payoff ? (
             <section>
               <strong>
                 {STORY_GROUPS[payoff.category]} · {payoff.subject}
@@ -224,7 +248,8 @@ export function StoryForm({
                   {chapterLabel(entry.filePath)} · 原记录依据<p>{entry.quote}</p>
                 </blockquote>
               ))}
-              <p className="muted">关联后标为已兑现。保留原记录和所选原句，可以从故事资料改回待回收。</p>
+              <p className="muted">关联后标为已兑现。{hasTurns(payoff) ? '保留此前的变化。如果又有约定，请选新原句记下变化。'
+                : '保留原记录和所选原句，可以从故事资料改回待回收。'}</p>
             </section>
           ) : writable ? (
             <>
@@ -346,7 +371,7 @@ export function StoryForm({
               {chapterLabel(passage.filePath)} · 所选原句<p>{passage.quote}</p>
             </blockquote>
           )}
-          {writable && !payoff && (
+          {writable && !payoff && !development && (
             <label className="check-line">
               <input
                 type="checkbox"
@@ -355,6 +380,11 @@ export function StoryForm({
               />
               先存疑，不作为写作依据
             </label>
+          )}
+          {action === 'edit' && item && hasTurns(item) && (
+            <p className="muted">{draft.replaceEvidence ?
+              '重新指定出处会以新记录取代这条变化经过。要保留原有经过，可以先停用旧记录。' :
+              '这里只修正最近一次的说法。要记录之后发生的事，请在正文选中原句，点“记下线索”，再选“记下变化”。'}</p>
           )}
           {action === 'edit' && removing && (
             <p className="muted">将解除兑现处的关联，重新核对原出处。正文保持原样。</p>
@@ -503,7 +533,7 @@ export function StoryForm({
               (!!preview && !preview.rows?.length) ||
               pending ||
               outdated ||
-              (!payoff &&
+              (development ? !development.now.statement.trim() : !payoff &&
                 (!draft.subject.trim() ||
                   !draft.statement.trim() ||
                   (!!draft.replaceEvidence && (!draft.filePath || !draft.quote?.trim()))))
@@ -513,6 +543,8 @@ export function StoryForm({
               ? '检查中…'
               : pending
               ? '保存中…'
+              : development
+              ? '确认这次变化'
               : payoff
               ? '确认已兑现'
               : adding || impact

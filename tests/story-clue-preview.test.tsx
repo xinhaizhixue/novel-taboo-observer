@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StoryPanel } from '../src/components/StoryPanel';
+import { SelectionNote } from '../src/components/StoryForm';
 import type { ProjectState, WorkbenchApi } from '../src/shared/types';
 
 let root: Root, host: HTMLDivElement, original: WorkbenchApi;
@@ -54,6 +55,37 @@ async function display(hash = 'latest', dirty?: string) {
     )
   );
 }
+
+it('正文选中处可承接一条旧记录，确认时仅交本次变化和原句，不自动抄用知情人', async () => {
+  const state = project();
+  state.facts.push({
+    id:'one', updatedAt:'before', status:'author-confirmed', category:'relationship',
+    subject:'窗边', statement:'先前情况', knownBy:'甲',
+    evidence:[{ filePath:file, quote:'前文。', start:0, end:3, hash:'latest' }],
+  });
+  const selected = { filePath:file, quote, start:3, end:3 + quote.length, hash:'latest' };
+  const saved = vi.fn();
+  await act(async()=>root.render(
+    <SelectionNote passage={selected} project={state} close={()=>{}} onSaved={saved} />
+  ));
+  const click = (selector:string) => act(async()=>document.querySelector<HTMLButtonElement>(selector)!.click());
+  await click('button[aria-label="记录方式"]');
+  await click('.story-form [role="option"]:last-child');
+  expect(document.body.textContent).toContain('先前情况');
+  expect(document.body.textContent).toContain('这时知情');
+  await click('button[aria-label="发生的变化"]');
+  await click('.story-form [role="option"]:nth-child(2)');
+  const area = document.querySelector<HTMLTextAreaElement>('.story-form textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,'新的情况');
+    area.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await click('.story-form .primary');
+  expect(decideStory).toHaveBeenCalledWith(expect.objectContaining({
+    action:'develop',kind:'reversed',id:'one',updatedAt:'before',passage:selected,now:{statement:'新的情况'},
+  }));
+  expect(saved).toHaveBeenCalled();
+});
 async function open() {
   expect(readFile).not.toHaveBeenCalled();
   const press = async (label: string) =>

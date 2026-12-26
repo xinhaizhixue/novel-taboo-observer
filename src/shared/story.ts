@@ -1,4 +1,5 @@
 import { contextualMemory } from './story-awareness.js';
+import { datedResolution, hasTurns, validSequence } from './story-turns.js';
 import { visibleQuote } from './manuscript.js';
 import { compareNaturalPath } from './natural-sort.js';
 import type { ProjectState, StoryFact, ReadingSource } from './types.js';
@@ -137,7 +138,8 @@ export function factWithCurrentEvidence(
   digest?: (text: string) => string
 ): StoryFact {
   let evidence = fact.evidence ?? [];
-  const strict = contextualMemory(fact);
+  const changing = hasTurns(fact);
+  const strict = contextualMemory(fact) || changing;
   let unsure = (strict || fact.status === 'text-explicit') && !evidence.length;
   let malformed = false;
   let paid = -1;
@@ -200,6 +202,7 @@ export function factWithCurrentEvidence(
       end: start + quote.length,
     };
   }
+  if (!unsure && changing && !validSequence({ ...fact, evidence })) unsure = true;
   if (!unsure && paid >= 0) {
     const at = evidence[paid];
     unsure =
@@ -233,7 +236,7 @@ export function usableFact(item: StoryFact) {
 export function threadLabel(fact: StoryFact) {
   if (!fact.thread) return '';
   if (fact.needsCheck) return '跟进待核对';
-  if (fact.thread === 'resolved' && !fact.evidence?.some((row) => row.purpose === 'payoff'))
+  if (fact.thread === 'resolved' && !datedResolution(fact))
     return '全书已兑现 · 未标时点';
   return THREADS[fact.thread];
 }

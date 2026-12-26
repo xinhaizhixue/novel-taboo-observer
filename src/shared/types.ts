@@ -178,6 +178,8 @@ export interface ObserverComment {
   updatedAt: string;
 }
 
+export type StoryTurn = 'changed' | 'reversed' | 'fulfilled' | 'expired' | 'reframed' | 'renewed';
+export type StoryMoment = Pick<StoryFact, 'statement' | 'when' | 'knownBy' | 'unknownTo' | 'thread'>;
 export interface StoryFact {
   knownBy?:string;
   unknownTo?:string;
@@ -186,7 +188,8 @@ export interface StoryFact {
   subject: string;
   statement: string;
   status: FactStatus;
-  evidence: Array<{ filePath: string; quote: string; start?: number; end?: number; hash?:string; paragraphHash?:string; unversioned?:true; purpose?:'payoff'; sourceRemoved?:boolean }>;
+  evidence: Array<{ filePath: string; quote: string; start?: number; end?: number; hash?:string; paragraphHash?:string; unversioned?:true; purpose?:'payoff'; sourceRemoved?:boolean;
+    turn?: {kind: StoryTurn; before: StoryMoment} }>;
   sourceNote?:string;
   needsCheck?:boolean;
   when?:string;
@@ -206,6 +209,7 @@ export interface StoryDraft {
 export type StoryDecision={projectRoot:string;workId?:string}&(
   | {action:'add';draft:StoryDraft}
   | {action:'payoff';id:string;updatedAt:string;passage:Passage}
+  | {action:'develop';id:string;updatedAt:string;passage:Passage;kind:StoryTurn;now:Omit<StoryMoment,'thread'>}
   | {action:'ignore'|'reconsider';note:string}
   | {action:'edit'|'deprecate'|'restore';id:string;updatedAt:string;impactKey:string;
      draft:StoryDraft;reason?:string;retcon?:boolean;createTask?:boolean}

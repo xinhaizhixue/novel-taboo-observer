@@ -17,6 +17,7 @@ import { errorMessage } from '../lib/format';
 import { StoryForm, type Change } from './StoryForm';
 import { firstAppearance, placement, storyAt, storyOrder } from '../shared/story-range';
 import { Select } from './Select';
+import { TURN_NAMES } from '../shared/story-turns';
 
 type Section = '全部' | '待回收' | '需核对' | '已停用' | StoryFact['category'];
 export interface StoryBookmark {
@@ -492,8 +493,14 @@ export function StoryPanel({
               <p>{item.statement}</p>
               {(item.knownBy || item.unknownTo) && <p>{perspective(item)}</p>}
               {item.evidence.map((entry, i) => (
+                <div key={i}>
+                {entry.turn && <details>
+                  <summary>{TURN_NAMES[entry.turn.kind]}之前 · {entry.turn.before.statement.slice(0, 52)}</summary>
+                  <p>{entry.turn.before.statement}</p>
+                  {entry.turn.before.when && <time>{entry.turn.before.when}</time>}
+                  {perspective(entry.turn.before) && <p>{perspective(entry.turn.before)}</p>}
+                </details>}
                 <button
-                  key={i}
                   className="source-jump"
                   title={entry.filePath}
                   disabled={entry.sourceRemoved}
@@ -509,11 +516,12 @@ export function StoryPanel({
                   }
                 >
                   {entry.sourceRemoved && '原稿已移走 · '}
-                  {entry.purpose === 'payoff' ? '兑现处 · ' : ''}
+                  {entry.turn ? TURN_NAMES[entry.turn.kind] + ' · ' : entry.purpose === 'payoff' ? '兑现处 · ' : ''}
                   {entry.hash && '原稿 ' + entry.hash.slice(0, 8) + ' · '}
                   {chapterLabel(entry.filePath)} · <q>{entry.quote}</q>
                   {!entry.sourceRemoved && <ArrowUpRight size={14} />}
                 </button>
+                </div>
               ))}
               {item.change && (
                 <details>
