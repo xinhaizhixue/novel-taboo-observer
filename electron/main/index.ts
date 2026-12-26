@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { existsSync,readFileSync } from 'node:fs';
 import { WritingWorkshop } from './study/workshop.js';
 import { Notebooks } from './study/notebooks.js';
+import { studyInbox } from './study/inbox.js';
 import { PRODUCT_NAME } from '../../src/shared/constants.js';
 import { WorkbenchController } from './controller.js';
 import { confirmEditorForClose, ShutdownCoordinator } from './shutdown.js';
@@ -16,11 +17,15 @@ const packagedData = path.join(app.getPath('appData'), '禁忌观察者');
 const legacyData = app.isPackaged && existsSync(packagedData) ? packagedData : developmentData;
 // A separate validation bundle must never reopen the author's daily library on double-click.
 const variant = app.isPackaged && JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).xuzhouVariant;
-const qualityBuild = variant === 'quality';
+const studyId = typeof variant === 'string' && /^study-[a-z0-9]{1,16}$/.test(variant) ? variant.slice(6) : '';
+if (typeof variant === 'string' && variant.startsWith('study-') && !studyId)
+  throw new Error('独立试写版标识无效，未打开作品库。');
+const qualityBuild = variant === 'quality' || !!studyId;
 const isolatedBuild = variant === 'validation' || qualityBuild;
-if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', isolatedBuild
+if (studyId) app.setPath('userData', path.join(app.getPath('appData'), '叙舟-独立试写-' + studyId));
+else if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', isolatedBuild
   ? path.join(app.getPath('appData'), qualityBuild ? '叙舟-写作质量验收' : '叙舟-本机验收') : legacyData);
-app.setName(qualityBuild ? '叙舟深度验收' : PRODUCT_NAME);
+app.setName(studyId ? '叙舟试写-' + studyId : qualityBuild ? '叙舟深度验收' : PRODUCT_NAME);
 let workshop: WritingWorkshop | undefined;
 const iconPath = path.join(currentDir, '../../../assets/icon.png');
 let controller: WorkbenchController;
@@ -195,11 +200,12 @@ if (!hasSingleInstanceLock) {
     controller.register();
     if (qualityBuild) {
       const service = workshop = new WritingWorkshop(new Notebooks(path.join(app.getPath('userData'), '试写')));
-      for (const method of ['state','register','start','stop','attach','judge','combine'] as const) {
+      for (const method of ['state','register','start','stop','attach','judge','combine','inbox'] as const) {
         ipcMain.handle('study:'+method, (event, ...args: unknown[])=>{
           const sender = mainWindow?.webContents;
           if (!sender || event.sender !== sender || event.senderFrame !== sender.mainFrame || !sender.getURL().startsWith('file:'))
             throw new Error('请从试写窗口发起。');
+          if (method === 'inbox') return studyInbox(app.getPath('userData'), args[0], args[1]);
           return Reflect.apply(service[method], service, args);
         });
       }

@@ -8,7 +8,7 @@ import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
 import { JudgeControls,ModelReadings } from './ModelReadings';
-import { AttemptView, BriefEditor, BriefView, stateLabel } from './StudyPages';
+import { AttemptView, BriefEditor, BriefView, Inbox, stateLabel } from './StudyPages';
 import './workshop.css';
 
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
@@ -130,6 +130,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 label={`原生对话证据 · 已核对 ${book.items.filter(x => x.native).length} 篇`}
               >
                 <p>选入本机对话记录。按本组题意和资料摘要核对，只供对读，不写入作品。</p>
+                <Inbox key={book.id} inbox={api.inbox} kind="native" disabled={disabled}
+                  onSelect={text => void receive(() => api.attach(book.id, text))} />
                 <input aria-label="选入原生对话证据" type="file" disabled={disabled} accept=".json" onChange={e=>{
                   const f=e.currentTarget.files?.[0];
                   e.currentTarget.value='';
@@ -170,6 +172,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
           )}
           {editing ? (
             <BriefEditor
+              inbox={api.inbox}
               creating={busy}
               onRegister={(title, raw) => {
                 setNumber('');

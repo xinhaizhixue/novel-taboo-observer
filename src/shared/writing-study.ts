@@ -272,6 +272,7 @@ export interface StudyOrder {
   retry?: boolean;
 }
 export interface StudyApi {
+  inbox?(kind: 'brief' | 'native', name?: string): Promise<{ folder: string; names: string[] } | { text: string }>;
   state(id?: string): Promise<StudyStatus>;
   register(title: string, source: string): Promise<StudyStatus>;
   start(order: StudyOrder): Promise<StudyStatus>;

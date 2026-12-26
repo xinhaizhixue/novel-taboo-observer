@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BatchPreview } from '../src/components/study/BatchPreview';
-import { AttemptView } from '../src/components/study/StudyPages';
+import { AttemptView, BriefEditor } from '../src/components/study/StudyPages';
 import { Workshop } from '../src/components/study/Workshop';
 import { ModelReadings } from '../src/components/study/ModelReadings';
 import {
@@ -40,6 +40,27 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
+it('试写委托在本机解码并预览，拒绝损坏和超限输入，不能覆盖已填内容或自动封存', async () => {
+  const register = vi.fn();
+  await act(async () => root.render(<BriefEditor creating={false} onRegister={register} />));
+  const input = holder.querySelector<HTMLInputElement>('input[type=file]')!;
+  const load = async (data: Uint8Array, size = data.length) => {
+    Object.defineProperty(input, 'files', { configurable: true, value: [{ size, arrayBuffer: async () => data.buffer }] });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  await load(new Uint8Array([255]));
+  expect(holder.textContent).toContain('请选入 UTF-8');
+  await load(new Uint8Array(), 2_400_001);
+  expect(holder.textContent).toContain('文件过大');
+  await load(new TextEncoder().encode('缺少题头'));
+  expect(holder.querySelector('textarea')?.value).toBe('');
+  const text = '【试写】01 临时\n【要求】检查格式\n【前文】这是测试用的前文。';
+  await load(new TextEncoder().encode(text));
+  expect(holder.textContent).toContain('前文 1 章');
+  expect(holder.querySelector('textarea')?.value).toBe(text);
+  expect(holder.querySelector('input[type=file]')).toBeNull();
+  expect(register).not.toHaveBeenCalled();
+});
 it('原生对话证据由可聚焦按钮展开，核对计数变化不丢焦点，原文按轮次单独打开', async () => {
   const book = single();
   const status: StudyStatus = { books: [book], book, available: ['D'] };
@@ -275,4 +296,19 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   expect(holder.textContent).toContain('存稿待核对');
   await click('收起全文与意见');
   expect(holder.textContent).not.toContain('指代更清楚');
+});
+
+it('待选委托须点名选取，可改名称，核对按钮之外不封存', async () => {
+  const text = '【试写】01 临时\n【要求】核验';
+  const inbox: NonNullable<StudyApi['inbox']> = async (_kind, name) =>
+    name ? { text } : { folder: '本机', names: ['第一组.txt'] };
+  const register = vi.fn();
+  await act(async () => root.render(<BriefEditor creating={false} onRegister={register} inbox={inbox} />));
+  await click('查看本机待选材料');
+  expect(holder.querySelector('textarea')!.value).toBe('');
+  await click('预览 第一组.txt');
+  expect(holder.querySelector('textarea')!.value).toBe(text);
+  expect(register).not.toHaveBeenCalled();
+  await click('核对并封存在本机');
+  expect(register).toHaveBeenCalledWith('第一组', text);
 });

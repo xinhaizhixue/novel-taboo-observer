@@ -119,6 +119,7 @@ if(process.argv.includes('--xuzhou-reading-check')){
 
 if (process.argv.includes('--xuzhou-quality')) {
   const study: import('../../src/shared/writing-study.js').StudyApi = {
+    inbox: (kind, name) => ipcRenderer.invoke('study:inbox', kind, name),
     state: id => ipcRenderer.invoke('study:state', id),
     register: (title, source) => ipcRenderer.invoke('study:register', title, source),
     start: order => ipcRenderer.invoke('study:start', order),

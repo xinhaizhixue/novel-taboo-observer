@@ -5,7 +5,7 @@ import { revisionReading } from '../../shared/reading-votes';
 import { RevisionEvidence } from '../RevisionEvidence';
 import { Disclosure } from '../Disclosure';
 import {
-  methodLabels, parseBriefs, studyFrame, type StudyAttempt, type StudyItem, type StudyStep, type WritingBrief,
+  methodLabels, parseBriefs, studyFrame, type StudyApi, type StudyAttempt, type StudyItem, type StudyStep, type WritingBrief,
 } from '../../shared/writing-study';
 import { hanCharacters, manuscriptCharacters, manuscriptSize, nonSpaceCharacters } from '../../shared/manuscript';
 
@@ -16,21 +16,82 @@ export const stateLabel: Record<StudyAttempt['state'], string> = {
   failed: '失败',
   cancelled: '已停止',
 };
+export function Inbox({ inbox, kind, disabled, onSelect }: {
+  inbox: StudyApi['inbox'];
+  kind: 'brief' | 'native';
+  disabled: boolean;
+  onSelect(text: string, name: string): void;
+}) {
+  const [files, setFiles] = useState<{ folder: string; names: string[] }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  if (!inbox) return null;
+  const open = async (name?: string) => {
+    setError('');
+    setLoading(true);
+    try {
+      const response = await inbox(kind, name);
+      if ('names' in response) setFiles(response);
+      else if (name) onSelect(response.text, name);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <div>
+    <button disabled={disabled || loading} onClick={() => void open()}>{files ? '刷新待选材料' : '查看本机待选材料'}</button>
+    {files && <>
+      <p>{files.folder} · {kind === 'brief' ? '纯文本 .txt，选入后先预览' : '对话回执 .json，选入后核对来源'}</p>
+      {files.names.length === 0 && <p>还没有可选的文件。</p>}
+      {files.names.map(name => <button key={name} disabled={disabled || loading}
+        onClick={() => void open(name)}>{kind === 'brief' ? '预览 ' : '核对回执 '}{name}</button>)}
+    </>}
+    {error && <p role="alert" className="study-bad">{error}</p>}
+  </div>;
+}
+
 export function BriefEditor({
   creating,
   onRegister,
+  inbox,
 }: {
   creating: boolean;
   onRegister: (title: string, raw: string) => void;
+  inbox?: StudyApi['inbox'];
 }) {
   const [title, setTitle] = useState('');
   const [raw, setRaw] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const [source, setSource] = useState('');
+  function preview(text: string, name: string) {
+    parseBriefs(text);
+    setRaw(previous => previous || text);
+    setFileError('');
+    setSource(name);
+    setTitle(previous => previous || name?.replace(/\.[^.]+$/, '') || '');
+  }
+  async function importText(file: File) {
+    setLoading(true);
+    setFileError('');
+    try {
+      if (file.size > 2_400_000) throw Error('文件过大，请分批选入。');
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      preview(text, file.name);
+    } catch (error) {
+      setFileError(error instanceof TypeError ? '请选入 UTF-8 纯文本。' : (error as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
   let confirmation = '',
     invalid = '';
   if (raw) {
     try {
       const entries = parseBriefs(raw);
-      confirmation = entries.length + ' 篇 · ' + entries.map((x) => x.number + ' ' + x.title).join('、');
+      confirmation = entries.length + ' 篇 · ' + entries.map((x) => x.number + ' ' + x.title +
+        (x.history.length ? '（前文 ' + x.history.length + ' 章）' : '')).join('、');
     } catch (e) {
       invalid = String((e as Error).message);
     }
@@ -49,12 +110,24 @@ export function BriefEditor({
         试写名称
         <input placeholder="给这一批起个名字" value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
+      {!raw && <label>
+        从本机选入题目和前文（可选，UTF-8 纯文本）
+        <input type="file" accept=".txt,.md" disabled={loading || creating} onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (file) void importText(file);
+        }} />
+      </label>}
+      {!raw && <Inbox inbox={inbox} kind="brief" disabled={loading || creating} onSelect={preview} />}
+      {source && <p>选入 {source} · {raw.length.toLocaleString()} 字符</p>}
+      {fileError && <div role="alert" className="study-bad">{fileError}</div>}
       <label>
         题目和作品资料
         <textarea
+          disabled={loading || creating}
           spellCheck={false}
           value={raw}
-          onChange={(e) => setRaw(e.target.value)}
+          onChange={(e) => { setFileError(''); setSource(''); setRaw(e.target.value); }}
           placeholder={
             '【试写】01 书名\n【要求】你想让读者经历什么？\n【资料】人物、世界和作者约定（可选）\n【前文】每章一段，可重复\n【原稿】要接着写或修改的正文（可选）'
           }
@@ -71,7 +144,7 @@ export function BriefEditor({
       </p>
       <button
         className="study-main"
-        disabled={creating || !confirmation || !title.trim()}
+        disabled={loading || creating || !confirmation || !title.trim()}
         onClick={() => onRegister(title, raw)}
       >
         核对并封存在本机
