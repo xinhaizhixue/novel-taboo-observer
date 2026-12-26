@@ -256,6 +256,8 @@ export interface NativeSource {
   number: string;
   thread: string;
   briefHash: string;
+  /** Prior to the two prose deliveries. Material fingerprints show availability, not proof of reading. */
+  lookup?: { turn: NativeTurn; history: string[] };
   turns: [NativeTurn, NativeTurn];
 }
 export interface StudyItem {

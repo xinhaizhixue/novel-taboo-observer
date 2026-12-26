@@ -320,7 +320,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     <p>原生第 {item.conversation.ordinal} 章 · {item.conversation.turn.hash.slice(0,12)}</p>
                     <p>{item.conversation.turn.text}</p>
                   </Disclosure>}
-                  {item.native && <Disclosure label="原生对话 · 已核对两轮答复">
+                  {item.native && <Disclosure label={item.native.lookup ? '原生对话 · 已核对查阅回执和两次交稿' : '原生对话 · 已核对两轮答复'}>
+                    {item.native.lookup && (
+                      <Disclosure label={'查阅答复 · 可用前文 ' + item.native.lookup.history.length + ' 章'}>
+                        <p>已对照每章内容与顺序。能查阅不代表实际读过。查阅答复不会作为小说交给读者。</p>
+                        <article>{item.native.lookup.turn.text}</article>
+                      </Disclosure>
+                    )}
                     {item.native.turns.map((x, k) => (
                       <Disclosure key={x.id} label={`${k ? '自主修订' : '首次交稿'} · ${x.model} · ${x.effort} · ${x.hash.slice(0,12)}`}>
                         <article>{x.text}</article>

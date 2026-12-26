@@ -20,6 +20,7 @@ export const nativeSchema = z
     number: z.string().min(1).max(32),
     thread: id,
     briefHash: digest,
+    lookup: z.object({ turn: nativeTurn, history: z.array(digest).min(1) }).strict().optional(),
     turns: z.tuple([nativeTurn, nativeTurn]),
   })
   .strict();
@@ -30,6 +31,7 @@ export function checkSources(book: StudyNotebook) {
   for (const { brief, hash, native } of book.items) {
     if (!native) continue;
     const [a, b] = native.turns;
+    const lookup = native.lookup;
     if (
       brief.series || book.items.some(item => item.conversation) ||
       brief.mode !== 'continue' ||
@@ -39,7 +41,16 @@ export function checkSources(book: StudyNotebook) {
       a.effort !== b.effort
     )
       throw Error('原生答复与本组材料、题号或运行条件不符。');
-    for (const key of [native.thread, a.id, b.id]) {
+    if (lookup) {
+      const { history, turn } = lookup;
+      requireEditableText(turn.text);
+      if (!turn.text.trim() || turn.hash !== hashText(turn.text) ||
+          turn.model !== a.model || turn.effort !== a.effort ||
+          history.length !== brief.history.length ||
+          history.some((h, n) => h !== hashText(brief.history[n])))
+        throw Error('前文次序、查阅记录或模型条件与本轮不一致。');
+    }
+    for (const key of [native.thread, a.id, b.id, ...(lookup ? [lookup.turn.id] : [])]) {
       if (known.has(key)) throw Error('对话或交稿轮次重复。');
       known.add(key);
     }

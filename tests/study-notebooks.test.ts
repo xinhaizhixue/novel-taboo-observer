@@ -173,3 +173,32 @@ it('导入对话逐项核对两轮与材料摘要，不允许覆盖、换题、�
   await expect(api.attach(book.id, JSON.stringify([source]))).rejects.toThrow('不能替换');
   expect(await readdir(root)).toEqual([book.id + '.json']);
 });
+
+it('查阅答复按可用前文逐章核验，不能冒充首次交稿，原件或运行条件变更时拒绝', async () => {
+  const { WritingWorkshop } = await import('../electron/main/study/workshop');
+  const { sampleOf, readingPasses } = await import('../src/shared/study-reading');
+  const { randomUUID } = await import('node:crypto');
+  const { store, book, file } = await setup();
+  const api = new WritingWorkshop(store);
+  const make = (text: string) => ({id: randomUUID(), model: 'demo', effort: 'high', text, hash: hashText(text)});
+  const turns = [make('首稿'), make('定稿')];
+  const turn = make('只读笔记');
+  const source = {number: '01', thread: randomUUID(), briefHash: book.items[0].hash, turns};
+  const lookup = { turn, history: [hashText('上文')] };
+  const old = await readFile(file, 'utf8');
+  for (const wrong of [
+    { history: [hashText('假章')] }, { history: [hashText('上文'), hashText('多一章')] },
+    { turn: { ...turn, text: '篡改' } }, { turn: turns[0] },
+    { turn: { ...turn, model: 'other' } }, { turn: { ...turn, effort: 'medium' } },
+  ]) {
+    await expect(api.attach(book.id, JSON.stringify([{...source, lookup: {...lookup, ...wrong}}]))).rejects.toThrow();
+    expect(await readFile(file, 'utf8')).toBe(old);
+  }
+  await api.attach(book.id, JSON.stringify([{...source, lookup}]));
+  const item = (await store.get(book.id)).items[0];
+  expect(item.native?.lookup).toEqual(lookup);
+  expect(sampleOf(item,'N0')?.text).toContain('首稿');
+  expect(sampleOf(item,'N0')?.text).not.toContain(turn.text);
+  expect(sampleOf(item,'N')?.text).toContain('定稿');
+  expect(readingPasses('traceNative')).toBe(2);
+});

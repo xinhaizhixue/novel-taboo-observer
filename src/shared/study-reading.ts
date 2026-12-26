@@ -69,6 +69,7 @@ export const pairings = {
   lookup: ['noLookup', 'D'],
   pursue: ['D','traceLookup'],
   tracePlain: ['noLookup','traceLookup'],
+  traceNative: ['N0', 'traceLookup'],
   preference: ['noPreference', 'D'],
   memory: ['noMemory', 'D'],
   trial: ['E0', 'trial'],
@@ -111,7 +112,7 @@ export function readingPasses(key: Pairing, version?: string) {
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
-    'pursue', 'tracePlain'].includes(key) ? 2 : 1;
+    'pursue', 'tracePlain', 'traceNative'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;
@@ -235,6 +236,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
 }
 export type SampleText = NonNullable<ReturnType<typeof sampleOf>>;
 export function pairOf(item: StudyItem, key: Pairing) {
+  if (key === 'traceNative' && !item.native?.lookup) return;
   if (key === 'handover' && (!item.conversation?.map || item.conversation.ordinal !== 1)) return;
   const [first, second] = pairings[key].map((x) => sampleOf(item, x));
   if (!first?.text || !second?.text || first.model !== second.model || first.effort !== second.effort) return;

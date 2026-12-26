@@ -37,6 +37,7 @@ export const batchTitles = {
   discussReading: '盲读 · 共创首稿、定稿与讨论继承',
   traceTrial: '长篇补读 · 直接写、查原句、追查变化',
   traceReadings: '盲读 · 追查变化与原查找、无补读',
+  traceClient: '盲读 · 原生查阅与追查变化初稿、各自定稿',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -68,6 +69,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   exploreProcess: ['picked', 'absorbed', 'recast', 'plain'],
   discussReading: ['coauthorInitial', 'coauthor', 'handover'],
   traceReadings: ['pursue','tracePlain','lookup'],
+  traceClient: ['traceNative', 'native'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
