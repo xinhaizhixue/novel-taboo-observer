@@ -29,6 +29,7 @@ export function StylePanel({
   const [profile, setProfile] = useState<AuthorProfile>();
   const chapters = useMemo(() => preferenceChapters(project), [project.files, project.chapterKeys]);
   const [chapter, setChapter] = useState('');
+  const [focus, setFocus] = useState<NonNullable<AuthorStyleRule['focus']>>('book');
   const [draftText, setDraftText] = useState<string>();
   const [category, setCategory] = useState('preference');
   const [editing, setEditing] = useState<AuthorStyleRule | 'new'>();
@@ -112,10 +113,10 @@ export function StylePanel({
         ...Array.from(chapters, ([key, path]) => ({ label: '仅' + chapterLabel(path), value: key })),
       ]
     : [];
-  const notice = (key?: string) =>
-    key && chapters.has(key)
+  const notice = (key?: string, person?: string) =>
+    (person ? '只用于「' + person + '」。' : '') + (key && chapters.has(key)
       ? '仅在「' + chapterLabel(chapters.get(key)!) + '」作为本轮目标时采用。'
-      : '已在这部作品中采用。';
+      : '已在这部作品中采用。');
   const failure = error && (
     <p className="form-error" role="alert">
       {error}
@@ -161,6 +162,7 @@ export function StylePanel({
             onClick={() => {
               setError('');
               setChapter('');
+              setFocus('book');
               setCategory('preference');
               setEditing('new');
             }}
@@ -189,6 +191,7 @@ export function StylePanel({
             onEdit={(rule) => {
               setError('');
               setChapter(rule.chapterKey ?? '');
+              setFocus(rule.focus ?? 'book');
               setCategory(rule.category);
               setEditing(rule);
             }}
@@ -200,7 +203,7 @@ export function StylePanel({
               void change(
                 () =>
                   api.upsertStyleRule({ id: rule.id, updatedAt: rule.updatedAt, status }, viewScope(project)),
-                status === 'confirmed' ? notice(rule.chapterKey) : '这条规则不再生效。'
+                status === 'confirmed' ? notice(rule.chapterKey, rule.person) : '这条规则不再生效。'
               )
             }
           />
@@ -241,6 +244,15 @@ export function StylePanel({
               const adopt = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'adopt';
               const status = adopt ? 'confirmed' : edit?.status ?? 'confirmed';
               const text = String(data.get('text') || '').trim();
+              const person = focus === 'person' ? String(data.get('person') || '').trim() : undefined;
+              if (focus === 'person' && !person) {
+                setError('写下这条要求只适用的人物名或称呼。');
+                return;
+              }
+              if (focus === 'taste' && chapter) {
+                setError('如要把单章写法记为长期审美，请先将适用范围改为整部作品。');
+                return;
+              }
               if (!text) {
                 setError('请写下想保留或改变的地方。');
                 return;
@@ -269,11 +281,13 @@ export function StylePanel({
                       text,
                       status,
                       chapterKey: chapter,
+                      focus,
+                      person,
                       evidence,
                     },
                     viewScope(project)
                   ),
-                status === 'confirmed' ? notice(chapter) : '已保存，尚未启用。'
+                status === 'confirmed' ? notice(chapter, person) : '已保存，尚未启用。'
               );
             }}
           >
@@ -299,6 +313,30 @@ export function StylePanel({
                 }}
               />
             </label>
+            <label>
+              这是谁的写法
+              <Select
+                aria-label="偏好适用对象"
+                value={focus}
+                onChange={(event) => {
+                  setFocus(event.target.value as NonNullable<AuthorStyleRule['focus']>);
+                  setError('');
+                }}
+              >
+                <option value="book">这本书的写法</option>
+                <option value="person">只给一个人物</option>
+                <option value="taste">我的长期审美</option>
+              </Select>
+            </label>
+            {focus === 'person' && (
+              <label>
+                人物名或称呼
+                <input name="person" defaultValue={edit?.person} maxLength={80} placeholder="只约束这个人物，不影响旁人和叙述" />
+              </label>
+            )}
+            {focus === 'taste' && (
+              <p className="preference-note">仅在本书生效。其他作品不会自动使用，想带去另一本时可单独导出。</p>
+            )}
             {edit && !readablePreference({ ...edit, text: draftText ?? edit.text }) && (
               <p className="preference-note">删去临时编号，只留下具体写法和例外。原话可在下方核对。</p>
             )}

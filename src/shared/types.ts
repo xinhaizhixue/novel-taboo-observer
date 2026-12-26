@@ -269,6 +269,9 @@ export interface StyleProposal {
 }
 
 export interface AuthorStyleRule {
+  /** Explicit author attribution, never inferred from a single edit or applied across books. */
+  focus?: 'book' | 'person' | 'taste';
+  person?: string;
   /** Missing means the whole active work. A removed chapter never falls back to a global rule. */
   chapterKey?:string;
   /** A projected candidate. Only an author's decision creates a saved rule. */

@@ -38,6 +38,77 @@ const target = (file: string) => ({
   writePaths: [file],
   readPaths: [file === one ? two : one],
 });
+it('同文可分给两个人。限定章节和人物要同时生效，停用后不借用另一个人的依据', async () => {
+  const text = '跟生人生气，只说半句话。';
+  const item = { focus: 'person' as const, text, category: 'voice' as const, status: 'confirmed' as const };
+  await profile.upsert({ ...item, person: '甲', evidence: ['这项依据不用发给写手'] });
+  const both = await profile.upsert({ ...item, person: '乙', chapterKey: one });
+  expect(both.schemaVersion).toBe(3);
+  expect(both.rules).toHaveLength(2);
+  const joint = JSON.parse(await rules(one)).authorProfileSnapshot;
+  expect(joint.voice).toContain('不必让这个人物出场');
+  expect(joint.rules.map((r: { onlyFor: string }) => r.onlyFor)).toEqual(['甲', '乙']);
+  expect(joint.rules[1].filePath).toBe(one);
+  expect(await rules(two)).not.toContain('这项依据');
+  expect(await rules(two)).not.toContain('乙');
+  const first = both.rules.find((row) => row.person === '甲')!;
+  const saved = await profile.upsert({ id: first.id, updatedAt: first.updatedAt, status: 'rejected' });
+  expect(saved.rules.find((row) => row.id === first.id)?.person).toBe('甲');
+  expect(await rules(two)).toBe('');
+  expect(await rules(one)).toContain('乙');
+  const next = saved.rules.find((row) => row.id === first.id)!;
+  await profile.upsert({ id: next.id, updatedAt: next.updatedAt, status: 'confirmed' });
+  expect(await rules(two)).toContain('甲');
+  await expect(profile.upsert({ ...item, person: '甲' })).rejects.toThrow('已经有');
+});
+it('导出仅保留人物限定，导入待选原文不得自动用于另一部。长期审美也须本人确认', async () => {
+  const saved = await profile.upsert({ focus: 'person', person: '留在原书的人', text: local, status: 'confirmed' });
+  await profile.upsert({ focus: 'taste', text: common, status: 'confirmed' });
+  expect(await rules(one)).toContain('authorTaste');
+  const dest = path.join(dir, 'portable.json');
+  await profile.exportFile(dest);
+  const shared = await readFile(dest, 'utf8');
+  expect(shared).not.toContain('留在原书的人');
+  expect(shared).not.toContain(saved.rules[0].id);
+  await project.create({ root: path.join(dir, 'another'), kind: 'novel', title: '另一部' });
+  expect((await profile.get()).rules).toHaveLength(0);
+  const imported = await profile.importFile(dest);
+  expect(imported.rules.map((r) => r.status)).toEqual(['candidate','candidate']);
+  expect(authorGuidance(project.activeManifest).content).toBe('');
+  const actor = imported.rules.find((r) => r.focus === 'person')!;
+  const use = { id: actor.id, updatedAt: actor.updatedAt, status: 'confirmed' as const };
+  await expect(profile.upsert(use)).rejects.toThrow('指明');
+  await profile.upsert({ ...use, person: '新人物' });
+  const content = authorGuidance(project.activeManifest).content;
+  expect(content).toContain('新人物');
+  expect(content).not.toContain(common);
+});
+it('不把损坏的人物范围或单章偏好当成长期审美', async () => {
+  const base = { text: common, status: 'confirmed' as const };
+  for (const person of ['', ' ', '甲\n乙', '甲'.repeat(81), undefined]) {
+    await expect(profile.upsert({ ...base, focus: 'person', person })).rejects.toThrow('指明');
+  }
+  await expect(profile.upsert({ ...base, person: '人' })).rejects.toThrow('对象');
+  await expect(profile.upsert({ ...base, focus: 'taste', chapterKey: two })).rejects.toThrow(/单章|章节/);
+  const saved = await profile.upsert({ ...base, focus: 'person', person: '姐姐' });
+  const dest = path.join(dir, 'old.json');
+  await writeFile(dest, JSON.stringify({ ...saved, schemaVersion: 2 }));
+  await expect(profile.importFile(dest)).rejects.toThrow('规则');
+  expect((await profile.get()).rules).toEqual(saved.rules);
+});
+it('角色范围随改名改变材料版本，复用同一句也不能合并不同人物', async () => {
+  const item = { focus: 'person' as const, text: common, status: 'confirmed' as const };
+  const first = await profile.upsert({ ...item, person: '掌柜' });
+  const prepared = await prepareAuthorMaterials(project, { ...target(one), content: '测试第一段。' });
+  const row = first.rules[0];
+  const changed = await profile.upsert({ id: row.id, updatedAt: row.updatedAt, person: '伙计' });
+  await expect(prepared.checkMaterials!()).rejects.toThrow(/发生变化|已有变化/);
+  expect(changed.rules[0].focus).toBe('person');
+  await profile.upsert({ ...item, person: '掌柜' });
+  expect((await profile.get()).rules.map((rule) => rule.person).sort()).toEqual(['伙计', '掌柜'].sort());
+  await expect(profile.upsert({ id: row.id, updatedAt: changed.rules[0].updatedAt, person: '掌柜' }))
+    .rejects.toThrow('已经有');
+});
 function material(pack: ContextPack) {
   return pack.items.find((item) => item.kind === 'author-profile' && item.included);
 }

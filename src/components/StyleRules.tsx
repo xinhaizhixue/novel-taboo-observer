@@ -35,9 +35,11 @@ export function StyleEvidence({ entries, expanded = false }: { entries: string[]
   );
 }
 function scopeLabel(rule: AuthorStyleRule, chapterLabel: PathLabel, chapters?: ReadonlyMap<string, string>) {
-  if (!rule.chapterKey) return '整部作品';
+  if (rule.focus === 'taste') return '长期审美 · 仅本书';
+  const who = rule.focus === 'person' ? (rule.person ? '人物「' + rule.person + '」' : '适用人物待选') : '';
+  if (!rule.chapterKey) return who || '整部作品';
   const path = chapters?.get(rule.chapterKey);
-  return path ? '仅' + chapterLabel(path) : '适用章节待选';
+  return [who, path ? '仅' + chapterLabel(path) : '适用章节待选'].filter(Boolean).join(' · ');
 }
 
 interface Props {
@@ -124,7 +126,8 @@ export function StyleRules({ chapters, rules, busy, onEdit, onDelete, onDecide }
       )}
       <div className="style-rule-list">
         {found.slice(0, limit).map((rule) => {
-          const inactive = !!rule.chapterKey && !chapters?.has(rule.chapterKey);
+          const inactive = (!!rule.chapterKey && !chapters?.has(rule.chapterKey)) ||
+            (rule.focus === 'person' && !rule.person);
           const reword = !readablePreference(rule);
           return (
             <article key={rule.id} className={'style-rule status-' + rule.status}>

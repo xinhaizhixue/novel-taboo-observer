@@ -5,7 +5,7 @@ import path from 'node:path';
 import { saveNewCopy } from './export-file.js';
 import type { AuthorProfile, AuthorProfileSelection, AuthorStyleRule } from '../../src/shared/types.js';
 import type { ProjectService } from './project.js';
-import { chooseChapter, fixedPreferenceEvidence, preferenceChapters, readablePreference } from '../../src/shared/preference-scope.js';
+import { chooseChapter, fixedPreferenceEvidence, preferenceChapters, readablePreference, validPreferenceFocus } from '../../src/shared/preference-scope.js';
 import { workProfile } from '../../src/shared/work-scope.js';
 import { exists, SerialQueue, now, readJson, uid, writeJson } from './utils.js';
 
@@ -49,10 +49,19 @@ function uniqueEvidence(...groups: string[][]) {
   ];
 }
 
+function schemaFor(rules: AuthorStyleRule[]) {
+  if (rules.some((r) => r.focus === 'person' || r.focus === 'taste')) return PROFILE_VERSION;
+  return rules.some((rule) => rule.chapterKey) ? 2 : 1;
+}
+
+function sameFocus(left: Partial<AuthorStyleRule>, right: Partial<AuthorStyleRule>) {
+  return (left.focus ?? 'book') === (right.focus ?? 'book') && left.person === right.person;
+}
+
 function consolidateExactDuplicates(profile: AuthorProfile) {
   const groups = new Map<string, AuthorStyleRule[]>();
   for (const rule of profile.rules) {
-    const key = JSON.stringify([rule.category, rule.chapterKey, rule.text.trim()]);
+    const key = JSON.stringify([rule.category, rule.chapterKey, rule.focus ?? 'book', rule.person, rule.text.trim()]);
     groups.set(key, [...(groups.get(key) || []), rule]);
   }
   let changed = false;
@@ -116,7 +125,7 @@ export class AuthorProfileStore {
     check();
     profile = {
       ...profile,
-      schemaVersion: profile.rules.some((rule) => rule.chapterKey) ? PROFILE_VERSION : 1,
+      schemaVersion: schemaFor(profile.rules),
     };
     validateProfile(profile);
     if (this.project) {
@@ -178,6 +187,13 @@ export class AuthorProfileStore {
       )
         throw new Error('请把依据编号改成具体写法，再采用这条偏好。');
       const chapterKey = input.chapterKey === undefined ? current?.chapterKey : input.chapterKey || undefined;
+      const focus = input.focus === undefined ? current?.focus : input.focus;
+      const person = input.person === undefined
+        ? (focus === 'person' ? current?.person : undefined)
+        : input.person;
+      const status = input.status ?? current?.status ?? 'candidate';
+      if (!validPreferenceFocus({ focus, person, chapterKey, status }))
+        throw new Error('请核对适用对象。人物写法要指明本书人物，长期审美不能限定章节。');
       if (
         chapterKey &&
         !chapters?.has(chapterKey) &&
@@ -189,13 +205,14 @@ export class AuthorProfileStore {
         profile.rules.some(
           (item) =>
             item.id !== input.id &&
+            sameFocus(item, { focus, person }) &&
             item.chapterKey === chapterKey &&
             item.text === (input.text ?? current?.text)?.trim()
         )
       )
         throw new Error('本书已经有这条偏好，请直接编辑已有规则或选择是否采用。');
       await verify?.();
-      return this.save(this.applyRule(profile, { ...input, chapterKey }), check);
+      return this.save(this.applyRule(profile, { ...input, chapterKey, focus, person }), check);
     });
   }
 
@@ -205,6 +222,7 @@ export class AuthorProfileStore {
       : profile.rules.find(
           (item) =>
             item.category === input.category &&
+            sameFocus(item, input) &&
             item.chapterKey === input.chapterKey &&
             item.text === input.text?.trim()
         );
@@ -219,6 +237,8 @@ export class AuthorProfileStore {
     const rule: AuthorStyleRule = {
       id: input.id || current?.id || uid('style'),
       ...(input.chapterKey ? { chapterKey: input.chapterKey } : {}),
+      ...(input.focus === 'person' ? { focus: 'person', person: input.person } : {}),
+      ...(input.focus === 'taste' ? { focus: 'taste' } : {}),
       category: input.category ?? current?.category ?? 'preference',
       text: input.text?.trim() || current?.text || '',
       status: mergeExisting ? current!.status : input.status ?? current?.status ?? 'candidate',
@@ -269,17 +289,20 @@ export class AuthorProfileStore {
         );
       check();
       const current = await this.get();
-      const seen = new Set(current.rules.map((rule) => rule.text.trim()));
+      const key = (rule: AuthorStyleRule) =>
+        JSON.stringify([rule.text.trim(), rule.focus ?? 'book', !!rule.chapterKey]);
+      const seen = new Set(current.rules.map(key));
       const additions: AuthorStyleRule[] = [];
       const timestamp = now();
       for (const rule of value.rules) {
         const text = rule.text.trim();
-        if (rule.status === 'rejected' || seen.has(text)) continue;
-        seen.add(text);
+        if (rule.status === 'rejected' || seen.has(key(rule))) continue;
+        seen.add(key(rule));
         additions.push({
           id: uid('style'),
           text,
           category: rule.category,
+          ...(rule.focus ? { focus: rule.focus } : {}),
           status: 'candidate',
           ...(rule.chapterKey ? { chapterKey: chooseChapter } : {}),
           evidence: ['作者导入，待确认在本书中的用法'],
@@ -313,6 +336,7 @@ export class AuthorProfileStore {
     const merged = consolidateExactDuplicates({
       ...current,
       rules: [...rules.values()],
+      schemaVersion: schemaFor([...rules.values()]),
       updatedAt: now(),
     }).profile;
     await writeJson(this.target, merged);
@@ -346,8 +370,10 @@ export class AuthorProfileStore {
             id: uid('style'),
             text: current.text,
             ...(current.chapterKey ? { chapterKey: chooseChapter } : {}),
+            ...(current.focus ? { focus: current.focus } : {}),
             category: current.category,
-            status: current.status,
+            status: current.focus === 'person' && current.status === 'confirmed'
+              ? 'candidate' as const : current.status,
             evidence: selection?.includeEvidence === true ? current.evidence : [],
             createdAt: current.createdAt,
             updatedAt: current.updatedAt,
@@ -355,7 +381,7 @@ export class AuthorProfileStore {
         });
         // A reusable set of rules has no need for a source book ID, proposal
         // provenance, rejected suggestion hashes or arbitrary legacy fields.
-        share = { ...fresh(), schemaVersion: rules.some((row) => row.chapterKey) ? PROFILE_VERSION : 1, rules };
+        share = { ...fresh(), schemaVersion: schemaFor(rules), rules };
       } else {
         const { warning, dismissedSuggestions, ...saved } = profile;
         share = { ...saved, rules: saved.rules.map(({ proposedBy, ...rule }) => rule) };

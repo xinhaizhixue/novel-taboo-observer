@@ -1,8 +1,9 @@
 import { workProfile } from '../../src/shared/work-scope.js';
+import { validPreferenceFocus } from '../../src/shared/preference-scope.js';
 import type { AuthorProfile, ProjectManifest } from '../../src/shared/types.js';
 import { hashText } from './utils.js';
 
-export const PROFILE_VERSION = 2;
+export const PROFILE_VERSION = 3;
 export function validateProfile(value: AuthorProfile) {
   if (!value || typeof value !== 'object' || !Array.isArray(value.rules)) throw new Error('作者档案格式无效');
   if (value.schemaVersion !== undefined && !/^[0-9]+$/.test(String(value.schemaVersion)))
@@ -16,6 +17,8 @@ export function validateProfile(value: AuthorProfile) {
     value.rules.some(
       (rule) =>
         !rule ||
+        !validPreferenceFocus(rule) ||
+        (rule.focus && rule.focus !== 'book' && Number(value.schemaVersion || 1) < 3) ||
         typeof rule.id !== 'string' ||
         !rule.id.trim() ||
         (rule.createdAt != null && typeof rule.createdAt !== 'string') ||
@@ -70,16 +73,23 @@ export function guidanceForWork(manifest: ProjectManifest) {
   const global = rules.filter((rule) => !rule.chapterKey);
   const local = new Set(rules.flatMap((rule) => (rule.chapterKey ? [rule.chapterKey] : [])));
   const collect = (paths: Map<string, string>) => {
-    const selected = (paths.size ? rules : global).flatMap(({ category, text, status, chapterKey }) => {
+    const selected = (paths.size ? rules : global).flatMap(({ category, text, status, chapterKey, focus, person }) => {
       const filePath = chapterKey && paths.get(chapterKey);
       if (chapterKey && !filePath) return [];
-      return [{ category, text, status, ...(filePath ? { filePath } : {}) }];
+      return [{
+        category, text, status, ...(filePath ? { filePath } : {}),
+        ...(focus === 'person' ? { onlyFor: person } : {}),
+        ...(focus === 'taste' ? { authorTaste: true } : {}),
+      }];
     });
     const content = selected.length
       ? JSON.stringify(
           {
             authorProfileSnapshot: {
               ...(paths.size ? { scope: '带 filePath 的偏好只用于对应章节。' } : {}),
+              ...(selected.some((r) => r.onlyFor) ? {
+                voice: '带 onlyFor 的要求只适用于指明的人物。不要套用到其他人或叙述者身上，也不必让这个人物出场。',
+              } : {}),
               rules: selected,
             },
           },

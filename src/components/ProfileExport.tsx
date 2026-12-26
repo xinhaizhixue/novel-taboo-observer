@@ -84,6 +84,8 @@ export function ProfileExport({ view, rules, onClose, onSaved }: Props) {
                   {row.status === 'confirmed' ? '已采用' : row.status === 'candidate' ? '待确认' : '未采用'}
                 </b>
                 {row.chapterKey && <b>仅单章</b>}
+                {row.focus === 'person' && <b>仅{row.person || '指定人物'}</b>}
+                {row.focus === 'taste' && <b>长期审美</b>}
                 {row.text}
               </span>
             </label>
@@ -91,6 +93,9 @@ export function ProfileExport({ view, rules, onClose, onSaved }: Props) {
         </div>
         {chosen.some((row) => row.chapterKey) && (
           <p>单章偏好导入后，需重新选择适用范围。附上依据时可能带有章名和原文。</p>
+        )}
+        {chosen.some((row) => row.focus === 'person') && (
+          <p>不附人物名字段，导入后须重新指定人物。请自行检查要求和例句里写到的人名。</p>
         )}
         {chosen.some((row) => row.status === 'rejected') && <p>未采用的规则只作存档，其他书导入时会跳过。</p>}
         {!!evidence && (

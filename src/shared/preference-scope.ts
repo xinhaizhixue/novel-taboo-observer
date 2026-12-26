@@ -3,6 +3,17 @@ import type { AuthorStyleRule, ProjectState } from './types.js';
 // A shared preference file cannot know the chapter identity in another book.
 export const chooseChapter = 'choose-chapter';
 
+export function validPreferenceFocus(rule: Pick<AuthorStyleRule, 'focus' | 'person' | 'chapterKey' | 'status'>) {
+  const { focus, person, chapterKey, status } = rule;
+  if (focus === 'person') {
+    if (person === undefined) return status !== 'confirmed';
+    return typeof person === 'string' && person === person.trim() &&
+      person.length > 0 && person.length <= 80 && !/[\r\n\u0000-\u001f\u007f]/u.test(person);
+  }
+  if (person !== undefined) return false;
+  return focus === undefined || focus === 'book' || (focus === 'taste' && !chapterKey);
+}
+
 export function chapterTargets(paths: Iterable<string>, keys?: ProjectState['chapterKeys']) {
   return Object.fromEntries(
     [...paths].filter((path) => path.startsWith('manuscript/')).map((path) => [path, keys?.[path] ?? path])

@@ -118,6 +118,32 @@ it('外来单章候选没有原书标识，作者必须选定新范围才能直�
   await press('保存并采用');
   expect(save.mock.calls[0][0]).toMatchObject({ status: 'confirmed', chapterKey: one });
 });
+it('外来人物偏好重新指定称呼后才能启用，并且可以看见范围', async () => {
+  const save = await draw({ ...rule(), focus: 'person', chapterKey: undefined, text: '只说半句话', proposedBy: undefined });
+  expect(button('确认使用')).toBeUndefined();
+  expect(host.textContent).toContain('适用人物待选');
+  await press('选择范围');
+  await press('保存并采用');
+  expect(save).not.toHaveBeenCalled();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('人物名');
+  document.querySelector<HTMLInputElement>('input[name=person]')!.value = '送货人';
+  await press('保存并采用');
+  expect(save.mock.calls[0][0]).toMatchObject({ focus: 'person', person: '送货人', status: 'confirmed' });
+  expect(host.textContent).toContain('人物「送货人」');
+});
+it('不在改适用对象时顺带放宽章节范围', async () => {
+  const save = await draw({ ...rule(), text: '别替他收场' });
+  await press('编辑');
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="偏好适用对象"]')!.click());
+  await press('我的长期审美');
+  await press('保存并采用');
+  expect(save).not.toHaveBeenCalled();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('整部作品');
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="偏好适用范围"]')!.click());
+  await press('整部作品');
+  await press('保存并采用');
+  expect(save.mock.calls[0][0]).toMatchObject({ focus: 'taste', chapterKey: '', status: 'confirmed' });
+});
 it('提炼回执打开本书偏好，不会引导作者重新触发同一项只读提炼', async () => {
   const record = {
     id: 'test',
