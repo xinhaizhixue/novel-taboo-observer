@@ -1,7 +1,7 @@
 import { Select } from '../Select';
 import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { baselineManifest, methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { ReadingRoom } from '../blind/ReadingRoom';
 import { OpeningReading } from '../blind/OpeningReading';
 import { openingBook } from '../../shared/opening-reading';
@@ -45,6 +45,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
     void receive(() => api.state());
   }, [api, receive]);
   const { book, work, available = [] } = data ?? {};
+  const prior = book && api.freeze && !work && baselineManifest(book);
   useEffect(() => {
     if (!work || busy || regular) return;
     const timer = window.setTimeout(() => void receive(() => api.state(book?.id), true), 2200);
@@ -128,6 +129,16 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 {book.items.length} 篇 · {methodLabels[chosen]}已完成{' '}
                 {book.items.filter((x) => has(x.brief.number).some((a) => a.state === 'completed')).length} 篇
               </p>
+              {book.frozen && <p>已保留原版初稿和审改定稿。<br/>
+                <small>原件摘要 {book.frozen.digest.slice(0,12)}</small></p>}
+              {prior && <details key={book.id + '-freeze'}>
+                <summary>把整组存稿留作原版对照</summary>
+                <p>保留原始记录、所有中断和副本。现有两组稿件将列在原版下，只可查阅。以后再写初稿、审改计作另一版。此操作只做一次，不调用模型。</p>
+                <button disabled={disabled} onClick={() => {
+                  setMethod('frozenFinal');
+                  void receive(() => api.freeze!(book.id, prior));
+                }}>确认保留全部 {book.items.length} 篇原版</button>
+              </details>}
               {!book.items[0].brief.series && <Disclosure
                 key={book.id}
                 label={`原生对话证据 · 已核对 ${book.items.filter(x => x.native).length} 篇`}

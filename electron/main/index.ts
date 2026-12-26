@@ -227,7 +227,7 @@ if (!hasSingleInstanceLock) {
     }
     if (qualityBuild) {
       const service = workshop = new WritingWorkshop(new Notebooks(path.join(app.getPath('userData'), '试写')));
-      for (const method of ['state','register','start','stop','attach','judge','combine','inbox'] as const) {
+      for (const method of ['state','register','start','stop','attach','judge','combine','inbox','freeze'] as const) {
         ipcMain.handle('study:'+method, (event, ...args: unknown[])=>{
           const sender = mainWindow?.webContents;
           if (!sender || event.sender !== sender || event.senderFrame !== sender.mainFrame || !sender.getURL().startsWith('file:'))

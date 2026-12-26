@@ -51,6 +51,7 @@ export const pairings = {
   direct: ['A', 'B0'],
   version: ['C', 'D'],
   whole: ['C', 'E'],
+  edition: ['frozenFinal', 'E'],
   upgrade: ['previous', 'D'],
   native: ['N', 'E'],
   nativeInitial: ['N0', 'D'],
@@ -85,7 +86,7 @@ export const readOnLabels = {
 export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
-  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow'].includes(key) ? 2 : 1;
+  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;
@@ -181,7 +182,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
         : [...attempt.steps].reverse().find((s) => s.hash === attempt.finalHash && s.text);
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
   if (
-    (source === 'B' || source === 'E' || source === 'freeEdit') &&
+    (source === 'B' || source === 'E' || source === 'freeEdit' || source === 'frozenFinal') &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;

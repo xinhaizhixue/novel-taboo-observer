@@ -132,6 +132,7 @@ if (process.argv.includes('--xuzhou-quality')) {
     combine: order => ipcRenderer.invoke('study:combine', order),
     judge: order => ipcRenderer.invoke('study:judge', order),
     attach: (id, receipts) => ipcRenderer.invoke('study:attach', id, receipts),
+    freeze: (id, manifest) => ipcRenderer.invoke('study:freeze', id, manifest),
     stop: finishCurrent => ipcRenderer.invoke('study:stop', finishCurrent),
   };
   contextBridge.exposeInMainWorld('study', study);

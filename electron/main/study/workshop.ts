@@ -136,6 +136,15 @@ export class WritingWorkshop implements StudyApi {
     });
   }
 
+  freeze(id: string, manifest: string[]) {
+    return this.actions.run(async () => {
+      if (this.busy || this.closing) throw Error('请先结束本轮任务。');
+      const book = await this.store.get(id);
+      await this.store.freeze(book, manifest);
+      return this.state(id);
+    });
+  }
+
   start(input: StudyOrder) {
     return this.actions.run(async () => {
       if (this.busy || this.closing) throw new Error('已有一批在运行，未重复发起。');
@@ -200,6 +209,8 @@ export class WritingWorkshop implements StudyApi {
         throw Error('计划或存稿已变，请重新预览。');
       for (const method of new Set(jobs.flatMap((job) => ('method' in job ? [job.method] : [])))) {
         const rows = jobs.filter((job) => 'method' in job && job.method === method).map((job) => job.item);
+        if (order.name === 'selfEdit')
+          for (const item of rows) sourceDraft(item, order.model, order.effort);
         if (!availableMethods.includes(method)) throw Error('当前版本不能执行此组合。');
         checkOrder(book, rows, { ...order, method, numbers: rows.map((row) => row.brief.number) });
       }

@@ -1,11 +1,13 @@
 import { mkdir, readdir } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { studyMethods, type StudyNotebook, parseBriefs } from '../../../src/shared/writing-study.js';
+import { baselineManifest, studyMethods, type StudyNotebook, parseBriefs, studyChapter } from '../../../src/shared/writing-study.js';
 import { readLimitedText } from '../limited-text.js';
 import { atomicWrite, checkedPath, hashText, now, uid } from '../utils.js';
 import { checkJudgments,judgmentSchema } from './judgment.js';
 import { checkSources, nativeSchema } from './native-source.js';
 import { briefDigest } from './copies.js';
+import { verifyPage } from './edited.js';
 
 const notebookId = /^set-[0-9a-f-]{36}$/;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -32,6 +34,7 @@ const stored = z.object({
   id: z.string().regex(notebookId),
   title: z.string().min(1).max(80),
   created: z.string(),
+  frozen: z.object({ at: z.string().datetime(), digest }).strict().optional(),
   items: z
     .array(
       z
@@ -87,6 +90,15 @@ const stored = z.object({
 const maxBytes = 48 * 1024 * 1024;
 const damaged = '试写记录已变化或无法完整核对，保留原件，请先检查。';
 
+function archivedRows(book: StudyNotebook) {
+  return book.items.map(row => ({
+    hash: row.hash,
+    attempts: row.attempts
+      .filter(a => a.method === 'C' || a.method === 'frozenFinal')
+      .map(a => ({ ...a, method: a.method === 'C' ? 'D' : 'E' })),
+  }));
+}
+
 /** Immutable input, plus a receipt for every attempt. Reject stale saves and never replay an interrupted call. */
 export class Notebooks {
   private revisions = new WeakMap<StudyNotebook, string>();
@@ -125,6 +137,54 @@ export class Notebooks {
     const book: StudyNotebook = { id: uid('set'), title: title.trim(), created: now(), items };
     await this.save(book);
     return book;
+  }
+
+  async freeze(book: StudyNotebook, manifest: string[]) {
+    const expected = baselineManifest(book);
+    if (!expected || !isDeepStrictEqual(expected, manifest))
+      throw Error('请核对全组初稿、审改终态和版本。只能在对读前一次性封存整组。');
+    const bytes = await this.content(book.id);
+    if (this.revisions.get(book) !== hashText(bytes) ||
+        !isDeepStrictEqual(stored.parse(JSON.parse(bytes)), book)) throw Error(damaged);
+    for (const row of book.items) {
+      for (const attempt of row.attempts) {
+        for (const step of attempt.steps) {
+          if (step.text) await verifyPage(this.base, step, studyChapter(row.brief).path);
+        }
+        if (attempt.state === 'completed' && !attempt.steps.some(s =>
+          s.hash === attempt.finalHash && s.text && ['completed', 'kept'].includes(s.task.state)))
+          throw Error(damaged);
+      }
+    }
+    const digest = hashText(bytes);
+    // Keep the original notebook byte for byte. Never replace an older snapshot.
+    const path = await checkedPath(this.base, book.id + '-' + digest + '.edition');
+    await atomicWrite(path, bytes, { exclusive: true }).catch(async error => {
+      // A previous save can have stopped between the two atomic writes.
+      if (await this.snapshot(book.id, digest) !== bytes) throw error;
+    });
+    book.frozen = { at: now(), digest };
+    for (const row of book.items) for (const attempt of row.attempts)
+      attempt.method = attempt.method === 'D' ? 'C' : 'frozenFinal';
+    await this.save(book);
+  }
+
+  private async snapshot(id: string, digest: string) {
+    const path = await checkedPath(this.base, id + '-' + digest + '.edition');
+    return readLimitedText(path, { limit: maxBytes, singleLink: true, invalid: damaged, tooLarge: damaged });
+  }
+
+  private async checkEdition(book: StudyNotebook) {
+    if (!book.frozen) {
+      if (book.items.some(row => row.attempts.some(a => a.method === 'frozenFinal'))) throw Error(damaged);
+      return;
+    }
+    const bytes = await this.snapshot(book.id, book.frozen.digest);
+    if (hashText(bytes) !== book.frozen.digest) throw Error(damaged);
+    const original = stored.parse(JSON.parse(bytes)) as StudyNotebook;
+    if (original.id !== book.id || !baselineManifest(original) ||
+        !isDeepStrictEqual(original.items.map(({hash, attempts}) => ({hash, attempts})), archivedRows(book)))
+      throw Error(damaged);
   }
 
   async get(id: string) {
@@ -178,6 +238,7 @@ export class Notebooks {
         }
       }
     }
+    await this.checkEdition(book);
     checkSources(book);
     for(const row of book.items)checkJudgments(row);
     this.revisions.set(book, hashText(bytes));

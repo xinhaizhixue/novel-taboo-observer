@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { it, expect, afterEach } from 'vitest';
@@ -267,6 +267,62 @@ const opinion = {
 };
 const report = (issues: unknown[] = [], keep = '改句。') =>
   JSON.stringify({ reading: '阅读体验', keep, why: '原因', issues });
+
+it('界面明确确认后整组保留两版，核对原件与同一初稿，保留失败，原版只读且不能再次封存', async () => {
+  const { baselineManifest } = await import('../src/shared/writing-study');
+  const { pairOf, readingPasses } = await import('../src/shared/study-reading');
+  const { launch, id, service, calls, base } = await fixture((n) =>
+    ['', firstDraft, report(), JSON.stringify({ action: 'write', text: '另文。' }), report([], '另文。')][n - 1]);
+  expect((await launch('D')).state).toBe('failed');
+  const old = await launch('D', true);
+  expect(baselineManifest((await service.state()).book!)).toBeUndefined();
+  expect((await launch('E')).state).toBe('completed');
+  const book = (await service.state()).book!;
+  const raw = await readFile(path.join(base, id + '.json'), 'utf8');
+  const manifest = baselineManifest(book)!;
+  expect(manifest).toHaveLength(1);
+  await expect(service.freeze(id, [])).rejects.toThrow();
+  const result = await service.freeze(id, manifest);
+  expect(calls).toHaveLength(3);
+  expect(result.book!.items[0].attempts.map(x => x.method)).toEqual(['C', 'C', 'frozenFinal']);
+  expect(result.book!.items[0].attempts[0].state).toBe('failed');
+  expect(result.available).not.toContain('frozenFinal');
+  expect(result.available).not.toContain('C');
+  expect(result.book!.frozen?.digest).toBe(hashText(raw));
+  const snap = path.join(base, id + '-' + hashText(raw) + '.edition');
+  expect(await readFile(snap, 'utf8')).toBe(raw);
+  await expect(service.freeze(id, manifest)).rejects.toThrow();
+  expect((await launch('D')).state).toBe('completed');
+  const newer = await launch('E');
+  expect(newer.state, newer.problem).toBe('completed');
+  const row = (await service.state()).book!.items[0];
+  expect(pairOf(row, 'edition')?.map(p => p.hash)).toEqual([old.finalHash, newer.finalHash]);
+  expect(newer.finalHash).not.toBe(old.finalHash);
+  expect(readingPasses('edition')).toBe(2);
+  const updated = JSON.parse(await readFile(path.join(base, id + '.json'), 'utf8'));
+  updated.items[0].attempts[0].problem = '改过记录';
+  await writeFile(path.join(base, id + '.json'), JSON.stringify(updated));
+  await expect(service.state(id)).rejects.toThrow();
+});
+
+it('旧条件已经过对读、稿件来源有变或副本损坏，整组不作改动', async () => {
+  const { baselineManifest } = await import('../src/shared/writing-study');
+  const { launch, id, service, base } = await fixture(n => n === 1 ? firstDraft : report());
+  await launch('D');
+  await launch('E');
+  const book = (await service.state()).book!;
+  const manifest = baselineManifest(book)!;
+  const item = book.items[0];
+  item.judgments = [{} as never];
+  expect(baselineManifest(book)).toBeUndefined();
+  delete item.judgments;
+  const first = item.attempts[1].steps[0];
+  first.inherited = 'changed';
+  expect(baselineManifest(book)).toBeUndefined();
+  await writeFile(path.join(base, 'copies', first.copyFolder!, 'manuscript', '第2章.md'), '损坏');
+  await expect(service.freeze(id, manifest)).rejects.toThrow(/副本/);
+  expect((await service.state()).book!.frozen).toBeUndefined();
+});
 
 it.each(['通过', '拦截', '未改'] as const)('通读自修只用同一初稿与授权资料，两次内读回对应版本 · %s', async (result) => {
   const { pairOf, sampleOf } = await import('../src/shared/study-reading');

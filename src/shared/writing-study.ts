@@ -139,6 +139,7 @@ export const studyMethods = [
   'A',
   'B',
   'C',
+  'frozenFinal',
   'D',
   'E',
   'freeEdit',
@@ -156,6 +157,7 @@ export const methodLabels: Record<Method, string> = {
   A: '通用直写',
   B: '通用深写',
   C: '原版初稿',
+  frozenFinal: '原版审改定稿',
   D: '写作助手初稿',
   E: '写作与审改',
   freeEdit: '试验 · 通读自修',
@@ -256,6 +258,8 @@ export interface StudyNotebook {
   title: string;
   created: string;
   items: StudyItem[];
+  /** Original draft and revision records are kept, including any failed attempts. */
+  frozen?: { at: string; digest: string };
 }
 export interface StudyStatus {
   books: { id: string; title: string; created: string }[];
@@ -281,7 +285,34 @@ export interface StudyApi {
   judge(order: import('./study-reading.js').ReadingOrder): Promise<StudyStatus>;
   combine(order: import('./study-batches.js').BatchOrder): Promise<StudyStatus>;
   attach(id: string, receipts: string): Promise<StudyStatus>;
+  freeze?(id: string, manifest: string[]): Promise<StudyStatus>;
   stop(finishCurrent: boolean): Promise<void>;
+}
+
+/** Before any readings, keep an entire edition as a point of comparison.
+ * A label change is never a way to resample just one story. */
+export function baselineManifest(book: StudyNotebook) {
+  if (book.frozen || !book.items.length) return;
+  const rows: string[] = [];
+  const first = book.items[0].attempts[0];
+  if (!first) return;
+  for (const row of book.items) {
+    if (row.brief.series || row.judgments?.length || row.native ||
+        row.attempts.some(a => !['D', 'E'].includes(a.method) || a.state === 'running' ||
+          a.briefHash !== row.hash || a.model !== first.model || a.effort !== first.effort)) return;
+    const delivered = row.attempts.filter(a => a.state === 'completed');
+    const [draft, final] = delivered;
+    if (delivered.length !== 2 || draft.method !== 'D' || final.method !== 'E' ||
+      !draft.finalHash || !final.finalHash || !final.steps.some(s =>
+        s.reviewedHash === final.finalHash && s.task.state === 'completed')) return;
+    const origin = draft.steps.find(s => s.stage === '初稿');
+    const copy = final.steps.find(s => s.stage === '初稿');
+    if (!origin?.text || !copy?.text || !origin.copy || !copy.copy || origin.copy === copy.copy ||
+      origin.hash !== draft.finalHash || copy.hash !== origin.hash || copy.text !== origin.text ||
+      copy.inherited !== origin.task.id) return;
+    rows.push(JSON.stringify([row.hash, row.attempts.map(a => [a.id, a.method, a.state, a.finalHash])]));
+  }
+  return rows;
 }
 
 export function studyReading(brief: WritingBrief) {
