@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import {
-  angles, letterVersion, marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
+  angles, letterVersion, practiceVersion, marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
 import { manuscriptPath, pageCount, pageRoom, resolvePages, type IdeaFileReader } from '../../src/shared/idea-pages.js';
 import { earlierLimit, readLines } from '../../src/shared/idea-lines.js';
 import { directionExcerpt, directionRoom } from '../../src/shared/direction-notes.js';
 import type { NavigationProposal } from '../../src/shared/types.js';
-import { answerFormat, crossReadPrompt, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer } from './agents/idea-partner.js';
+import { answerFormat, crossReadPrompt, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer, writingPractice } from './agents/idea-partner.js';
 import { independentTurn } from './agents/isolated-turn.js';
 import { displayLetter, readerLetter } from './agents/reader-letter.js';
 import type { AgentAdapter } from './agents/adapter.js';
@@ -189,6 +189,8 @@ export class IdeaStore {
               throw Error('这条走法已经变化，请回到故事方向核对后再聊。');
           }
           const letter = a.type === 'listen' ? readerLetter(pages[0].text) : undefined;
+          const practice = a.type === 'ask' && a.angle === 'learn' && !aside
+            ? writingPractice(book, a.author, pages, route?.text) : undefined;
           const t: IdeaTurn = {
             id: uid('talk'), at: now(),
             author: a.type === 'listen' ? '只读这一章' : a.author,
@@ -196,7 +198,7 @@ export class IdeaStore {
             ...(a.type === 'crossread' && {excerpts:a.excerpts}),
           };
           const prompt = lines ? crossReadPrompt(lines,t.author) :
-            letter?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text, aside?.text);
+            letter?.prompt ?? practice?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text, aside?.text);
           if (aside) t.aside = {pinId:aside.source.id, turnId:aside.source.turn, hash:hashText(aside.text)};
           if (route) {
             const {proposalId,routeId,text}=route;
@@ -212,11 +214,13 @@ export class IdeaStore {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
                 stage: lines ? '原句对读' : letter ? '单章试读' : angles[t.angle],
-                version: lines ? 'story-excerpts-2' : letter ? letterVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-3' : ideaVersion,
-                schema: letter?.schema ?? ideaSchema, prompt,
+                version: lines ? 'story-excerpts-2' : letter ? letterVersion : practice ? practiceVersion :
+                  aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-3' : ideaVersion,
+                schema: letter?.schema ?? practice?.schema ?? ideaSchema, prompt,
               },
               raw => {
-                t.answer = letter ? { reply: displayLetter(letter.parse(raw)), clues: [] } : readIdeaAnswer(raw);
+                t.answer = letter ? { reply: displayLetter(letter.parse(raw)), clues: [] } :
+                  practice ? practice.parse(raw) : readIdeaAnswer(raw);
               },
               async r => {
                 t.receipt = receiptOf(r);

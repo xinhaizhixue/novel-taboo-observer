@@ -672,6 +672,7 @@ function preparedQuestion(){
   const prepare=async()=>{
     await open('1');
     await chooseForQuestion('这次怎么聊','我来写');
+    expect(document.body.textContent).toContain('试笔说说得失，不动原稿');
     await put(room,'两回差在哪儿？');
     await chooseForQuestion('给搭档读本部正文','新家');
     await chooseForQuestion('给搭档读本部正文','旧址');

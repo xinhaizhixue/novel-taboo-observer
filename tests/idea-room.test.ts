@@ -28,6 +28,60 @@ const one=hashText('first'),two=hashText('second');
 const ask={type:'ask',model:'local',effort:'high',angle:'talk',author:'一开始只有一把伞。'};
 const content={reply:'街角那把伞，要不要给他？\n有人在等。',clues:[{kind:'person' as const,text:'店员也要下班。'}]};
 const json=JSON.stringify(content);
+const lesson={reply:'这一停读着挺好。',quote:'他往门外看了看。',example:'他撩起门帘，等着。',change:'看得见他在等，也更早知道了。'};
+it('作者练笔只送本次选读稿核对原句。后续可讨论，正文与摘记只得明确留下的几字',async()=>{
+  let next=JSON.stringify(lesson);
+  const {store,calls,base,adapter}=await fixture(async()=>next);
+  const path='manuscript/雨天.md',value='# 出门\n\n他往门外看了看。<!--批注不要带-->\n接着下雨。',hash=hashText(value);
+  const request={...ask,angle:'learn',author:'这儿太急了吗？',pages:[{path,hash}]};
+  const sent=await store.change(one,'',request,async()=>({path,hash,content:value}));
+  const again=await new IdeaStore(base,adapter).read(one);
+  const t=again.turns[0];
+  expect(sent.revision).toBe(again.revision);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({readOnly:true,isolateTools:true,ignoreUserConfig:true,networkAccess:false});
+  expect(calls[0].prompt).toContain('接着下雨');
+  expect(calls[0].prompt).not.toMatch(/出门|批注不要带|manuscript/);
+  expect(t.receipt).toMatchObject({promptVersion:'story-practice-1',state:'completed'});
+  expect(t.answer?.reply).toContain('原话 · 雨天\n'+lesson.quote);
+  expect(t.answer?.reply).toContain('试笔 · 未改原稿\n'+lesson.example);
+  expect(t.answer?.clues).toEqual([]);
+  expect(ideaPacket(again,'traces',false).text).toContain('试笔不是正文');
+  for(const mode of ['map','chosen','traces'] as const)expect(ideaPacket(again,mode,true).text).toBe('');
+  const saved=await store.change(one,again.revision,{type:'mark',pin:mark(t,{quote:'撩起门帘'})});
+  for(const mode of ['map','chosen','traces'] as const){
+    const packet=ideaPacket(saved,mode,true).text;
+    expect(packet).toContain('撩起门帘');
+    expect(packet).not.toMatch(/这儿太急|门外|等着|知道了/);
+  }
+  next=json;
+  await store.change(one,saved.revision,ask);
+  expect(calls[1].prompt).toContain(lesson.example);
+  expect(calls[1].prompt).not.toContain('接着下雨');
+  const old={...again,turns:[{...t,receipt:{...t.receipt!,promptVersion:'story-talk-pages-3'}}]};
+  expect(ideaPacket(old,'traces',true).text).toContain('这儿太急');
+});
+
+it('练笔也可只评不写。摘自本轮输入的原句另标，早先说过或自行拼接的句子不足以证明这次读过',async()=>{
+  let response=JSON.stringify(lesson);
+  const {store,calls}=await fixture(async()=>response);
+  const q={...ask,angle:'learn',author:'这回没贴稿子'};
+  let book=await store.change(one,'',{...q,author:'请看一下。'+lesson.quote});
+  expect(book.turns[0].answer?.reply).toContain('原话 · 这次我的话');
+  for (const bad of [lesson,{...lesson,quote:'这回贴稿子'},{...lesson,quote:'这回',change:''},
+    {...lesson,quote:'这回',example:'这回'},{...lesson,quote:'这回',example:'们'.repeat(601)}]){
+    response=JSON.stringify(bad);
+    book=await store.change(one,book.revision,q);
+    expect(book.turns.at(-1)?.problem).toBeTruthy();
+    expect(book.turns.at(-1)?.answer).toBeUndefined();
+    expect(book.turns.at(-1)?.receipt?.calls).toHaveLength(1);
+  }
+  response=JSON.stringify({quote:'',change:'',example:'',reply:'就让他等在门外吧。'});
+  book=await store.change(one,book.revision,q);
+  expect(book.turns.at(-1)?.answer?.reply).toBe('就让他等在门外吧。');
+  expect(calls).toHaveLength(7);
+  expect(ideaPacket(book,'traces',true).text).toBe('');
+});
 it('一页试读不收讨论或题名。下轮可以谈这封信，写正文时只交作者亲选的句子',async()=>{
   let next=json;
   const {store,calls}=await fixture(async()=>next);

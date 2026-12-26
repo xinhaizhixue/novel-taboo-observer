@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import { ideaPacket, seriesFromIdeas } from '../../../src/shared/ideas.js';
+import { ideaPacket, pinsForWriting, seriesFromIdeas } from '../../../src/shared/ideas.js';
 import { parseBriefs, type ConversationSource, type StudyNotebook } from '../../../src/shared/writing-study.js';
 import { requireEditableText } from '../../../src/shared/text-position.js';
 import { IdeaStore } from '../ideas.js';
@@ -67,7 +67,7 @@ export async function attachConversation(base: string, book: StudyNotebook, byte
   const local = await new IdeaStore(dirname(base)).read(hashText(JSON.stringify(['study',code])));
   const { model, effort } = chapters[0].turn;
   if (local.working || !local.revision || local.pins.length || local.turns.length !== requests.length ||
-      local.turns.some((t, i) => t.hidden || !t.answer || t.author !== requests[i] ||
+      local.turns.some((t, i) => t.hidden || pinsForWriting(t) || !t.answer || t.author !== requests[i] ||
         t.receipt?.state !== 'completed' || t.receipt.model !== model || t.receipt.reasoningEffort !== effort))
     throw Error(issue);
   const raw = ideaPacket(local,'traces',true);

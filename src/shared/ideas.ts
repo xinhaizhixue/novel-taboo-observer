@@ -93,8 +93,19 @@ export interface IdeasApi {
 }
 
 export const letterVersion = 'reader-letter-1';
+export const practiceVersion = 'story-practice-1';
 export function isLetter(t: IdeaTurn) {
   return t.receipt?.promptVersion === letterVersion;
+}
+
+// The old 'learn' angle was also used for reader letters. Only a new,
+// explicitly labelled exercise has the separate hand-off described below.
+export function isPractice(t: IdeaTurn) {
+  return t.receipt?.promptVersion === practiceVersion;
+}
+
+export function pinsForWriting(t: IdeaTurn) {
+  return isLetter(t) || isPractice(t) || separateReading(t);
 }
 
 export function separateReading(t: IdeaTurn) {
@@ -179,7 +190,7 @@ export interface IdeaPacket {
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
   // One reader's impression may be discussed afterwards. Keep it out of the
   // writing request unless the author explicitly selects an excerpt.
-  const live = book.turns.filter(t => !t.hidden && !separateReading(t) && t.answer && !(writing && isLetter(t)));
+  const live = book.turns.filter(t => !t.hidden && t.answer && !(writing ? pinsForWriting(t) : separateReading(t)));
   const pins = availablePins(book, writing);
   const chosen = pins.map(pinText).join('\n\n');
   if (chosen.length > limit - 150)
@@ -195,7 +206,8 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
       author: '〔一次单章试读，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
       note: '读者来信　' + visible(t.answer!.reply),
     };
-    const author = '作者说　' + visible(t.author) +
+    const author = (isPractice(t) ? '〔只讨论写法。试笔不是正文，引用的原稿可能已经改过。〕\n' : '') +
+      '作者说　' + visible(t.author) +
       (t.direction ? '\n〔这一轮另读过一条设想，本次没有附上。推演不代表作者决定或已经写进正文。〕' : '') +
       (t.pages?.length ? '\n〔这一轮另读过正文，原稿没有重发。旧回复里的引文和推断可能已过时。〕' : '');
     const map = t.answer!.clues.map(c => '· ' + threads[c.kind] + '　' + visible(c.text)).join('\n');

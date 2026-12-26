@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
-import { isLetter, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
+import { isLetter, isPractice, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
 import { ReadableWords } from './IdeaPreview';
@@ -77,6 +77,7 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
   const r = turn.receipt;
   const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
+    {isPractice(turn) && <small>讨论写法 · 这轮可以接着聊，动笔时只带你标记的字句</small>}
     {turn.aside && <small>单独推演 · 之后只带标记的字句 · 当时的材料 {turn.aside.hash.slice(0,12)}</small>}
     {turn.excerpts && <div className="idea-row">
       <small>原句对读 · 只读了选中的 {turn.excerpts.length} 处，之后只带标记的字句</small>

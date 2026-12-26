@@ -16,7 +16,7 @@ import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnRe
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
-  angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, isPractice, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
   type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
@@ -314,7 +314,8 @@ export function IdeaRoom(props: Props) {
             }}>只读这一章，听听感受</button>
             <small>用一次 Codex 请求。只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
           </div>}
-          <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder="我有个想法，还不知道能不能写成长篇……"
+          {angle==='learn' && <small>贴几句自己写的，或选读正文。搭档可以拿一处试笔说说得失，不动原稿。这轮问答可以接着聊，写作和推演全书只带你标记的字句。</small>}
+          <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder={angle==='learn' ? '我写到这儿总想快点跳过去，这一段要多留一会儿吗？' : '我有个想法，还不知道能不能写成长篇……'}
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
             <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={angle=>edit({angle})}/>
@@ -347,6 +348,7 @@ export function IdeaRoom(props: Props) {
       {book && page==='write' && <fieldset disabled={active} className="idea-log idea-write">
         <h3>想写到哪里？</h3>
         {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
+        {book.turns.some(isPractice) && <small>讨论写法的问答和试笔只带上你标记过的文字。</small>}
         {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
         {book.turns.some(t=>t.excerpts) && <small>原句对读只带上你标记过的文字。</small>}
         <label>这次的要求

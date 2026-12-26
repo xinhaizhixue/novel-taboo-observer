@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { visibleParts, isLetter, separateReading, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
+import { visibleParts, isLetter, isPractice, pinsForWriting, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
 
 export function rememberMode(value: string): IdeaMode {
   return value === 'chosen' || value === 'map' ? value : 'traces';
@@ -8,7 +8,7 @@ export function rememberMode(value: string): IdeaMode {
 export function CarryDiscussion({ book, mode, set }: {
   book: IdeaBook; mode: IdeaMode; set(mode: IdeaMode): void;
 }) {
-  const missing = book.turns.filter(t => !t.hidden && !separateReading(t) && !isLetter(t) && t.answer && !t.answer.clues.length).length;
+  const missing = book.turns.filter(t => !t.hidden && !pinsForWriting(t) && t.answer && !t.answer.clues.length).length;
   const guide = {
     traces: '想保留当时的口气、动作和对白，先看看原话。想换个写法，可以试试摘记。',
     map: '给写手留些想象的余地。摘记可能漏掉一幕好戏，可以在预览里找回来。' +
@@ -56,7 +56,7 @@ export function places(book: IdeaBook, term: string, outgoing = '') {
     // Show the author's next response alongside, never in the saved quote.
     // Don't bridge over a missing, hidden or separately commissioned turn.
     const next = book.turns[i+1];
-    const response = !separateReading(t) && !isLetter(t) && next?.answer && !separateReading(next) && !next.hidden && !isLetter(next)
+    const response = !pinsForWriting(t) && next?.answer && !next.hidden && !pinsForWriting(next)
       ? visibleParts(book,next.id,true)(next.author).find(s=>s.includes(term)) : undefined;
     const around = response && excerpts(response,term)[0];
     const reaction = around ? around.left + term + around.right : undefined;
@@ -71,7 +71,8 @@ export function places(book: IdeaBook, term: string, outgoing = '') {
       }
     };
     if (!isLetter(t)) take('author', '我的话', t.author);
-    take('reply', isLetter(t) ? '单章来信' : t.aside ? '单独推演' : t.excerpts ? '原句对读' : '搭档的回答', t.answer.reply);
+    take('reply', isLetter(t) ? '单章来信' : isPractice(t) ? '讨论写法' :
+      t.aside ? '单独推演' : t.excerpts ? '原句对读' : '搭档的回答', t.answer.reply);
     for (const c of t.answer.clues) take('clue', '搭档摘记', c.text);
   }
   // A name may already be in the packet while the scene it refers to isn't.
