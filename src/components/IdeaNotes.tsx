@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
 import { marks, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
@@ -71,6 +72,10 @@ export function Talk({ turn, mark, submit, restore }: {
   const r = turn.receipt;
   return <article className={turn.hidden?'idea-muted':''}>
     <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>
+    {!!turn.pages?.length && <details>
+      <summary>本轮选读 {turn.pages.length} 章 · 下次不重发</summary>
+      {turn.pages.map(p=><div key={p.path}><small>{chapterLabel(p.path)} · {p.characters} 字符 · 当时的版本 {p.hash.slice(0,12)}</small></div>)}
+    </details>}
     {turn.answer && <>
       <Passage turn={turn} source="reply" label="搭档" text={turn.answer.reply} mark={mark}/>
       {!!turn.answer.clues.length && <details>

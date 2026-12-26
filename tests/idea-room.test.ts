@@ -24,6 +24,43 @@ const one=hashText('first'),two=hashText('second');
 const ask={type:'ask',model:'local',effort:'high',angle:'talk',author:'一开始只有一把伞。'};
 const content={reply:'街角那把伞，要不要给他？\n有人在等。',clues:[{kind:'person' as const,text:'店员也要下班。'}]};
 const json=JSON.stringify(content);
+it('同一轮选读的章节按预览版本另送，保留来源，不把正文、旁注和文件位置当作者发言反复传递',async()=>{
+  const {store,calls,file}=await fixture();
+  const path='manuscript/work-1/前章.md';
+  const value='# 初稿题注\n\n她在门口。<!--手记-->\n还没走。';
+  const hash=hashText(value);
+  const turn={...ask,pages:[{path,hash}]};
+  const a=await store.change(one,'',turn,async()=>({path,hash,content:value}));
+  expect(calls[0].prompt).toContain('选读正文 · 前章\n她在门口。\n还没走。');
+  expect(calls[0].prompt).not.toMatch(/初稿题注|手记|manuscript|work-1/);
+  expect(calls[0]).toMatchObject({readOnly:true,isolateTools:true,networkAccess:false});
+  const row=(await store.read(one)).turns[0];
+  expect(row).toMatchObject({author:ask.author,pages:[{path,hash,characters:'她在门口。\n还没走。'.length}]});
+  expect(row.receipt?.inputHash).toBe(hashText(calls[0].prompt));
+  expect(await readFile(file,'utf8')).not.toMatch(/她在门口|手记/);
+  expect(ideaPacket(a,'traces',true).text).not.toContain('她在门口');
+  await store.change(one,a.revision,{...ask,author:'这次我想换个地方。'});
+  expect(calls[1].prompt).toContain('原稿没有重发');
+  expect(calls[1].prompt).not.toMatch(/选读正文|她在门口|手记/);
+});
+it('越界、过长、重复、被调换或换版本的章节不能发送，试写集没有正文读取权限',async()=>{
+  const {store,calls}=await fixture();
+  const path='manuscript/第八章.md',hash=hashText('旧。');
+  const ref={path,hash};
+  const send=(pages:unknown[],body='旧。',actual=path)=>store.change(one,'',{...ask,pages},async()=>({path:actual,hash:hashText(body),content:body}));
+  await expect(store.change(one,'',{...ask,pages:[ref]})).rejects.toThrow('当前作品');
+  await expect(send([ref],'刚刚改过。')).rejects.toThrow('已变化');
+  await expect(send([ref],'旧。','manuscript/第九章.md')).rejects.toThrow('已变化');
+  await expect(send([ref,ref])).rejects.toThrow('已选');
+  const long='大'.repeat(12001);
+  await expect(send([{path,hash:hashText(long)}],long)).rejects.toThrow('太长');
+  for (const pages of [
+    [{...ref,path:'planning/计划.md'}],[{...ref,path:'manuscript/../点子.md'}],[{...ref,text:'旁注'}],
+    [ref,ref,ref,ref],[],
+  ])await expect(send(pages)).rejects.toThrow();
+  expect(calls).toHaveLength(0);
+  expect((await store.read(one)).turns).toHaveLength(0);
+});
 async function fixture(reply=async()=>json){
   const base=await mkdtemp(path.join(os.tmpdir(),'novel-ideas-'));
   roots.push(base);

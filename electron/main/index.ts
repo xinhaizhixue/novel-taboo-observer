@@ -222,7 +222,16 @@ if (!hasSingleInstanceLock) {
         if (!sender || sender !== event.sender || event.senderFrame !== sender.mainFrame ||
           (app.isPackaged && !sender.getURL().startsWith('file:')) || !mainWindow?.isEnabled())
           throw Error('请从当前写作窗口发起。');
-        return Reflect.apply(desk[method], desk, [ownerOf(scope), ...args]);
+        const owner = ownerOf(scope);
+        if (method === 'read') return desk.read(owner);
+        if (method === 'stop') return desk.stop(owner, String(args[0]));
+        const chapter = 'study' in scope ? undefined : async (file: string) => {
+          ownerOf(scope);
+          const page = await controller.project.readFile(file);
+          ownerOf(scope);
+          return page;
+        };
+        return desk.change(owner, String(args[0]), args[1], chapter);
       });
     }
     if (qualityBuild) {

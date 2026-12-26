@@ -3,7 +3,7 @@ import {primaryShortcut} from './lib/shortcuts';
 import type { Mention } from './shared/prior-text';
 import type { SearchResult } from './shared/types';
 import { commentVersion } from './shared/comment-decisions';
-import { viewScope, within } from './shared/work-scope';
+import { editableFile, viewScope, within } from './shared/work-scope';
 import type { FollowReading } from './components/ManuscriptFindings';
 import { ReadingChoiceDialog } from './components/ReadingChoiceDialog';
 import { adoptOmission, currentChoice, prepareReadingChange, type ReadingChoice } from './lib/reading-choice';
@@ -1028,6 +1028,17 @@ export default function App() {
         seed={discussion.seed || project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'')}
         model={settings.agents.codexWriterModel}
         effort={['high','xhigh'].includes(settings.agents.writerReasoning)?'high':'medium'}
+        shelf={{
+          chapters:project.files.filter(f=>f.category==='manuscript' && !f.unreadable && f.bodyCharacters!==0 &&
+            editableFile(project.manifest,f.path)).map(f=>f.path),
+          unsaved:buffer && (buffer.state!=='saved'||buffer.conflict||buffer.composing) ? buffer.path : undefined,
+          read:async path=>{
+            if(!projectSession.owns(project))throw Error('作品已切换，请重新选择。');
+            const file=await api.readFile(path,viewScope(project));
+            if(!projectSession.owns(project))throw Error('作品已切换，请重新选择。');
+            return file;
+          },
+        }}
         passage={buffer && !buffer.conflict && !buffer.composing && sameDocumentScope(buffer,viewScope(project)) &&
           project.files.some(f=>f.path===buffer.path && f.category==='manuscript') &&
           (!discussion.chapter || discussion.chapter===buffer.path) ? manuscriptBody(buffer.content).slice(-2800) : undefined}

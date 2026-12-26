@@ -47,6 +47,35 @@ function fixture(){
   };
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
+it('讨论可只为这次选已保存的正文，预览及移除不发请求，换轮不再默认携带',async()=>{
+  const {props,api}=fixture();
+  const path='manuscript/第二章.md',hash='2'.repeat(64);
+  const shelf={chapters:['manuscript/第一章.md',path],unsaved:'manuscript/第一章.md',
+    read:vi.fn(async (p:string)=>({path:p,hash,content:'# 暂题\n\n往回走。<!--不发送-->'}))};
+  const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1'};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope} shelf={shelf}/>));
+  expect(shelf.read).not.toHaveBeenCalled();
+  const choose=async()=>{
+    await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="给搭档读本部正文"]')!.click());
+    const options=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options.find(b=>b.textContent?.includes('第一章'))?.disabled).toBe(true);
+    await act(async()=>options.find(b=>b.textContent?.includes('第二章'))!.click());
+  };
+  await choose();
+  expect(document.body.textContent).toContain('往回走。');
+  expect(document.body.textContent).not.toContain('不发送');
+  await click('移除');
+  expect(document.body.textContent).not.toContain('往回走。');
+  await choose();
+  await put(room,'他为什么要回头？');
+  expect(api.change).not.toHaveBeenCalled();
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(scope,'',expect.objectContaining({pages:[{path,hash}],author:'他为什么要回头？'}));
+  expect(document.body.textContent).not.toContain('往回走。');
+  await put(room,'换一种呢？');
+  await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[1][2]).not.toHaveProperty('pages');
+});
 it('新书无名也可先聊，建书只预填，不发送',async()=>{
   const {api}=fixture();
   vi.stubGlobal('ideas',api);

@@ -1,4 +1,5 @@
 import type { AgentTaskRecord, ViewScope } from './types.js';
+import type { IdeaReference } from './idea-pages.js';
 
 export const angles = {
   talk: '一起想想',
@@ -38,6 +39,7 @@ export interface IdeaReply {
 }
 export interface IdeaTurn {
   id: string;
+  pages?: Array<IdeaReference & { characters: number }>;
   at: string;
   author: string;
   angle: IdeaAngle;
@@ -69,7 +71,7 @@ export interface IdeaState extends IdeaBook {
   working?: string;
 }
 export type IdeaAction =
-  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high' }
+  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[] }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
   | { type: 'mute'; turn: string; hidden: boolean }
@@ -146,7 +148,8 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
     // An expired request must not be reintroduced by the raw transcript.
     const excluded = book.pins.filter(p => p.turn === t.id && (p.paused || (p.scope === 'once' && !writing)));
     const visible = (s: string) => excluded.reduce((rest, p) => rest.replaceAll(p.quote, '〔原句停用〕'), s);
-    const author = '作者说　' + visible(t.author);
+    const author = '作者说　' + visible(t.author) +
+      (t.pages?.length ? '\n〔这一轮另读过正文，原稿没有重发。旧回复里的引文和推断可能已过时。〕' : '');
     const map = t.answer!.clues.map(c => '· ' + threads[c.kind] + '　' + visible(c.text)).join('\n');
     const note = mode === 'map' ? map : '搭档说　' + visible(t.answer!.reply);
     const part = [author, note].filter(Boolean).join('\n');

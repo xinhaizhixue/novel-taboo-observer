@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from 'react';
 import { ArrowRight, MessageCircle, SendHorizonal } from 'lucide-react';
 import { Modal } from './Modal';
+import { IdeaPages, type DiscussionShelf } from './IdeaPages';
+import type { IdeaPage } from '../shared/idea-pages';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { errorMessage } from '../lib/format';
 import {
@@ -25,6 +27,7 @@ type Props = {
   outline?: Outline;
   /** An explicit excerpt offered by the open editor, never attached automatically. */
   passage?: string;
+  shelf?: DiscussionShelf;
   onClose(): void;
   onOwn?(): void;
   onPlan?(text:string): Promise<boolean>;
@@ -58,6 +61,9 @@ export function IdeaRoom(props: Props) {
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
   const [busy,lock] = useState(false);
+  const [pages, selectPages] = useState<IdeaPage[]>([]);
+  const [loading, load] = useState(false);
+  const stale = pages.some(p=>p.path===props.shelf?.unsaved || !props.shelf?.chapters.includes(p.path));
   const [pending,wait] = useState(false);
   const [stopping,stop] = useState(false);
   const [filter,search] = useState('');
@@ -67,7 +73,7 @@ export function IdeaRoom(props: Props) {
   const log = useRef<HTMLDivElement>(null);
   const stable = useRef({api,scope});
   const operation = useRef(false);
-  const active = busy || !!book?.working;
+  const active = busy || loading || !!book?.working;
   const asking = pending || !!book?.working;
   const save = (name:string, value:string) => {
     try {
@@ -119,7 +125,7 @@ export function IdeaRoom(props: Props) {
     try {
       const next=await api.change(scope,book.revision,action);
       set(next);
-      if(ask)draft('');
+      if(ask){draft('');selectPages([]);}
       return true;
     } catch(e){
       fail(errorMessage(e));
@@ -188,17 +194,23 @@ export function IdeaRoom(props: Props) {
         <fieldset className="idea-compose" disabled={active}>
           {nextLine && <button onClick={()=>draft(nextLine)} disabled={!!input}>填入提纲第 {book.turns.filter(t=>t.answer).length+1} 句</button>}
           {!matches && <p role="alert">实际讨论与选入的提纲有差异，请先核对。</p>}
+          {!study && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
+            <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load}/>}
+          {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
           <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder="我有个想法，还不知道能不能写成长篇……"
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
             <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={focus}/>
             {props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上眼前这段</button>}
-            <button className="primary" disabled={!input.trim() || input.length>6000} onClick={()=>void submit({type:'ask',author:input,angle,model,effort})}>
+            <button className="primary" disabled={stale || !input.trim() || input.length>6000} onClick={()=>void submit({
+              type:'ask',author:input,angle,model,effort,
+              ...(pages.length ? {pages:pages.map(({path,hash})=>({path,hash}))} : {}),
+            })}>
               <SendHorizonal size={16}/> 发给搭档
             </button>
           </div>
-          <small>一次发送用一次 Codex 请求，只带未停用的讨论和标记。不会自行查书或修改正文。</small>
+          <small>一次发送用一次 Codex 请求，带上未停用的讨论和标记{pages.length ? '及这次选读的正文' : ''}。不会自行查书或修改正文。</small>
           <details><summary>这次会带上什么</summary>
             <small>Codex CLI · {model || '默认模型'} · {effort==='high'?'深入':'适中'}</small>
             <p>{previewDiscussion(book)}</p>
