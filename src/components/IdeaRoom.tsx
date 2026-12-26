@@ -1,8 +1,10 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { ArrowRight, MessageCircle, SendHorizonal } from 'lucide-react';
 import { Modal } from './Modal';
 import { IdeaPages, type DiscussionShelf } from './IdeaPages';
-import type { IdeaPage } from '../shared/idea-pages';
+import { resolvePages, type IdeaPage } from '../shared/idea-pages';
+import { chapterLabel } from '../shared/work-scope';
+import { pendingKey, openQuestion, storeQuestion, type QuestionDraft } from '../lib/idea-draft';
 import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
@@ -42,9 +44,6 @@ type Props = {
   onPrepare(intent:string, packet:IdeaPacket, mode:IdeaMode): Promise<boolean>;
 };
 
-function pendingKey(scope: IdeaScope) {
-  return 'unsent-ideas.'+JSON.stringify('study' in scope ? [scope.study] : [scope.localCopyId,scope.projectId,scope.workId]);
-}
 function savedText(key: string) {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
 }
@@ -63,11 +62,10 @@ export function IdeaRoom(props: Props) {
   const [page, view] = useState<Page>('talk');
   const [book,set] = useState<IdeaState>();
   const [home,leave] = useState(()=>homeIdea(scope));
-  const [direction,selectDirection] = useState(()=>study ? undefined : props.direction);
-  const [input,type] = useState(()=>savedText(key) || (direction ? tryMiddle : ''));
+  const [question,setQuestion] = useState(()=>openQuestion(savedText(key), study ? undefined : props.direction, tryMiddle));
+  const {input, angle, direction, pages, resume, checkRoute, broken} = question;
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
   const [mode,selectMode] = useState<IdeaMode>(()=> study ? 'traces' : rememberMode(savedText(key+'.mode')));
-  const [angle,focus] = useState<IdeaAngle>(direction ? 'middle' : 'talk');
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
@@ -75,8 +73,14 @@ export function IdeaRoom(props: Props) {
   const [branch, tryPin] = useState('');
   const [unsentTry, recoverTry] = useState('');
   const [busy,lock] = useState(false);
-  const [pages, selectPages] = useState<IdeaPage[]>([]);
   const [loading, load] = useState(false);
+  const currentShelf = useRef<Props['shelf']>(props.shelf);
+  const visibleQuestion = useRef<QuestionDraft | undefined>(undefined);
+  useLayoutEffect(()=>{
+    currentShelf.current=props.shelf;
+    visibleQuestion.current=question;
+    return ()=>{currentShelf.current=undefined;visibleQuestion.current=undefined;};
+  });
   const stale = pages.some(p=>p.path===props.shelf?.unsaved || !props.shelf?.chapters.includes(p.path));
   const [pending,wait] = useState(false);
   const [stopping,stop] = useState(false);
@@ -95,9 +99,33 @@ export function IdeaRoom(props: Props) {
       warn('');
     } catch { warn('本机暂时无法保存未发送的输入，请先留存。'); }
   };
-  function draft(value:string) {
-    type(value);
-    save(key,value);
+  function edit(change: Partial<QuestionDraft>) {
+    if(visibleQuestion.current!==question)return;
+    const next = {...question, ...change};
+    setQuestion(next);
+    save(key,study ? next.input : storeQuestion(next));
+  }
+  const draft = (input:string)=>edit({input});
+  const selectPages = (pages:IdeaPage[])=>edit({pages, resume:[]});
+  async function recoverPages() {
+    if (active || !resume.length || !props.shelf || study || operation.current) return;
+    operation.current=true;load(true);fail('');
+    const available = () => resume.every(({path}) => currentShelf.current?.chapters.includes(path)
+      && currentShelf.current.unsaved !== path);
+    try {
+      if (!available()) throw Error('上次选读的章节已移走或尚未保存，请先核对。');
+      const checked = await resolvePages(resume, path=>{
+        if (!currentShelf.current || !available() || visibleQuestion.current!==question)
+          throw Error('讨论或作品已切换，请重新核对。');
+        return currentShelf.current.read(path);
+      });
+      if (!available()) throw Error('选读已变化，请先核对。');
+      selectPages(checked);
+    } catch(e) {
+      fail(errorMessage(e));
+    } finally {
+      operation.current=false;load(false);
+    }
   }
   function instruction(value:string) {
     write(value);
@@ -122,7 +150,9 @@ export function IdeaRoom(props: Props) {
           if (beside && props.shelf?.chapters.length) compare(spot.pin);
         }
       }
-      if(!b.turns.length && props.seed && !props.direction && !savedText(key)) type(props.seed);
+      const seed=props.seed;
+      if(!b.turns.length && seed && !props.direction && !savedText(key))
+        setQuestion(q=>({...q,input:seed}));
     }).catch(e=>{if(!dead)fail(errorMessage(e));});
     return ()=>{dead=true;};
   },[reload]);
@@ -153,8 +183,7 @@ export function IdeaRoom(props: Props) {
       if(action.type==='listen'){
         if(next.turns.at(-1)?.answer)selectPages([]);
       } else if(ask && !action.tryPin){
-        draft('');selectPages([]);
-        if(direction){selectDirection(undefined);focus('talk');}
+        edit({input:'', pages:[], resume:[], direction:undefined, checkRoute:false, angle:direction ? 'talk' : angle});
       }
       return true;
     } catch(e){
@@ -231,12 +260,26 @@ export function IdeaRoom(props: Props) {
           {direction && <div className="idea-page">
             <details><summary>{direction.text.split('\n')[0]} · 仅本轮，不改变选择</summary><p>{direction.text}</p></details>
             <button onClick={()=>{
-              selectDirection(undefined);
-              if(input===tryMiddle)draft('');
-              if(angle==='middle')focus('talk');
+              edit({direction:undefined,checkRoute:false,input:input===tryMiddle?'':input,angle:angle==='middle'?'talk':angle});
             }}>移除这条走法</button>
           </div>}
-          {!study && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
+          {checkRoute && <div className="idea-row">
+            {direction ? '有上次没发的问题。要和眼前这条走法一起聊吗？' : '上次的问题另带了一条走法。这次没有附上。'}
+            <button onClick={()=>edit({checkRoute:false})}>{direction?'一起聊':'这次不带走法'}</button>
+          </div>}
+          {broken && <div role="alert">
+            上次的暂存不完整，请核对输入和选读的正文。
+            <button onClick={()=>edit({broken:false})}>已核对</button>
+          </div>}
+          {!!resume.length && <div className="idea-return">
+            <p>上次选过{resume.map(p=>'《'+chapterLabel(p.path)+'》').join('、')}。这次还没带上。</p>
+            <div className="idea-row">
+              {props.shelf && !study && <button onClick={()=>void recoverPages()}>核对版本并放回选读</button>}
+              <button onClick={()=>{selectPages([]);fail('');}}>放下上次的选读</button>
+              <small>只在本机核对，不会发送。</small>
+            </div>
+          </div>}
+          {!study && !resume.length && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
             <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load}/>}
           {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
           {!study && props.shelf && pages.length===1 && !stale && <div className="idea-row">
@@ -249,10 +292,10 @@ export function IdeaRoom(props: Props) {
           <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder="我有个想法，还不知道能不能写成长篇……"
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
-            <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={focus}/>
+            <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={angle=>edit({angle})}/>
             {props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上眼前这段</button>}
-            <button className="primary" disabled={stale || !input.trim() || input.length>6000} onClick={()=>void submit({
+            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
               ...(direction ? {direction} : {}),
               ...(pages.length ? {pages:pages.map(({path,hash})=>({path,hash}))} : {}),
@@ -312,7 +355,7 @@ export function IdeaRoom(props: Props) {
     </section>
     {book && beside && !study && props.shelf &&
       <ReadBesideIdea pin={beside} book={book} shelf={props.shelf} close={()=>compare(undefined)}
-        prepare={pages.length || active ? undefined : chapter=>{
+        prepare={pages.length || resume.length || active ? undefined : chapter=>{
           selectPages([chapter]);
           compare(undefined);
           view('talk');

@@ -10,6 +10,7 @@ import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
 import { StartBook } from '../src/components/Welcome';
 import type { IdeaState, IdeasApi } from '../src/shared/ideas';
 import { currentWritingIntent, defaultScene } from '../src/shared/ideas';
+import { openQuestion, pendingKey, storeQuestion } from '../src/lib/idea-draft';
 import { parseBriefs, type StudyApi } from '../src/shared/writing-study';
 
 let node:HTMLDivElement,root:Root;
@@ -545,6 +546,119 @@ it('关闭讨论后恢复未发送的字，项目之间不会借用',async()=>{
   await open('x');await put(room,'只在这里');
   await open('y');expect(value()).toBe('');
   await open('x');expect(value()).toBe('只在这里');
+});
+
+async function chooseForQuestion(label:string, text:string) {
+  await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="'+label+'"]')!.click());
+  const option=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(b=>b.textContent?.includes(text));
+  expect(option?.disabled,text).toBe(false);
+  await act(async()=>option!.click());
+}
+const blockedAsk=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==='发给搭档')?.disabled;
+const draftChapters=['manuscript/旧址.md','manuscript/新家.md'];
+function preparedQuestion(){
+  const {props,api}=fixture();
+  const read=vi.fn(async(path:string)=>({path,hash:(path===draftChapters[0]?'a':'b').repeat(64),
+    content:'# 题\n\n上次的正文 '+path+'<!--没给人看的话-->'}));
+  const open=(id:string,scope=homeScope,unsaved?:string)=>act(async()=>root.render(
+    <IdeaRoom key={id} {...props} scope={scope} shelf={{chapters:draftChapters,read,unsaved}}/>));
+  const prepare=async()=>{
+    await open('1');
+    await chooseForQuestion('这次怎么聊','我来写');
+    await put(room,'两回差在哪儿？');
+    await chooseForQuestion('给搭档读本部正文','新家');
+    await chooseForQuestion('给搭档读本部正文','旧址');
+    read.mockClear();
+  };
+  return {api,read,open,prepare};
+}
+it('重开没发出的问题，要先亲自放回同一版选读，原来选的聊法仍然在',async()=>{
+  const {api,read,open,prepare}=preparedQuestion();
+  await prepare();
+  expect(JSON.stringify(localStorage)).not.toMatch(/上次的正文|没给人看/);
+  await open('other',{...homeScope,localCopyId:'copy'});
+  expect(value()).toBe('');
+  expect(document.body.textContent).not.toContain('上次选过');
+  await open('other-book',{...homeScope,workId:'other'});
+  expect(value()).toBe('');
+  await open('2');
+  expect(blockedAsk()).toBe(true);
+  expect(read).not.toHaveBeenCalled();
+  expect(value()).toBe('两回差在哪儿？');
+  expect(document.body.textContent).toContain('《新家》、《旧址》');
+  await put(room,'两次各有哪里好？');
+  await click('核对版本并放回选读');
+  expect(read.mock.calls.map(([key])=>key)).toEqual([...draftChapters].reverse());
+  expect(document.body.textContent).toContain('上次的正文');
+  expect(document.body.textContent).not.toContain('没给人看');
+  expect(api.change).not.toHaveBeenCalled();
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',expect.objectContaining({
+    angle:'learn',author:'两次各有哪里好？',pages:[
+      {path:draftChapters[1],hash:'b'.repeat(64)},{path:draftChapters[0],hash:'a'.repeat(64)}],
+  }));
+  await open('3');
+  expect(value()).toBe('');
+  expect(document.body.textContent).not.toContain('上次选过');
+});
+it('两章里有一章已改，不偷偷留下另一章，也不替作者换成新稿',async()=>{
+  const {api,read,open,prepare}=preparedQuestion();
+  await prepare();
+  await open('2',homeScope,draftChapters[1]);
+  await click('核对版本并放回选读');
+  expect(read).not.toHaveBeenCalled();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('尚未保存');
+  await open('3');
+  const get=read.getMockImplementation()!;
+  read.mockImplementation(async(path)=>path===draftChapters[0]?{path,hash:'c'.repeat(64),content:'不再一样。'}:get(path));
+  await click('核对版本并放回选读');
+  expect(document.body.textContent).toContain('旧址已变化');
+  expect(document.body.textContent).not.toMatch(/上次的正文|不再一样/);
+  expect(blockedAsk()).toBe(true);
+  await click('放下上次的选读');
+  await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[0][2]).not.toHaveProperty('pages');
+});
+it('核对旧版本时切书，迟到的读取不能改写新问题',async()=>{
+  const {api,read,open,prepare}=preparedQuestion();
+  await prepare();
+  await open('2');
+  let done!:()=>void;
+  const get=read.getMockImplementation()!;
+  read.mockImplementationOnce(path=>new Promise(resolve=>{done=()=>resolve(get(path));}));
+  await click('核对版本并放回选读');
+  await open('3',{...homeScope,workId:'next'});
+  await put(room,'先放在这里。');
+  await act(async()=>done());
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(value()).toBe('先放在这里。');
+  expect(document.body.textContent).not.toContain('上次的正文');
+  expect(api.change).not.toHaveBeenCalled();
+});
+it('别的走法和旧问题相遇，先确认。重开时不存走法原文，不默认再带',async()=>{
+  const {props,api}=fixture();
+  const direction={proposalId:'a',routeId:'b',text:'未选路线原文'};
+  const open=(i:string,withPlan=false)=>act(async()=>root.render(<IdeaRoom {...props} key={i}
+    scope={homeScope} direction={withPlan?direction:undefined}/>));
+  await open('a');
+  await put(room,'这人会去吗？');
+  await open('b',true);
+  expect(blockedAsk()).toBe(true);
+  await click('一起聊');
+  expect(blockedAsk()).toBe(false);
+  expect(JSON.stringify(localStorage)).not.toContain(direction.text);
+  await open('c');
+  expect(blockedAsk()).toBe(true);
+  await click('这次不带走法');
+  expect(api.change).not.toHaveBeenCalled();
+  await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[0][2]).not.toHaveProperty('direction');
+});
+it('旧输入可读，缺少副本号的不同位置分开。暂存破损不能把记录当作问题传出',()=>{
+  expect(pendingKey({...homeScope,localCopyId:undefined})).not.toBe(pendingKey({...homeScope,localCopyId:undefined,projectRoot:'/elsewhere'}));
+  expect(openQuestion('普通问题',undefined,'').input).toBe('普通问题');
+  const raw=storeQuestion({...openQuestion('普通问题',undefined,''),angle:'people'});
+  expect(openQuestion(raw.slice(0,-1),undefined,'')).toMatchObject({broken:true,input:'',resume:[]});
 });
 it('确认前不发提纲的后续轮次，手动逐轮选择，不把提纲暴露给当下的搭档',async()=>{
   const {api}=fixture();
