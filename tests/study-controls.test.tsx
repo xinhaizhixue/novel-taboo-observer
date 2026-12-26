@@ -41,6 +41,26 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
+it('连载作者指定本批收笔处后，只发到该章，先显示包含查书和复核的上限', async () => {
+  const book = single();
+  book.items = parseBriefs('【连载】分线' +
+    Array.from({ length: 32 }, (_, i) => '\n【试写】t' + (i+1) + ' 本章\n【要求】接着写').join('')
+  ).map(brief => ({ brief, hash: brief.number, attempts: [] }));
+  const s: StudyStatus = { books: [book], book, available: ['E'] };
+  const start = vi.fn(async () => s);
+  const api: StudyApi = { state: async () => s, start, register: vi.fn(), stop: vi.fn(),
+    judge: vi.fn(), combine: vi.fn(), attach: vi.fn() };
+  await act(async () => root.render(<Workshop api={api} workspace={null} />));
+  expect(holder.textContent).toContain('t1 至 t24 · 最多 119 次请求');
+  await click('写到第 24 章');
+  await click('写到第 3 章');
+  expect(holder.textContent).toContain('t1 至 t3 · 最多 14 次请求');
+  await click('从第 1 章起连写 3 章');
+  expect(start).not.toHaveBeenCalled();
+  await act(async () => holder.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+  await click('从第 1 章起连写 3 章');
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ numbers: ['t1', 't2', 't3'], observer: true, method: 'E' }));
+});
 it('试写委托在本机解码并预览，拒绝损坏和超限输入，不能覆盖已填内容或自动封存', async () => {
   const register = vi.fn();
   await act(async () => root.render(<BriefEditor creating={false} onRegister={register} />));

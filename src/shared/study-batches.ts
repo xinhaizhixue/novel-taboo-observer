@@ -40,6 +40,7 @@ export const batchTitles = {
   traceTrial: '长篇补读 · 直接写、查原句、追查变化',
   traceReadings: '盲读 · 追查变化与原查找、无补读',
   traceClient: '盲读 · 原生查阅与追查变化初稿、各自定稿',
+  milestones: '连载定稿盲读 · 第 1、5 章及其后每十章',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -74,6 +75,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   discussReading: ['coauthorInitial', 'coauthor', 'handover'],
   traceReadings: ['pursue','tracePlain','lookup'],
   traceClient: ['traceNative', 'native'],
+  milestones: ['main'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
@@ -91,6 +93,34 @@ function writingCalls(row: StudyItem, m: Method) {
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
   return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
 }
+
+// Only propose a contiguous run. The main process still checks the order and
+// reopens each earlier manuscript before making a request.
+export function serialRun(book: StudyNotebook, method: Method, model: string, effort: StudyOrder['effort']) {
+  const choices: { chapter: number; number: string; maximum: number }[] = [];
+  let maximum = 0;
+  if (method === 'revisit') return { choices };
+  for (const item of book.items) {
+    const s = item.brief.series;
+    if (!s || choices.length >= 24) break;
+    const needed = s.chapter <= s.common ? 'noLookup' : method;
+    const attempts = item.attempts.filter(a => a.method === needed);
+    if (attempts.length) {
+      if (choices.length) break;
+      if (!attempts.some(a => a.state === 'completed' && a.finalHash && a.briefHash === item.hash &&
+          a.model === model && a.effort === effort)) return { choices, blocked: item.brief.number };
+      continue;
+    }
+    if (!seriesEligible(item.brief, method)) {
+      if (!choices.length && s.chapter <= s.common) return { choices, blocked: item.brief.number };
+      break;
+    }
+    maximum += writingCalls(item, method);
+    choices.push({ chapter: s.chapter, number: item.brief.number, maximum });
+  }
+  return { choices };
+}
+
 export function batchPlan(book: StudyNotebook, name: BatchName, model: string, effort: StudyOrder['effort']) {
   const jobs: Assignment[] = [];
   const invalid: { number: string; pairing: Pairing }[] = [];
@@ -99,12 +129,18 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   if ((name === 'transfer' || name === 'discussReading') && !book.items.every(i => i.conversation))
     throw Error('请先核对这本书的共创对话和各章交稿。');
   if (name === 'common' && !series?.common) throw Error('本组没有共同前史。');
+  if (name === 'milestones' && !series) throw Error('请先选连载。');
+  const lastWritten = name === 'milestones' ? Math.min(...['B', 'E'].map(method => book.items.reduce(
+    (last, item) => item.attempts.some(a => a.method === method) ? item.brief.series!.chapter : last, 0))) : 0;
   const rows = book.items.filter((row) => {
     if (name === 'transfer') return row.conversation?.ordinal === 1;
     if (name === 'discussReading') return [1, 3, 5].includes(row.conversation?.ordinal ?? 0);
     const s = row.brief.series;
+    if (name === 'milestones') return !!s && s.chapter > s.common && s.chapter <= lastWritten &&
+      (s.chapter === 1 || s.chapter === 5 || s.chapter % 10 === 0);
     return s ? (name === 'common' ? s.chapter <= s.common : s.chapter > s.common) : true;
   });
+  if (name === 'milestones' && !rows.length) throw Error('还没有写到第一个可对读的章节。');
   const error = (item: StudyItem) =>
     Error('请先单独核对第 ' + item.brief.number + ' 篇。运行条件不一致、缺稿或有中断时不能整批重试。');
   for (const [i, item] of rows.entries()) {

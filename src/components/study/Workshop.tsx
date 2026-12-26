@@ -8,6 +8,7 @@ import { OpeningReading } from '../blind/OpeningReading';
 import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
+import { SerialRun } from './SerialRun';
 import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
@@ -298,12 +299,15 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           {retry ? '按原条件重试本篇' : chosen === 'revisit' ?
                             openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'}
                         </button>
-                        {chosen !== 'revisit' && <button
+                        {chosen !== 'revisit' && (item.brief.series ? (
+                          <SerialRun key={book.id + '/' + chosen} book={book} method={chosen}
+                            model={model} effort={effort} disabled={busy || !observer} start={start} />
+                        ) : <button
                           disabled={busy || !observer || !remaining.length}
                           onClick={() => start(remaining)}
                         >
                           依次试写未写的 {remaining.length} 篇
-                        </button>}
+                        </button>)}
                       </div>
                     </>
                   )}
