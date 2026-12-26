@@ -166,6 +166,23 @@ it('本轮只排除一条记录，恢复不动别的条目，模型提交和整�
   expect(host.textContent).toContain('整组未选');
 });
 
+it('材料页区分方法说明和真正的发送，显示不计入材料的完整要求，返回不触发刷新', async () => {
+  const pack = materials();
+  pack.plan = { intent: { adapterId: 'codex' }, methods: [{label:'接着写'}],
+    criteria: [], signature: 'm', version: 'v', effort: 'high' };
+  pack.task = '本章要求\n' + '带上的原话。'.repeat(1100);
+  const onBuild = vi.fn(), onBack = vi.fn();
+  await act(async () => root.render(<ContextPanel pack={pack} onBuild={onBuild} onBack={onBack} />));
+  const button = (name:string) => [...host.querySelectorAll('button')].find(el => el.textContent === name)!;
+  expect(button('接着写')).toBeUndefined();
+  await act(async () => button('查看方法 · 接着写').click());
+  await act(async () => button('本次任务与说明 · 另有 ' + pack.task.length.toLocaleString() + ' 字符').click());
+  expect(host.querySelector('[aria-label="本次任务原文"]')?.textContent).toBe(pack.task);
+  expect(onBack).not.toHaveBeenCalled();
+  await act(async () => button('返回助手').click());
+  expect(onBack).toHaveBeenCalledOnce();
+  expect(onBuild).not.toHaveBeenCalled();
+});
 it('没有额外写法时仍能带上所选资料，只有通用对照排除这些材料', async () => {
   const pack = materials();
   pack.plan = {

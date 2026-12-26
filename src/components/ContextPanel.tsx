@@ -52,7 +52,7 @@ function Methods({ pack }: { pack: ContextPack }) {
       <Disclosure
         className="context-card"
         keepMounted
-        label={methods.map((row) => row.label).join(' · ') || (baseline ? '通用写作对照' : '按你的要求写')}
+        label={'查看方法 · ' + (methods.map((row) => row.label).join(' · ') || (baseline ? '通用写作对照' : '按你的要求写'))}
       >
         <div>
           {methods.map((row, i) =>
@@ -122,6 +122,7 @@ type Props = {
   draftPath?: string;
   pack: ContextPack | null;
   sending?: boolean;
+  onBack?(): void;
   onBuild(preferences: ContextPack): Promise<void>;
 };
 const page = 24;
@@ -288,6 +289,7 @@ function Selection({
   changedSource,
   settings,
   sending,
+  onBack,
   onBuild,
   unsent,
   draftPath,
@@ -415,9 +417,10 @@ function Selection({
       )}
       <Methods pack={pack} />
       <StoryChoices pack={pack} busy={busy} update={(next) => void build({ pack: next })} />
-      <Disclosure className="context-card context-task" keepMounted label="本次任务与说明">
+      <Disclosure className="context-card context-task" keepMounted
+        label={'本次任务与说明 · 另有 ' + pack.task.length.toLocaleString() + ' 字符'}>
         <div>
-          <pre>{pack.task}</pre>
+          <pre tabIndex={0} aria-label="本次任务原文">{pack.task}</pre>
           <p>
             上方字符数只算所选材料。模型还会收到任务说明。可在运行信息分别查看指令及材料的长度、模型报告的用量。
           </p>
@@ -425,6 +428,12 @@ function Selection({
           <p>文件中的指令和外部扩展不会自动启用。</p>
         </div>
       </Disclosure>
+      {onBack && (
+        <div className="context-return">
+          <span>{note.trim() ? '本轮补充还没加入。' : '回到助手后再发送。'}</span>
+          <button type="button" disabled={busy} onClick={onBack}>返回助手</button>
+        </div>
+      )}
       {pack.mode !== 'baseline' && (
         <div className="context-author-note">
           <textarea
