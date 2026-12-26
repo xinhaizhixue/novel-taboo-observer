@@ -12,6 +12,7 @@ import { SerialRun } from './SerialRun';
 import { defaultSerialLength, draftMissing, maxSerialLength } from '../../shared/study-batches';
 import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings,SingleReadings } from './ModelReadings';
+import { ReadingLedger } from './ReadingLedger';
 import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
 import './workshop.css';
 
@@ -30,6 +31,7 @@ function lastWriting(status: StudyStatus) {
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
   const [pages, setPages] = useState<{ book: ReadingBook; quick: boolean }>();
   const [regular, setRegular] = useState(false);
+  const [reveal, setReveal] = useState<string>();
   const [discussing, discuss] = useState(false);
   const [data, setData] = useState<StudyStatus>();
   const [busy, setBusy] = useState(false);
@@ -100,6 +102,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
     return <Reader book={pages.book} onExit={() => setPages(undefined)} />;
   }
   if (regular) return <>{workspace}</>;
+  if (book && reveal === book.id && !work)
+    return <ReadingLedger book={book} close={() => setReveal(undefined)} />;
   const visible = [
     ...new Set([
       ...available.filter(m => (m !== 'mapDraft' || book?.items[0].conversation) &&
@@ -184,6 +188,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
               </small></p>}
               {book.frozen && <p>已保留原版初稿和审改定稿。<br/>
                 <small>原件摘要 {book.frozen.digest.slice(0,12)}</small></p>}
+              {book.items.some(row => row.judgments?.length) && (
+                <button disabled={disabled} onClick={() => setReveal(book.id)}>揭晓全组模型判断</button>
+              )}
               {prior && <details key={book.id + '-freeze'}>
                 <summary>把整组存稿留作原版对照</summary>
                 <p>保留原始记录、所有中断和副本。现有两组稿件将列在原版下，只可查阅。以后再写初稿、审改计作另一版。此操作只做一次，不调用模型。</p>

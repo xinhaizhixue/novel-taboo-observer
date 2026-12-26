@@ -287,6 +287,42 @@ it.each([
   expect(holder.textContent).not.toContain('左稿为');
 });
 
+it('本组首次对读需主动揭晓，失败不被补读替代，未安排和缺稿都保留，不发请求', async () => {
+  const book=single();
+  const one=book.items[0];
+  const first:Judgment={
+    id:'first',model:'a',effort:'high',pairing:'main',sourceHashes:['x','y'],firstSide:'left',
+    started:'time',state:'failed',problem:'无法确认返回的票',readings:[{
+      side:'left',task:{id:'t',state:'failed',role:'observer',startedAt:'time'},response:'未完成的答复',
+    }],
+  };
+  const retry:Judgment={...first,id:'retry',problem:undefined,state:'completed',identical:true,readings:[]};
+  one.judgments=[first,retry,{...retry,id:'initial',pairing:'initial'}];
+  book.items.push({...one,brief:{...one.brief,number:'02'},hash:'b',judgments:[]});
+  const api:StudyApi={state:async()=>({books:[book],book,available:['B']}),start:vi.fn(),register:vi.fn(),
+    stop:vi.fn(),judge:vi.fn(),combine:vi.fn(),attach:vi.fn()};
+  await act(async()=>root.render(<Workshop api={api} workspace={null}/>));
+  expect(holder.textContent).not.toContain('同文相当');
+  await click('揭晓全组模型判断');
+  expect(holder.textContent).toContain('无效票 1 · 无记录 1');
+  expect(holder.textContent).toContain('补读 1 · 同文相当');
+  expect(holder.textContent).toContain('原稿待核 1');
+  expect(holder.textContent).not.toContain('未完成的答复');
+  const detail=holder.querySelector('details')!;
+  await act(async()=>{
+    detail.open=true;
+    detail.dispatchEvent(new Event('toggle'));
+  });
+  expect(holder.textContent).toContain('未完成的答复');
+  await click('通用深写初稿 / 写作助手初稿');
+  expect(holder.textContent).not.toContain('未完成的答复');
+  expect(holder.textContent).toContain('尚未核对上当前两份稿件');
+  await click('收起并返回试写');
+  expect(holder.textContent).not.toContain('同文相当');
+  expect(api.judge).not.toHaveBeenCalled();
+  expect(api.start).not.toHaveBeenCalled();
+});
+
 it('换组只改窗口里的预览，点击执行后清单与预算一致', async () => {
   const run = vi.fn();
   await act(async () =>

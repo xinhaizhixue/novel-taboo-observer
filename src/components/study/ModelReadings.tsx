@@ -93,7 +93,7 @@ export function JudgeControls({
     </details>
   );
 }
-function readingSummary(j: Judgment) {
+export function readingSummary(j: Judgment) {
   if (j.state === 'running') return '进行中';
   if (j.state === 'completed' && j.identical) return '同文相当';
   const result = judgeOutcome(j);
@@ -147,66 +147,72 @@ export function ModelReadings({ item }: { item: StudyItem }) {
           key={j.id}
           label={`${pairingLabel(j.pairing)} · ${readingSummary(j)}`}
         >
-          <p>按上方顺序核对两份存稿　{j.sourceHashes.map(h => h.slice(0, 12)).join(' / ')}</p>
-          {j.identical && <p>两稿正文相同，没有另请模型阅读。</p>}
-          {j.problem && <p className="study-bad">{j.problem}</p>}
-          {j.readings.map((r, i) => (
-            <section key={r.task.id}>
-              <b>
-                第 {i + 1} 读 · 后者在{r.side === 'left' ? '左' : '右'} ·{' '}
-                {r.vote ? choiceLabels[r.vote.choice] : '未核实判断'}
-              </b>
-              <p>{(r.side === 'left' ? [...pairings[j.pairing]].reverse() : pairings[j.pairing])
-                .map((key, n) => (n ? '右稿为' : '左稿为') + sampleLabels[key]).join('　·　')}</p>
-              {!r.vote && r.response && (
-                <details>
-                  <summary>查看未计票的回复</summary>
-                  <p>{r.response}</p>
-                </details>
-              )}
-              {r.vote && (
-                <>
-                  {r.vote.readOn && (
-                    <p>左稿　{readOnLabels[r.vote.readOn.left]}　·　右稿　{readOnLabels[r.vote.readOn.right]}</p>
-                  )}
-                  {r.vote.assessment && (
-                    <div>
-                      <small>模型估计追更、疲劳和返工，未征询作者意见</small>
-                      {(['left', 'right'] as const).map((side) => {
-                        const v = r.vote!.assessment![side];
-                        return <p key={side}>{side === 'left' ? '左稿' : '右稿'}　{assessmentLabels[v.follow]} · {assessmentLabels[v.fatigue]} · {assessmentLabels[v.edit]}</p>;
-                      })}
-                    </div>
-                  )}
-                  <p>
-                    左稿　{r.vote.leftQuote}
-                    <br />
-                    右稿　{r.vote.rightQuote}
-                  </p>
-                  <p>{r.vote.reason}</p>
-                  <details>
-                    <summary>展开各项判断</summary>
-                    {Object.entries(lenses).map(([key, name]) => {
-                      const value = r.vote!.dimensions[key as keyof typeof lenses];
-                      return (
-                        <p key={key}>
-                          {name} · {value === 'unknown' ? '不适用或不确定' : choiceLabels[value]}
-                        </p>
-                      );
-                    })}
-                  </details>
-                </>
-              )}
-              <small>
-                {r.task.id} ·{' '}
-                {r.task.usage
-                  ? '输入 ' + r.task.usage.inputTokens + '，输出 ' + r.task.usage.outputTokens
-                  : '无新增用量或回执缺失'}
-              </small>
-            </section>
-          ))}
+          <JudgmentDetails judgment={j} />
         </Results>
       ))}
     </Results>
   );
+}
+
+export function JudgmentDetails({ judgment: j }: { judgment: Judgment }) {
+  return <>
+    <p>按上方顺序核对两份存稿　{j.sourceHashes.map(h => h.slice(0, 12)).join(' / ')}</p>
+    {j.identical && <p>两稿正文相同，没有另请模型阅读。</p>}
+    {j.problem && <p className="study-bad">{j.problem}</p>}
+    {j.readings.map((r, i) => (
+      <section key={r.task.id}>
+        <b>
+          第 {i + 1} 读 · 后者在{r.side === 'left' ? '左' : '右'} ·{' '}
+          {r.vote ? choiceLabels[r.vote.choice] : '未核实判断'}
+        </b>
+        <p>{(r.side === 'left' ? [...pairings[j.pairing]].reverse() : pairings[j.pairing])
+          .map((key, n) => (n ? '右稿为' : '左稿为') + sampleLabels[key]).join('　·　')}</p>
+        {!r.vote && r.response && (
+          <details>
+            <summary>查看未计票的回复</summary>
+            <p>{r.response}</p>
+          </details>
+        )}
+        {r.vote && (
+          <>
+            {r.vote.readOn && (
+              <p>左稿　{readOnLabels[r.vote.readOn.left]}　·　右稿　{readOnLabels[r.vote.readOn.right]}</p>
+            )}
+            {r.vote.assessment && (
+              <div>
+                <small>模型估计追更、疲劳和返工，未征询作者意见</small>
+                {(['left', 'right'] as const).map((side) => {
+                  const v = r.vote!.assessment![side];
+                  return <p key={side}>{side === 'left' ? '左稿' : '右稿'}　{assessmentLabels[v.follow]} · {assessmentLabels[v.fatigue]} · {assessmentLabels[v.edit]}</p>;
+                })}
+              </div>
+            )}
+            <p>
+              左稿　{r.vote.leftQuote}
+              <br />
+              右稿　{r.vote.rightQuote}
+            </p>
+            <p>{r.vote.reason}</p>
+            <details>
+              <summary>展开各项判断</summary>
+              {Object.entries(lenses).map(([key, name]) => {
+                const value = r.vote!.dimensions[key as keyof typeof lenses];
+                return (
+                  <p key={key}>
+                    {name} · {value === 'unknown' ? '不适用或不确定' : choiceLabels[value]}
+                  </p>
+                );
+              })}
+            </details>
+          </>
+        )}
+        <small>
+          {r.task.id} ·{' '}
+          {r.task.usage
+            ? '输入 ' + r.task.usage.inputTokens + '，输出 ' + r.task.usage.outputTokens
+            : '无新增用量或回执缺失'}
+        </small>
+      </section>
+    ))}
+  </>;
 }
