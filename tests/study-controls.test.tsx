@@ -41,6 +41,20 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
+it('同条件首稿未交时，单篇和整批均在发送前说明缺的稿件', async () => {
+  const book = single();
+  const s: StudyStatus = { books: [book], book, available: ['E'] };
+  const start = vi.fn(async () => s);
+  const api: StudyApi = { state: async () => s, start, register: vi.fn(), stop: vi.fn(),
+    judge: vi.fn(), combine: vi.fn(), attach: vi.fn() };
+  await act(async () => root.render(<Workshop api={api} workspace={null} />));
+  await act(async () => holder.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+  const blocked = [...holder.querySelectorAll('button')].filter(b => b.textContent?.includes('初稿') && b.disabled);
+  expect(blocked.map(b => b.textContent)).toEqual(expect.arrayContaining([
+    '请先用相同条件完成本篇助手初稿', '整批还缺 01 的同条件初稿',
+  ]));
+  expect(start).not.toHaveBeenCalled();
+});
 it('连载作者指定本批收笔处后，只发到该章，先显示包含查书和复核的上限', async () => {
   const book = single();
   book.items = parseBriefs('【连载】分线' +
@@ -53,6 +67,11 @@ it('连载作者指定本批收笔处后，只发到该章，先显示包含查�
   await act(async () => root.render(<Workshop api={api} workspace={null} />));
   expect(holder.textContent).toContain('t1 至 t24 · 最多 119 次请求');
   await click('写到第 24 章');
+  await click('写到第 30 章');
+  expect(holder.textContent).toContain('t1 至 t30 · 最多 149 次请求');
+  expect(holder.textContent).not.toContain('写到第 31 章');
+  expect(start).not.toHaveBeenCalled();
+  await click('写到第 30 章');
   await click('写到第 3 章');
   expect(holder.textContent).toContain('t1 至 t3 · 最多 14 次请求');
   await click('从第 1 章起连写 3 章');

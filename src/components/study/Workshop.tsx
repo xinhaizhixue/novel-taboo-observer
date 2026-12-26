@@ -9,6 +9,7 @@ import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
 import { SerialRun } from './SerialRun';
+import { draftMissing } from '../../shared/study-batches';
 import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
@@ -75,6 +76,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const tried = item && has(item.brief.number);
   const retry = !!tried?.length && !tried.some((x) => x.state === 'completed');
   const remaining = book?.items.filter((x) => seriesEligible(x.brief,chosen) && !has(x.brief.number).length).slice(0,24).map((x) => x.brief.number) ?? [];
+  const needsDraft = item && draftMissing(item, chosen, model, effort);
+  const needed = !item?.brief.series && book?.items.find(x =>
+    remaining.includes(x.brief.number) && draftMissing(x, chosen, model, effort));
   const start = (numbers: string[], again = false) => {
     if (!book || !chosen) return;
     void receive(() =>
@@ -292,21 +296,21 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       <div className="study-row">
                         <button
                           className="study-main"
-                          disabled={busy || !observer || !seriesEligible(item.brief,chosen) || (!!tried?.length && !retry) ||
+                          disabled={busy || !observer || needsDraft || !seriesEligible(item.brief,chosen) || (!!tried?.length && !retry) ||
                             (chosen === 'revisit' && !openReading(item,model,effort))}
                           onClick={() => start([item.brief.number], retry)}
                         >
-                          {retry ? '按原条件重试本篇' : chosen === 'revisit' ?
+                          {needsDraft ? '请先用相同条件完成本篇助手初稿' : retry ? '按原条件重试本篇' : chosen === 'revisit' ?
                             openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'}
                         </button>
                         {chosen !== 'revisit' && (item.brief.series ? (
                           <SerialRun key={book.id + '/' + chosen} book={book} method={chosen}
                             model={model} effort={effort} disabled={busy || !observer} start={start} />
                         ) : <button
-                          disabled={busy || !observer || !remaining.length}
+                          disabled={busy || !observer || !remaining.length || !!needed}
                           onClick={() => start(remaining)}
                         >
-                          依次试写未写的 {remaining.length} 篇
+                          {needed ? '整批还缺 ' + needed.brief.number + ' 的同条件初稿' : '依次试写未写的 ' + remaining.length + ' 篇'}
                         </button>)}
                       </div>
                     </>

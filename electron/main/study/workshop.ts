@@ -23,6 +23,7 @@ import { checkOrder, editSeries, withHistory } from './series.js';
 import {
   batchNames,
   batchPlan,
+  maxSerialLength,
   type Assignment,
   type BatchOrder,
   type BatchName,
@@ -45,7 +46,7 @@ const orderSchema = z
     id: z.string(),
     method: z.enum(studyMethods),
     observer: z.literal(true),
-    numbers: z.array(z.string()).min(1).max(24),
+    numbers: z.array(z.string()).min(1).max(maxSerialLength),
     model: z.string().regex(/^[\w.][\w.-]{0,79}$/),
     effort: z.enum(['medium', 'high']),
     retry: z.boolean().optional(),

@@ -94,6 +94,19 @@ function writingCalls(row: StudyItem, m: Method) {
   return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
 }
 
+// The longer volume requires an explicit end selection. Keep the existing
+// default for authors who start from the shortcut without changing it.
+export const defaultSerialLength = 24;
+export const maxSerialLength = 30;
+
+// This is a preview. The main process also checks the original saved copy,
+// task state and hash before letting a revision reuse any prose.
+export function draftMissing(item: StudyItem, method: Method, model: string, effort: StudyOrder['effort']) {
+  return (method === 'freeEdit' || (method === 'E' && reuseDraft(item.brief))) &&
+    !item.attempts.some(a => a.method === 'D' && a.model === model && a.effort === effort &&
+      a.state === 'completed' && a.finalHash && a.briefHash === item.hash);
+}
+
 // Only propose a contiguous run. The main process still checks the order and
 // reopens each earlier manuscript before making a request.
 export function serialRun(book: StudyNotebook, method: Method, model: string, effort: StudyOrder['effort']) {
@@ -102,7 +115,7 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
   if (method === 'revisit') return { choices };
   for (const item of book.items) {
     const s = item.brief.series;
-    if (!s || choices.length >= 24) break;
+    if (!s || choices.length >= maxSerialLength) break;
     const needed = s.chapter <= s.common ? 'noLookup' : method;
     const attempts = item.attempts.filter(a => a.method === needed);
     if (attempts.length) {
@@ -115,6 +128,7 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
       if (!choices.length && s.chapter <= s.common) return { choices, blocked: item.brief.number };
       break;
     }
+    if (draftMissing(item, method, model, effort)) return { choices, draftNeeded: item.brief.number };
     maximum += writingCalls(item, method);
     choices.push({ chapter: s.chapter, number: item.brief.number, maximum });
   }

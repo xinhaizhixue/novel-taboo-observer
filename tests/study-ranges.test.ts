@@ -9,7 +9,7 @@ function series(common = 0): StudyNotebook {
   return { id:'id', title:'样本', created:'time', items: briefs.map(brief =>
     ({ brief, hash: brief.number, attempts: [] })) };
 }
-function done(item: StudyItem, method: 'B'|'E'|'noLookup') {
+function done(item: StudyItem, method: 'B'|'D'|'E'|'noLookup') {
   const hash = method + item.hash;
   const attempt: StudyAttempt = {
     id: hash, state: 'completed', method, briefHash:item.hash, model:'mock', effort:'high',
@@ -26,6 +26,7 @@ it('连载不同路线各自接写，遇到中断不跳过，也不能换模型�
   const next = () => serialRun(book,'E','mock','high');
   expect(next().choices[3]).toEqual({ chapter:30, number:'q30', maximum:20 });
   expect(serialRun(book,'B','mock','high').choices[0].chapter).toBe(1);
+  expect(serialRun(book,'B','mock','high').choices.at(-1)).toEqual({ chapter:30, number:'q30', maximum:149 });
   expect(serialRun(book,'E','other','high').blocked).toBe('q1');
   expect(serialRun(book,'E','mock','medium').blocked).toBe('q1');
   done(book.items[26],'E').state = 'interrupted';
@@ -40,6 +41,11 @@ it('共同前史没有齐备时不能跨过，另存复查不可整批发起', (
   done(book.items[0],'noLookup');
   expect(serialRun(book,'B','mock','high').blocked).toBe('q2');
   done(book.items[1],'noLookup');
+  expect(serialRun(book,'E','mock','high').draftNeeded).toBe('q3');
+  const draft = done(book.items[2],'D');
+  draft.effort = 'medium';
+  expect(serialRun(book,'E','mock','high').draftNeeded).toBe('q3');
+  draft.effort = 'high';
   expect(serialRun(book,'E','mock','high').choices[0]).toEqual({ chapter:3, number:'q3', maximum:3 });
   expect(serialRun(book,'revisit','mock','high').choices).toEqual([]);
 });
