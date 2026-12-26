@@ -399,6 +399,60 @@ it('已有兑现原句的旧记录后来失效，重写过去时保留兑现时�
   await expect(transition('edit',{uncertain:false})).rejects.toThrow('重新指定出处');
 });
 
+async function reaffirmRequest() {
+  const fact = (await project.state()).facts[0];
+  return { ...scope, action:'reaffirm' as const, id:fact.id, updatedAt:fact.updatedAt,
+    sources:await Promise.all(fact.evidence.map(async e => ({filePath:e.filePath, quote:e.quote,
+      originalHash:e.hash!, hash:(await project.readFile(e.filePath)).hash}))) };
+}
+
+it('重核现稿时保留各次反悔与兑现的当时知情人，拒绝漏项、过期或伪造引文', async () => {
+  await sendDraft({ ...fromNote(), knownBy:'白露' });
+  await project.writeFile(middle, '# 第二章\n\n' + denial + '\n\n只借到下月。');
+  await project.writeFile(last, '# 第三章\n\n' + answer);
+  await develop(middle, denial, 'reversed', { statement:'反悔', knownBy:'白露' });
+  await develop(middle, '只借到下月。', 'renewed', { statement:'改了约定', knownBy:'白露、门房' });
+  const paid = await develop(last, answer, 'fulfilled', { statement:'已经还清', knownBy:'访客' });
+  const newPage = '# 第二章\n\n一段新话。\n\n'+denial+'\n\n只借到下月。';
+  await project.writeFile(middle, newPage);
+  const req = await reaffirmRequest();
+  expect((await project.state()).facts[0].needsCheck).toBe(true);
+  await expect(decideStory(project,{...req,sources:req.sources.slice(1)})).rejects.toThrow('重新核对');
+  await expect(decideStory(project,{...req,sources:req.sources.toReversed()})).rejects.toThrow('逐一');
+  for (const patch of [{quote:'新话'}, {originalHash:'old'}, {filePath:file}, {hash:'wrong'}]) {
+    const changed = req.sources.map((s,i)=>i===2?{...s,...patch}:s);
+    await expect(decideStory(project,{ ...req, sources:changed })).rejects.toThrow();
+  }
+  await expect(decideStory(project,req,p=>{if(p===middle) throw Error('未保存');})).rejects.toThrow('未保存');
+  await project.writeFile(middle, newPage + '\n\n' + denial);
+  await expect(decideStory(project,req)).rejects.toThrow('已改动');
+  await expect(decideStory(project,await reaffirmRequest())).rejects.toThrow('唯一');
+  await project.writeFile(middle, '# 第二章\n\n只借到下月。\n\n'+denial);
+  await expect(decideStory(project,await reaffirmRequest())).rejects.toThrow('先后');
+  await project.writeFile(middle, newPage);
+  await decideStory(project,req);
+  await expect(decideStory(project,req)).rejects.toThrow('记录已经变化');
+  const state = await project.state(), fact = state.facts[0];
+  expect(fact.needsCheck).toBeFalsy();
+  expect(fact.evidence.map(e=>e.turn)).toEqual(paid.evidence.map(e=>e.turn));
+  expect(fact.evidence[1].start).toBe(newPage.indexOf(denial));
+  expect(fact.evidence[2].hash).toBe(req.sources[2].hash);
+  const {positions} = storyOrder(state.files);
+  expect(storyAt(fact,positions,file)).toMatchObject({knownBy:'白露',thread:'open'});
+  expect(storyAt(fact,positions,middle)).toMatchObject({knownBy:'白露、门房',thread:'open'});
+  expect(storyAt(fact,positions,last)).toMatchObject({knownBy:'访客',thread:'resolved'});
+});
+
+it('不能借更新出处确认猜测、唤回停用记录或跨部替换', async () => {
+  await sendDraft({ ...fromNote(), knownBy:'白露', uncertain:true });
+  await project.writeFile(file,text+'\n改动');
+  await expect(decideStory(project,await reaffirmRequest())).rejects.toThrow('重新核对');
+  await transition('deprecate');
+  const req = await reaffirmRequest();
+  await expect(decideStory(project,req)).rejects.toThrow('重新核对');
+  await expect(decideStory(project,{...req,workId:'alien'})).rejects.toThrow('切换');
+});
+
 it('人物关系变化不自动继承知情人，修正当下说明和暂停不会破坏以前的依据', async () => {
   await sendDraft({...fromNote(),category:'relationship',statement:'互相猜忌',knownBy:'甲'});
   await project.writeFile(last,'# 第三章\n\n'+answer);

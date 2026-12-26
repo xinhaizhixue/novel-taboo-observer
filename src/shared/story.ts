@@ -233,6 +233,13 @@ export function usableFact(item: StoryFact) {
   );
 }
 
+/** Renewing sources cannot promote a conjecture or reactivate a retired note. */
+export function canReaffirm(item: StoryFact) {
+  return item.needsCheck === true && ['author-confirmed', 'text-explicit'].includes(item.status) &&
+    item.evidence.length > 0 && item.evidence.every(s => !!s.hash && !s.unversioned && !s.sourceRemoved) &&
+    (hasTurns(item) || contextualMemory(item));
+}
+
 export function threadLabel(fact: StoryFact) {
   if (!fact.thread) return '';
   if (fact.needsCheck) return '跟进待核对';

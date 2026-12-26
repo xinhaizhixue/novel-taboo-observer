@@ -9,6 +9,8 @@ import {
   noteSources,
   THREADS,
   usableFact,
+  canReaffirm,
+  factWithCurrentEvidence,
   type StoryCandidate,
 } from '../../src/shared/story.js';
 import { canDevelop, canLinkPayoff, setupOnly, storyOrder } from '../../src/shared/story-range.js';
@@ -158,6 +160,34 @@ export async function decideStory(
   const chapters = new Set(
     state.files.filter((file) => file.category === 'manuscript').map((file) => file.path)
   );
+  if (input.action === 'reaffirm') {
+    const fact = state.facts.find(row => row.id === input.id);
+    if (!fact || !canReaffirm(fact) || fact.updatedAt !== input.updatedAt ||
+        !Array.isArray(input.sources) || input.sources.length !== fact.evidence.length)
+      throw Error('记录已经变化，请重新核对各处原句。');
+    const sources = fact.evidence.map((old, i) => {
+      const checked = input.sources[i];
+      if (!checked || checked.originalHash !== old.hash || checked.filePath !== old.filePath ||
+          checked.quote !== old.quote || !checked.hash)
+        throw Error('请逐一核对原记录的所有出处。');
+      // Never accept a new offset, a new subject or a new interpretation here.
+      return { filePath:old.filePath, quote:old.quote, hash:checked.hash,
+        start:checked.hash === old.hash ? old.start : undefined };
+    });
+    const anchors = await verifyStoryEvidence(project, chapters, sources, ensureSaved);
+    const evidence = fact.evidence.map((old, i) => ({ ...old, ...anchors[i] }));
+    const next = { ...fact, evidence, needsCheck:undefined, updatedAt:time };
+    const check = await Promise.all([...new Set(anchors.map(row => row.filePath))].map(async path =>
+      [path, await project.readFile(path)] as const));
+    const files = new Map(check);
+    if (anchors.some(row => files.get(row.filePath)?.hash !== row.hash) ||
+        factWithCurrentEvidence(next, new Map(check.map(([p,f]) => [p,f.content])),
+          Object.fromEntries(check.map(([p,f]) => [p,f.hash])), hashText).needsCheck)
+      throw Error('原文或先后次序无法核实，请按现稿重新核对。');
+    for (const [path] of check) ensureSaved(path);
+    await project.eventStore.append('fact.upsert', next, 'author');
+    return;
+  }
   if (input.action === 'payoff' || input.action === 'develop') {
     const item = state.facts.find((fact) => fact.id === input.id);
     if (!item || item.updatedAt !== input.updatedAt) throw new Error('资料已经更新，请重新选择。');

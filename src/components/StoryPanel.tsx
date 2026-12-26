@@ -12,9 +12,11 @@ import {
   runNoteIds,
   storyNotes,
   usableFact,
+  canReaffirm,
 } from '../shared/story';
 import { errorMessage } from '../lib/format';
 import { StoryForm, type Change } from './StoryForm';
+import { ReaffirmStory } from './ReaffirmStory';
 import { firstAppearance, placement, storyAt, storyOrder } from '../shared/story-range';
 import { Select } from './Select';
 import { TURN_NAMES } from '../shared/story-turns';
@@ -73,6 +75,7 @@ export function StoryPanel({
   const [limit, more] = useState(resume?.limit ?? 32);
   const [noteLimit, moreNotes] = useState(resume?.noteLimit ?? 4);
   const [change, edit] = useState<Change>();
+  const [reaffirm, compare] = useState<StoryFact>();
   const [error, fail] = useState('');
   const [message, tell] = useState('');
   const [pending, wait] = useState(false);
@@ -186,6 +189,8 @@ export function StoryPanel({
     try {
       await window.workbench.decideStory(input);
       edit(undefined);
+      compare(undefined);
+      if (input.action === 'reaffirm') choose('全部');
       if ('draft' in input) {
         if (input.action === 'add' && !input.draft.note) focusRun(undefined);
         choose(input.action === 'deprecate' ? '已停用' : '全部');
@@ -201,6 +206,8 @@ export function StoryPanel({
           ? input.draft.uncertain
             ? '已按现稿存为“需核对”。确认前不会当作写作依据。'
             : '已按现稿记录，保留本次核对的出处。'
+          : input.action === 'reaffirm'
+          ? '各处原句已按现稿核对，已保留原有变化经过。'
           : '故事资料已更新。'
       );
       await onRefresh();
@@ -340,7 +347,7 @@ export function StoryPanel({
           )}
         </section>
       )}
-      {!change && error && (
+      {!change && !reaffirm && error && (
         <p className="form-error" role="alert">
           {error}
         </p>
@@ -547,6 +554,9 @@ export function StoryPanel({
                   <button onClick={() => byChapter('')}>看全书再调整</button>
                 ) : (
                   <>
+                    {!limited && canReaffirm(item) && (
+                      <button onClick={() => { fail(''); tell(''); compare(item); }}>对照各处原句</button>
+                    )}
                     {item.status !== 'deprecated' && (
                       <button onClick={() => start({ action: 'edit', item })}>
                         {unchecked(item) ? '重新核对' : '编辑'}
@@ -593,6 +603,8 @@ export function StoryPanel({
           </p>
         </section>
       )}
+      {reaffirm && <ReaffirmStory project={project} item={reaffirm} unsaved={unsavedChapter}
+        pending={pending} error={error} decide={decide} close={() => { compare(undefined); fail(''); }} />}
       {change && (
         <StoryForm
           change={change}

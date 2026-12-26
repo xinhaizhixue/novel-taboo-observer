@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { noteSources, type StoryCandidate } from '../shared/story';
-import type { FileReadResult, ProjectState, StoryDraft, WorkbenchApi } from '../shared/types';
+import type { FileReadResult, ProjectState, StoryDraft, StoryFact, WorkbenchApi } from '../shared/types';
+import { visibleQuote } from '../shared/manuscript';
 import { viewScope } from '../shared/work-scope';
 import { errorMessage, chapterLabel } from './format';
 
@@ -29,22 +30,35 @@ export async function previewOldNote(
   dirty: string | undefined,
   read: WorkbenchApi['readFile']
 ): Promise<Preview> {
+  const sources = noteSources(note).map(({filePath, quote, hash}) => ({filePath, quote, hash}));
+  const rows = await previewSources(sources, project, dirty, read);
+  return { book: bookKey(project), note, rows };
+}
+
+export async function previewSources(
+  sources: StoryFact['evidence'],
+  project: ProjectState,
+  dirty: string | undefined,
+  read: WorkbenchApi['readFile']
+) {
   const versions = new Map<string, FileReadResult>();
   const scope = viewScope(project);
   const rows: Preview['rows'] = [];
-  for (const { filePath, quote, hash: originalHash } of noteSources(note)) {
+  for (const { filePath, quote, hash: originalHash, start } of sources) {
     if (!originalHash || !quote.trim() || quote.length > 2000)
       throw new Error('原记录缺少可核对的版本或引文。请从正文重新选取。');
     const hash = checkFile(project, filePath, dirty);
     const file = versions.get(filePath) ?? (await read(filePath, scope));
     if (file.path !== filePath || file.hash !== hash) throw new Error(changed);
     versions.set(filePath, file);
-    const at = file.content.indexOf(quote);
-    if (at < 0 || at !== file.content.lastIndexOf(quote))
+    const same = hash === originalHash && start !== undefined;
+    const at = same ? start : file.content.indexOf(quote);
+    if (at < 0 || (!same && at !== file.content.lastIndexOf(quote)) ||
+        !visibleQuote(file.content, quote, at))
       throw new Error(
         chapterLabel(filePath) +
           ' · ' +
-          (at < 0
+          (at < 0 || !visibleQuote(file.content, quote, at)
             ? '现稿已经找不到这句话。请在正文中选取新的出处。'
             : '现稿中有多处相同的原句。请在正文中选定具体位置。')
       );
@@ -55,7 +69,7 @@ export async function previewOldNote(
       after: file.content.slice(end, end + 80) + (end + 80 < file.content.length ? '…' : ''),
     });
   }
-  return { book: bookKey(project), note, rows };
+  return rows;
 }
 
 export function useNotePreview(candidate: StoryCandidate | undefined, project: ProjectState, dirty?: string) {

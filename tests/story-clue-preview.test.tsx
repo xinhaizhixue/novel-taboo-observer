@@ -56,6 +56,40 @@ async function display(hash = 'latest', dirty?: string) {
   );
 }
 
+it('只有主动对照才取各处原句，资料变动即阻止按新版本悄悄更新', async () => {
+  const state = project();
+  state.facts.push({
+    id:'item', updatedAt:'before', status:'author-confirmed', category:'relationship',
+    subject:'来往', statement:'放下戒心', knownBy:'乙', needsCheck:true,
+    evidence:[{filePath:file,hash:'earlier',quote}, {filePath:file,hash:'earlier',quote:'后文。',
+      turn:{kind:'changed',before:{statement:'仍不放心',knownBy:'甲'}}}],
+  });
+  const render = (value:ProjectState) => act(async () => {
+    root.render(<StoryPanel project={value} onRefresh={refresh} onLocate={locate} />);
+  });
+  await render(state);
+  expect(readFile).not.toHaveBeenCalled();
+  const press = (label:string) => act(async () => {
+    Array.from(document.querySelectorAll('button')).find(el=>el.textContent===label)!.click();
+  });
+  await press('对照各处原句');
+  expect(readFile).toHaveBeenCalledTimes(1);
+  expect([...document.querySelectorAll('mark')].map(el=>el.textContent)).toEqual([quote,'后文。']);
+  expect(document.querySelector('.story-form')?.textContent).toContain('此时知情 · 甲');
+  await render({...state,files:project('next').files});
+  expect(document.querySelector('.story-form [role=alert]')?.textContent).toContain('已有变化');
+  expect(document.querySelector<HTMLButtonElement>('.story-form .primary')!.disabled).toBe(true);
+  expect(decideStory).not.toHaveBeenCalled();
+  await press('取消');
+  await render(state);
+  await press('对照各处原句');
+  await press('各处含义仍然成立，更新出处');
+  expect(decideStory).toHaveBeenCalledWith(expect.objectContaining({
+    action:'reaffirm',id:'item', updatedAt:'before',
+    sources:[quote,'后文。'].map(q=>({ filePath:file, quote:q, hash:'latest', originalHash:'earlier' }))
+  }));
+  expect(refresh).toHaveBeenCalledOnce();
+});
 it('正文选中处可承接一条旧记录，确认时仅交本次变化和原句，不自动抄用知情人', async () => {
   const state = project();
   state.facts.push({

@@ -208,6 +208,7 @@ export interface StoryDraft {
 }
 export type StoryDecision={projectRoot:string;workId?:string}&(
   | {action:'add';draft:StoryDraft}
+  | {action:'reaffirm';id:string;updatedAt:string;sources:NonNullable<StoryDraft['recheckedSources']>}
   | {action:'payoff';id:string;updatedAt:string;passage:Passage}
   | {action:'develop';id:string;updatedAt:string;passage:Passage;kind:StoryTurn;now:Omit<StoryMoment,'thread'>}
   | {action:'ignore'|'reconsider';note:string}
