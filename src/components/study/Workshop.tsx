@@ -260,6 +260,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           ? '先看前文线索再查找原句，每篇补读一次、写作一次。'
                           : chosen === 'mapDraft'
                           ? '只写首章一次。与讨论原话采用同一组作者输入和原始要求，搭档的回答只附摘记。'
+                          : chosen === 'afterward'
+                          ? '独立开篇一次。只请写手想一想眼前的事后来会让谁改主意，按原委托写这一章。'
                           : isOpeningExperiment(chosen)
                           ? '仅限独立开篇，最多四次请求。' + ({
                               rehearsal: '先比较不同走法、试写关键片段，再写整章。试读意见另存。',

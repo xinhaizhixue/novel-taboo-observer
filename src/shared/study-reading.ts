@@ -64,6 +64,8 @@ export const pairings = {
   craft: ['noSkills', 'D'],
   scene: ['noSkills', 'sceneOnly'],
   narrow: ['sceneOnly', 'D'],
+  aftermath: ['D', 'afterward'],
+  aftermathBare: ['noSkills', 'afterward'],
   format: ['legacyOutput', 'D'],
   routes: ['D', 'routes'],
   lookup: ['noLookup', 'D'],
@@ -112,7 +114,7 @@ export function readingPasses(key: Pairing, version?: string) {
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
-    'pursue', 'tracePlain', 'traceNative'].includes(key) ? 2 : 1;
+    'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;

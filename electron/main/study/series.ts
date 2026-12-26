@@ -33,7 +33,7 @@ export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyO
     if (order.method === 'mapDraft' && (!seriesEligible(row.brief, order.method) ||
         !row.conversation?.map || row.conversation.ordinal !== 1 || row.conversation.turn.model !== order.model ||
         row.conversation.turn.effort !== order.effort)) throw Error('请先核对共创首章、讨论摘记、模型和推理力度。');
-    if (isOpeningExperiment(order.method) && !seriesEligible(row.brief, order.method))
+    if ((isOpeningExperiment(order.method) || order.method === 'afterward') && !seriesEligible(row.brief, order.method))
       throw Error('这种写法只用于无前文、无原稿的独立开篇。');
     if (!series) continue;
     if (!seriesEligible(row.brief, order.method))

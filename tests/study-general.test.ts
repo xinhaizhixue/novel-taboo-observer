@@ -816,6 +816,11 @@ it('三种技法轮换全部顺序，独立试写，按实发差异和新旧版�
   expect(row.judgments?.every(j => j.state === 'completed')).toBe(true);
   expect(readingPasses('craft', 'paired-reader-4')).toBe(1);
   expect(readingPasses('craft')).toBe(2);
+  const prepared = batchPlan((await service.state(id)).book!, 'afterward', 'mock', 'medium');
+  expect(prepared.maximum).toBe(1);
+  expect(prepared.manifest[0]).toMatch(/write\/afterward$/);
+  expect(readingPasses('aftermath')).toBe(2);
+  expect(readingPasses('aftermathBare')).toBe(2);
 });
 it('两次首次阅读交换次序、隐藏来源和其他判断。同文保留为相当，不重复收费', async () => {
   const { calls, judge, service, order } = await readyToRead();

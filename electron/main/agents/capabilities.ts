@@ -156,6 +156,11 @@ export function selectSkills(input: AgentRunRequest): Skill[] {
     const mode = input.mode ?? 'continue';
     if (!Object.hasOwn(craft, mode)) throw new Error('无法识别写作方式，请重新选择。');
     if (variantOf(input) === 'noSkills') return [];
+    if (variantOf(input) === 'afterward') return [{
+      id: 'afterward',
+      label: '人物接下来要办的事',
+      text: '跟你最有兴致写的那个人往后多过几天。他当时一心想办成的事，后来谁得为这件事改主意？兴头上说漏的一句话也许比他的大道理更有意思。心里有了这几天，只写眼下这一章。写到哪里停，听这个故事的。',
+    }];
     if (variantOf(input) === 'sceneOnly') {
       const focus = sceneFocus(input, writingHints(input));
       return focus ? [focus] : [];

@@ -170,7 +170,7 @@ export async function runStudioWriter(ctx: StudyContext) {
     signal.throwIfAborted();
     const { method } = attempt;
     const task = await hub.runTask(
-      method === 'noSkills' || method === 'legacyOutput' || method === 'routes' || method === 'sceneOnly'
+      method === 'noSkills' || method === 'legacyOutput' || method === 'routes' || method === 'sceneOnly' || method === 'afterward'
         ? withVariant(input, method)
         : input
     );

@@ -169,6 +169,19 @@ it('只保留本次请求的场景技法，未命中时不借题材或旧稿猜�
   expect(taskPrompt(withVariant(req, 'sceneOnly'))).toContain('引用里的情绪、冲突与回收');
   expect(writingFormat(withVariant(req, 'sceneOnly'))).toBe(writingFormat(req));
 });
+it('人物后续试验只改本轮技法，授权材料、交稿格式和原有路径不变', () => {
+  const input = setup('第一人称，家庭关系，写安静的日常');
+  const before = taskPrompt(input);
+  const trial = withVariant(input, 'afterward');
+  expect(ids(trial)).toEqual(['afterward']);
+  const prompt = taskPrompt(trial);
+  expect(prompt).toContain('谁得为这件事改主意');
+  expect(prompt).toContain(input.objective);
+  expect(prompt).toContain('引用里的情绪、冲突与回收');
+  expect(writingFormat(trial)).toEqual(writingFormat(input));
+  expect(taskPrompt(input)).toEqual(before);
+  expect(before).not.toContain('谁得为这件事改主意');
+});
 it('对照只改变目标因素。同一份资料仍在，常规调用不能从界面数据继承试验标记', () => {
   const input = setup('写得安静');
   const bare = withVariant(input, 'noSkills');

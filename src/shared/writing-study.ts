@@ -146,6 +146,7 @@ export const studyMethods = [
   'previous',
   'noSkills',
   'sceneOnly',
+  'afterward',
   'rehearsal',
   'duet',
   'improvise',
@@ -169,6 +170,7 @@ export const methodLabels: Record<Method, string> = {
   previous: '上轮交付初稿',
   noSkills: '试验 · 关闭写作技法',
   sceneOnly: '试验 · 仅当次场景技法',
+  afterward: '试验 · 人物接下来要办的事',
   rehearsal: '试验 · 逆推与试场',
   duet: '试验 · 双稿择取',
   improvise: '试验 · 人物即兴与重写',
@@ -359,7 +361,7 @@ export function seriesEligible(brief: WritingBrief, method: Method) {
   if (method === 'traceLookup') return !brief.series && studyReading(brief).ask;
   if (method === 'mapDraft') return (!brief.series || brief.series.chapter === 1) &&
     !brief.manuscript && !brief.history.length && brief.mode === 'continue';
-  if (isOpeningExperiment(method))
+  if (isOpeningExperiment(method) || method === 'afterward')
     return !brief.series && brief.mode === 'continue' && !brief.manuscript && !brief.history.length;
   const serial = brief.series;
   if (!serial) return true;
