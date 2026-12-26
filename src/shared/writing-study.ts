@@ -265,6 +265,7 @@ export interface NativeSource {
   turns: [NativeTurn, NativeTurn];
 }
 export interface StudyItem {
+  letters?: import('./study-reading.js').SoloReading[];
   conversation?: ConversationSource;
   judgments?: import('./study-reading.js').Judgment[];
   native?: NativeSource;
@@ -329,7 +330,7 @@ export function baselineManifest(book: StudyNotebook) {
   const first = book.items[0].attempts[0];
   if (!first) return;
   for (const row of book.items) {
-    if (row.brief.series || row.judgments?.length || row.native || row.conversation ||
+    if (row.brief.series || row.judgments?.length || row.letters?.length || row.native || row.conversation ||
         row.attempts.some(a => !['D', 'E'].includes(a.method) || a.state === 'running' ||
           a.briefHash !== row.hash || a.model !== first.model || a.effort !== first.effort)) return;
     const delivered = row.attempts.filter(a => a.state === 'completed');

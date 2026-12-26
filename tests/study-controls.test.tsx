@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BatchPreview } from '../src/components/study/BatchPreview';
 import { AttemptView, BriefEditor } from '../src/components/study/StudyPages';
 import { Workshop } from '../src/components/study/Workshop';
-import { ModelReadings } from '../src/components/study/ModelReadings';
+import { ModelReadings, SingleReadings } from '../src/components/study/ModelReadings';
 import {
   parseBriefs,
   type StudyApi,
@@ -41,6 +41,22 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
+it('单章来信单列正文版本，展开前不展示判断，失败不计入核对份数', async()=>{
+  const row=single().items[0];
+  const task={id:'read-one',role:'editor' as const,startedAt:'x',state:'completed' as const};
+  row.letters=[
+    {model:'mock',effort:'high',source:'B',hash:'12'.repeat(32),task,
+      impression:{readOn:'enough',follow:'sample',fatigue:'some',letter:'读感甲',quote:'来时那条路'}},
+    {model:'mock',effort:'high',source:'E',hash:'32'.repeat(32),task:{...task,id:'second',state:'failed'},problem:'这次未核实'},
+  ];
+  await act(async()=>root.render(<SingleReadings item={row}/>));
+  expect(holder.textContent).not.toContain('读感甲');
+  await click('单章来信 · 已核对 1 份');
+  expect(holder.textContent).toContain('读感甲');
+  expect(holder.textContent).toContain('121212121212');
+  expect(holder.textContent).toContain('这次未核实');
+  expect(holder.textContent).toContain('到这里已满足 · 再试几章 · 有些疲劳');
+});
 it('同条件首稿未交时，单篇和整批均在发送前说明缺的稿件', async () => {
   const book = single();
   const s: StudyStatus = { books: [book], book, available: ['E'] };

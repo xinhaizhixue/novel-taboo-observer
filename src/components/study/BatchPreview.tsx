@@ -34,7 +34,8 @@ export function BatchPreview({
   const numbers = plan && Array.from(new Set(plan.jobs.map((j) => j.item.brief.number)));
   const pending = new Map<string, number>();
   for (const job of plan?.jobs ?? []) {
-    const title = 'method' in job ? methodLabels[job.method] : pairingLabel(job.pairing);
+    const title = 'solo' in job ? '单章试读 · ' + methodLabels[job.solo] :
+      'method' in job ? methodLabels[job.method] : pairingLabel(job.pairing);
     pending.set(title, (pending.get(title) ?? 0) + 1);
   }
   const start = () => {
@@ -78,6 +79,8 @@ export function BatchPreview({
               ? '已结束，有无效判断。'
               : '已完成所选组合。')}
       </p>
+      {name==='letters' && book.items.some(i=>i.letters?.some(r=>r.problem)) &&
+        <p className="study-bad">有单章来信未完成或无效，保留首次记录，不会重抽。</p>}
       {!!plan?.invalid.length && (
         <p className="study-bad">
           保留无效判断，不重抽　
@@ -92,7 +95,9 @@ export function BatchPreview({
       {!!plan?.jobs.length && (
         <p>
           仅用上方模型和力度。已完成的步骤跳过，失败或停止后不自动重试。
-          {name === 'milestones'
+          {name === 'letters'
+            ? '两个读者分别只看一稿正文，不看题意、讨论或另一稿。逐题交替先后，同文只读一次。不计入两稿对读。'
+            : name === 'milestones'
             ? '按章节对读通用深写与审改的定稿。每个节点交换次序读两次，含各自前文节选。结果是同一故事的不同进度，不能当作多个独立故事。'
             : name === 'editions'
             ? '两版定稿换序两读，两版初稿读一次，直写与深写初稿读一次。'

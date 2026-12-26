@@ -11,7 +11,7 @@ import { BatchPreview } from './BatchPreview';
 import { SerialRun } from './SerialRun';
 import { defaultSerialLength, draftMissing, maxSerialLength } from '../../shared/study-batches';
 import { IdeaEntry } from './IdeaEntry';
-import { JudgeControls,ModelReadings } from './ModelReadings';
+import { JudgeControls,ModelReadings,SingleReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
 import './workshop.css';
 
@@ -349,6 +349,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     }
                   }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
                   <ModelReadings item={item}/>
+                  <SingleReadings item={item}/>
                   <BriefView item={item} />
                   {chosen === 'E' && available.includes('revisit') && openReading(item,model,effort) &&
                     <button disabled={busy} onClick={()=>setMethod('revisit')}>

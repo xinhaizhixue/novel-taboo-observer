@@ -9,6 +9,7 @@ import { checkSources, nativeSchema } from './native-source.js';
 import { briefDigest } from './copies.js';
 import { verifyPage } from './edited.js';
 import { checkConversation } from './conversation-source.js';
+import { checkLetters, soloSchema } from './letters.js';
 
 const notebookId = /^set-[0-9a-f-]{36}$/;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -43,6 +44,7 @@ const stored = z.object({
           brief: briefSchema,
           native: nativeSchema.optional(),
           judgments: z.array(judgmentSchema).optional(),
+          letters: z.array(soloSchema).max(2).optional(),
           hash: digest,
           attempts: z.array(
             z
@@ -243,6 +245,7 @@ export class Notebooks {
     checkSources(book);
     checkConversation(book);
     for(const row of book.items)checkJudgments(row);
+    for(const row of book.items)checkLetters(row);
     this.revisions.set(book, hashText(bytes));
     return book;
   }

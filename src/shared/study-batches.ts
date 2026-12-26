@@ -23,6 +23,7 @@ export const batchTitles = {
   original: '盲读 · 通用直写与深写初稿、原版与新初稿、原版与审改',
   editions: '盲读 · 两版定稿换序两读、两版初稿、直写与深写初稿',
   native: '盲读 · 原生客户端与审改换序两读、两边初稿',
+  letters: '单章试读 · 通用深写和审改各请一位新读者',
   selfEdit: '通读自修 · 沿用同一份助手初稿',
   technique: '盲读 · 技法、交付、构思开关',
   knowledge: '盲读 · 偏好和原句记录开关',
@@ -77,7 +78,8 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   traceClient: ['traceNative', 'native'],
   milestones: ['main'],
 };
-export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
+export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing } |
+  { solo: 'B' | 'E'; hash: string });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
   name: BatchName;
   manifest: string[];
@@ -159,6 +161,18 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     Error('请先单独核对第 ' + item.brief.number + ' 篇。运行条件不一致、缺稿或有中断时不能整批重试。');
   for (const [i, item] of rows.entries()) {
     const { brief } = item;
+    if (name === 'letters') {
+      if (brief.series) throw Error('单独试读请选非连载的独立篇，读者只看这一章。');
+      const pair = pairOf(item,'main');
+      if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
+      const order = i % 2 ? ['E', 'B'] as const : ['B', 'E'] as const;
+      for (const solo of order) {
+        if (item.letters?.some(r => r.source === solo)) continue;
+        if (solo === 'E' && pair[0].text === pair[1].text) continue;
+        jobs.push({item, solo, hash: pair[solo === 'B' ? 0 : 1].hash});
+        maximum++;
+      }
+    }
     if (name === 'memory' && (!brief.preference || !brief.memories?.length))
       throw Error('写法和原句记录需同时提供。');
     const methods = writings[name] ?? [];
@@ -208,7 +222,8 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   }
   if (maximum > 128) throw Error('这一组合超过 128 次请求，请分开执行。');
   const manifest = jobs.map(
-    (job) => job.item.hash + ('/' + ('method' in job ? 'write/' + job.method : 'read/' + job.pairing))
+    (job) => 'solo' in job ? job.hash + '/solo/' + job.solo :
+      job.item.hash + ('/' + ('method' in job ? 'write/' + job.method : 'read/' + job.pairing))
   );
   return { jobs, manifest, maximum, rows, invalid };
 }

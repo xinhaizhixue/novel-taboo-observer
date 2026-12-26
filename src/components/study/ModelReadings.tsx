@@ -116,6 +116,23 @@ function Results({ label, children }: { label: string; children: ReactNode }) {
   </div>;
 }
 
+export function SingleReadings({ item }: { item: StudyItem }) {
+  if (!item.letters?.length) return null;
+  return <Results key={item.hash} label={'单章来信 · 已核对 ' + item.letters.filter(r=>r.impression).length + ' 份'}>
+    <p>每次只给一份正文，不给创作要求。模型的独立读感不计入两稿胜负。</p>
+    {item.letters.map(({source,hash,impression:v,task,problem})=><section key={task.id}>
+      <b>{sampleLabels[source]} · {hash.slice(0,12)}</b>
+      {problem ? <p className="study-bad">{problem}</p> : v ? <>
+        <p>{readOnLabels[v.readOn]} · {assessmentLabels[v.follow]} · {assessmentLabels[v.fatigue]}</p>
+        <p>{v.letter}</p>
+        <p>章内原句　{v.quote}</p>
+      </> : <p>试读中</p>}
+      <small>{task.id} · {task.usage ?
+        '输入 ' + task.usage.inputTokens + '，输出 ' + task.usage.outputTokens : '暂无用量'}</small>
+    </section>)}
+  </Results>;
+}
+
 export function ModelReadings({ item }: { item: StudyItem }) {
   if (!item.judgments?.length) return null;
   const completed = item.judgments.filter((r) => r.state === 'completed').length;

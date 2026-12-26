@@ -20,7 +20,7 @@ const fields = {
 const schema = {
   type: 'object', additionalProperties: false, required: Object.keys(fields), properties: fields,
 };
-const response = z.object({
+export const impressionSchema = z.object({
   quote: z.string().trim().min(1).max(180),
   letter: z.string().trim().min(1).max(2500),
   readOn: z.enum(answers.readOn),
@@ -28,7 +28,7 @@ const response = z.object({
   fatigue: z.enum(answers.fatigue),
 }).strict();
 
-export type ReaderLetter = z.infer<typeof response>;
+export type ReaderLetter = z.infer<typeof impressionSchema>;
 
 /** The reader receives plain prose from a single verified page. No rubric about
  * the author's hopes, comparison, title, previous reactions or editing task. */
@@ -43,7 +43,7 @@ export function readerLetter(body: string) {
       body,
     ].join('\n\n'),
     parse(raw: string): ReaderLetter {
-      const r = response.safeParse(parseObject(raw));
+      const r = impressionSchema.safeParse(parseObject(raw));
       if (!r.success || !body.includes(r.data.quote) || !/[\p{L}\p{N}]/u.test(r.data.quote))
         throw Error('来信或引文不完整，无法和这章原文核对。');
       return r.data;

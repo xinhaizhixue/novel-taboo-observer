@@ -131,6 +131,23 @@ export interface Assessment {
   edit: (typeof effortChoices)[number];
   fatigue: (typeof fatigueChoices)[number];
 }
+/** A fresh single-page response is never cast as a comparison vote. */
+export type Impression = Pick<Assessment, 'follow' | 'fatigue'> & {
+  readOn: (typeof readOnChoices)[number];
+  quote: string;
+  letter: string;
+};
+export interface SoloReading {
+  source: 'B' | 'E';
+  hash: string;
+  model: string;
+  effort: StudyAttempt['effort'];
+  task: StudyStep['task'];
+  response?: string;
+  responseHash?: string;
+  impression?: Impression;
+  problem?: string;
+}
 export type Answer = {
   /** Absent on historical ballots. These two responses never change the overall vote. */
   readOn?: Record<'left' | 'right', (typeof readOnChoices)[number]>;

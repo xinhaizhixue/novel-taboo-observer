@@ -471,6 +471,62 @@ it('通读自修复核中断不重写，两次取舍核对的是同一份候选'
   expect(completed.steps[2].reviewedHash).toBe(original.finalHash);
 });
 
+it.each(['distinct','same','bad'])('单章试读 %s 与两稿比较隔离，分开核对存稿、引文、首次失败和实耗',async mode=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const review='{"revise":false,"reading":"普通组专属读感"}';
+  const {service,base,id,calls}=await fixture((n,prompt)=>{
+    if(n<=4)return [mode==='same'?'改句。':'别句。',review,firstDraft,report()][n-1];
+    return JSON.stringify({
+      quote:mode==='bad'?'资料甲':prompt.includes('别句。')?'别句。':'改句。',
+      letter:'只看这一页。',readOn:'enough',follow:'drop',fatigue:'some',
+    });
+  });
+  const book=async()=>(await service.state(id)).book!;
+  const begin=async(name:'core'|'letters')=>{
+    const current=await book();
+    const {manifest,maximum}=batchPlan(current,name,'mock','medium');
+    const order={id,name,model:'mock',effort:'medium' as const,observer:true as const,manifest,maximum};
+    if(name==='letters'){
+      expect(maximum).toBe(mode==='same'?1:2);
+      await expect(service.combine({...order,manifest:manifest.map(t=>'x'+t)})).rejects.toThrow('重新预览');
+      expect(()=>batchPlan(current,name,'another','medium')).toThrow('不一致');
+    }
+    await service.combine(order);
+    await service.idle();
+  };
+  await begin('core');
+  expect(calls).toHaveLength(4);
+  await begin('letters');
+  const row=(await book()).items[0];
+  const sole=row.letters!;
+  expect(sole).toHaveLength(mode==='distinct'?2:1);
+  const remaining=batchPlan(await book(),'letters','mock','medium');
+  expect(remaining.maximum).toBe(mode==='bad'?1:0);
+  expect(row.judgments).toBeUndefined();
+  for (const r of sole){
+    expect(r.task.calls).toHaveLength(1);
+    expect(r.hash).toBe(row.attempts.find(a=>a.method===r.source)!.finalHash);
+    if(mode==='bad'){
+      expect(r.problem).toContain('引文');
+      expect(r.impression).toBeUndefined();
+      expect(r.response).toContain('资料甲');
+    } else expect(r.impression).toMatchObject({readOn:'enough',follow:'drop',fatigue:'some'});
+  }
+  expect(calls).toHaveLength(4+sole.length);
+  for (const c of calls.slice(4)){
+    expect(c.prompt).not.toMatch(/普通组专属读感|外部资料|题目|前文乙|改动文字|通用深写|只看这一页/);
+    expect(c.prompt.includes('别句。')).not.toBe(c.prompt.includes('改句。'));
+    expect(c).toMatchObject({isolateTools:true,readOnly:true,ignoreUserConfig:true,networkAccess:false});
+  }
+  const f=path.join(base,id+'.json');
+  const data=JSON.parse(await readFile(f,'utf8'));
+  const x=data.items[0].letters[0];
+  if(mode==='bad')x.response+='篡改';
+  else x.impression.readOn='next';
+  await writeFile(f,JSON.stringify(data));
+  await expect(new Notebooks(base).get(id)).rejects.toThrow('读后感');
+});
+
 it('通读自修与原审改、通用和初稿按同一预览完整盲读，不泄露来源', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const { service, id, calls } = await fixture((n, prompt) => {

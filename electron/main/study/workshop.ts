@@ -30,6 +30,7 @@ import {
 } from '../../../src/shared/study-batches.js';
 import { invalidBallot, readingPasses, type ReadingOrder } from '../../../src/shared/study-reading.js';
 import { judgePair, prepareJudging, readingOrder } from './judgment.js';
+import { readAlone } from './letters.js';
 import { attachSources } from './native-source.js';
 import { Notebooks } from './notebooks.js';
 
@@ -263,6 +264,19 @@ export class WritingWorkshop implements StudyApi {
       const item = job.item;
       batch.judging = undefined;
       batch.method = undefined;
+      if ('solo' in job) {
+        batch.judging = item.brief.number + ' · 单章试读';
+        const result = await readAlone({
+          item, source:job.solo, hash:job.hash, model, effort,
+          adapter:this.adapter, base:this.store.base, signal:batch.abort.signal,
+          save:() => this.store.save(batch.book),
+        });
+        if (result.problem) {
+          this.warning = item.brief.number + ' · ' + result.problem;
+          batch.stopping = true;
+        }
+        continue;
+      }
       if ('pairing' in job) {
         const result = await judgePair({
           book: batch.book,
