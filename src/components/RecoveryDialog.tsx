@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { documentScope, type BufferState } from '../lib/document-session';
 import { characters, errorMessage } from '../lib/format';
 import { roundDiff } from '../shared/round-diff';
-import { backupRef, recoveryLabel as label, matchingBackup, recoveryList } from '../lib/recovery';
+import { backupRef, recoveryLabel as label, matchingBackup, recoveryList, matchesTrial, type TrialRef } from '../lib/recovery';
 import type { BackupRef, WorkbenchApi } from '../shared/types';
 import { Modal } from './Modal';
 import { manuscriptBody } from '../shared/manuscript';
@@ -24,7 +24,7 @@ export function RecoveryDialog({
   onRestore,
   preselect,
 }: {
-  preselect?: BackupRef;
+  preselect?: BackupRef | TrialRef;
   buffer: BufferState;
   locked: boolean;
   onClose(): void;
@@ -92,12 +92,15 @@ export function RecoveryDialog({
 
   const requested = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!preselect || !entries || requested.current === preselect.id) return;
-    requested.current = preselect.id;
-    const selected = entries.find((candidate) => matchingBackup(candidate, preselect));
+    if (!preselect || !entries) return;
+    const key = 'candidateHash' in preselect ? 'trial-' + preselect.candidateHash : preselect.id;
+    if (requested.current === key) return;
+    requested.current = key;
+    const selected = preselect.path === buffer.path && entries.find((candidate) =>
+      'candidateHash' in preselect ? matchesTrial(candidate, preselect) : matchingBackup(candidate, preselect));
     if (selected) void inspect(selected);
     else setError('这份备份有变化或已清理，请重新选择。');
-  }, [entries, preselect]);
+  }, [entries, preselect, buffer.path]);
 
   const pieces = useMemo(
     () => preview && !blind ? roundDiff(preview.baseline.content, preview.content) : [],
@@ -181,6 +184,9 @@ export function RecoveryDialog({
             {characters(preview.content).toLocaleString()} 字 ·{' '}
             {changes.length ? changes.length + ' 处变化' : '与当前内容相同'}
           </p>
+          {preselect && 'candidateHash' in preselect && matchesTrial(preview.entry, preselect) &&
+            (preselect.originalHash !== preview.baseline.diskHash || preview.baseline.state !== 'saved') &&
+            <p className="warning-copy">原稿后来改动过。下方与当前稿比较，先前的读者意见只对应当时的两稿。</p>}
           {full ? (
             <textarea readOnly aria-label="备份全文" value={preview.content} />
           ) : (

@@ -65,6 +65,17 @@ export function matchingBackup(first: BackupRef, second: BackupRef) {
   );
 }
 
+export interface TrialRef {
+  path: string;
+  candidateHash: string;
+  originalHash: string;
+}
+
+export function matchesTrial(entry: BackupEntry, ref: TrialRef) {
+  return entry.reason === 'revision-candidate' && !entry.legacy && !entry.detached &&
+    entry.path === ref.path && !!ref.candidateHash && entry.contentHash === ref.candidateHash;
+}
+
 /** One actionable notice per readable chapter or story file, ignoring generated
  * checkpoints. Orphaned files and older unscoped copies stay available by request. */
 export function draftReminders(files: ProjectFile[], entries: BackupEntry[], skip?: string) {

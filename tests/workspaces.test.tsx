@@ -354,6 +354,48 @@ it.each([{legacy:true},{detached:true},{reason:'before-writer'}])('未绑定的�
   expect(button('从试改里挑几处')).toBeUndefined();
 });
 
+it('保留原稿的写作卡片只对本章试改打开比较，不替作者恢复',async()=>{
+  const book = project(), run = book.agentTasks[1];
+  book.agentTasks=[run];
+  run.state='kept';run.changedFiles=[];run.writePaths=[filePath];
+  const ref={originalHash:'before',candidateHash:'candidate'};
+  run.revisionVerdict={...ref,requestHash:'query',choice:'left',contender:'left',
+    adopt:false,stored:true,reason:'试改更自然',risk:'仍有疑问',leftQuote:'新',rightQuote:'旧'};
+  const onCompareTrial=vi.fn();
+  const buffer={projectRoot:'test',path:filePath,version:1,content:'原文',savedContent:'原文',diskHash:'before',state:'saved' as const};
+  const props={project:book,settings:DEFAULT_SETTINGS,agents:[],events:[],preset:null,onCompareTrial,contextPack:null};
+  const render=async(path:string)=>act(async()=>root.render(createElement(AssistPanel,{...props,buffer:{...buffer,path}} as never)));
+  await render(filePath);
+  const trial=()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('对照另存的试改'));
+  expect(trial()).toBeTruthy();
+  await act(async()=>trial()!.click());
+  expect(onCompareTrial).toHaveBeenCalledExactlyOnceWith({...ref,path:filePath});
+  await render('manuscript/二.md');
+  expect(trial()).toBeUndefined();
+  run.revisionVerdict.stored=false;
+  await render(filePath);
+  expect(trial()).toBeUndefined();
+});
+
+it.each([true,false])('选中对应记录的试改或提示已清理，不会用最近一份顶替 · %s',async(available)=>{
+  const preselect={path:filePath,originalHash:'old',candidateHash:'target'};
+  const buffer={projectRoot:'root',path:filePath,version:1,content:'现在',savedContent:'现在',diskHash:'new',state:'saved' as const};
+  const entry={path:filePath,id:'matching',createdAt:'2026-12-15',reason:'revision-candidate',size:12,contentHash:'target'};
+  const list=[{...entry,id:'other',contentHash:'other'},{...entry,id:'foreign',detached:true},
+    {...entry,id:'discarded',legacy:true},{...entry,id:'unrelated',reason:'before-writer'},...(available?[entry]:[])];
+  const restoreRecovery=vi.fn(async()=>({path:filePath,hash:'new',content:'试改'})),onRestore=vi.fn();
+  window.workbench={listRecovery:async()=>list,restoreRecovery} as unknown as WorkbenchApi;
+  await act(async()=>root.render(<RecoveryDialog {...{buffer,preselect,onRestore}} locked={false} onClose={vi.fn()}/>));
+  expect(onRestore).not.toHaveBeenCalled();
+  if (available) {
+    expect(restoreRecovery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id:'matching'}),expect.anything());
+    expect(modal().textContent).toContain('原稿后来改动过');
+  } else {
+    expect(restoreRecovery).not.toHaveBeenCalled();
+    expect(modal().textContent).toContain('这份备份有变化或已清理');
+  }
+});
+
 import { SubmissionDialog } from '../src/components/SubmissionDialog';
 it('交稿预览只展示选中版本，正文更新后必须重新预览', async () => {
   const book = project();

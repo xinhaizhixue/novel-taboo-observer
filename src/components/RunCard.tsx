@@ -12,6 +12,7 @@ import { LoaderCircle, Square } from 'lucide-react';
 import { readingProgress, readingTitle, readingTarget, agentEventText } from '../lib/agent-progress';
 import { errorMessage } from '../lib/format';
 import type { BufferState } from '../lib/document-session';
+import type { TrialRef } from '../lib/recovery';
 import { RunningTime } from './RunningTime';
 import { ASSISTANTS, WRITING_ACTIONS } from '../shared/creative-actions';
 import type { AgentEvent, AgentTaskRecord, ProjectState } from '../shared/types';
@@ -24,6 +25,7 @@ export interface RunCardOptions {
   onRefresh(): Promise<void>;
   onSettings(): void;
   onCompare(record: AgentTaskRecord): void;
+  onCompareTrial?(ref: TrialRef): void;
   onReview(): void;
   onRoutes(): void;
   onStory(runId: string): void;
@@ -90,6 +92,8 @@ export function RunCard({
   const [error, setError] = useState('');
   const observer = record.role === 'observer';
   const writer = record.role === 'writer';
+  const trial = record.revisionVerdict;
+  const trialPath = record.writePaths?.length === 1 && record.writePaths[0];
   const preference = record.role === 'memory-curator' && record.state === 'completed';
   const partial = observer && ['automatic', 'selection', 'explain'].includes(record.observation || '');
   const report = observer ? index.reports.get(record.id) : undefined;
@@ -245,6 +249,14 @@ export function RunCard({
             (changedTarget && record.verifiedTextFiles?.length && record.startHashes[changedTarget]) ? (
               <button onClick={() => onCompare(record)}>比较两稿</button>
             ) : null}
+            {writer && record.state === 'kept' && trial?.stored && !trial.adopt && !record.retiredScope &&
+              !record.removedFiles?.length && trialPath && trialPath.startsWith('manuscript/') &&
+              trialPath === options.buffer?.path && options.onCompareTrial && (
+                <button onClick={() => options.onCompareTrial?.({path: trialPath,
+                  originalHash: trial.originalHash, candidateHash: trial.candidateHash})}>
+                  对照另存的试改
+                </button>
+              )}
             {changedTarget && <button onClick={() => options.onOpen(changedTarget)}>查看当前稿</button>}
             {pendingChange(record) && <button onClick={onReview}>核对并结束本轮</button>}
             {observer && !partial && !pendingChange(record) && <button onClick={onReview}>查看审阅</button>}

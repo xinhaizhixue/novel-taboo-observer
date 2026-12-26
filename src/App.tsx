@@ -40,6 +40,7 @@ import { followupPlan,type AssistantPreset } from '@/lib/agent-followup';
 import { SubmissionDialog } from '@/components/SubmissionDialog';
 import type { BackupRef } from './shared/types';
 import { RecoveryDialog } from '@/components/RecoveryDialog';
+import type { TrialRef } from './lib/recovery';
 import { RoundComparison } from '@/components/RoundComparison';
 import { writingResume } from './lib/writing-resume';
 import { editingTask } from '@/shared/creative-actions';
@@ -117,7 +118,7 @@ export default function App() {
   const [preview, setPreview] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [submissionOpen,setSubmissionOpen] = useState(false);
-  const [recoveryOpen, setRecoveryOpen] = useState<boolean | BackupRef>(false);
+  const [recoveryOpen, setRecoveryOpen] = useState<boolean | BackupRef | TrialRef>(false);
   const [agentPreset, setAgentPreset] = useState<AssistantPreset | null>(null);
   const [evidenceReturn,setEvidenceReturn]=useState<EvidenceReturn>();
   const [storyEntry,setStoryEntry]=useState<{runId?:string;threadsThrough?:string;nonce:number}>();
@@ -997,7 +998,11 @@ export default function App() {
             onConnection={()=>setModelDialog('connection')} onAdapter={changeObserverAdapter} onToggle={toggleObserver} onAnalyze={() => void analyze('manual')}
             onTryReading={lens=>void analyze('selection',undefined,undefined,lens)}
             onCancel={()=>void cancelObserver()} onBoundary={()=>void toggleBoundary()} onReview={()=>selectNavigation('review')}/>),
-          agents: (<AssistPanel onOpenThreads={through => selectNavigation('story',true,undefined,through)} onCompareHistory={buffer && view==='editor' ? ()=>setRecoveryOpen(true) : undefined} changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
+          agents: (<AssistPanel onOpenThreads={through => selectNavigation('story',true,undefined,through)} onCompareHistory={buffer && view==='editor' ? ()=>setRecoveryOpen(true) : undefined}
+            onCompareTrial={buffer && view==='editor' && !buffer.conflict ? ref => {
+              if (documents.current === buffer && buffer.path === ref.path) setRecoveryOpen(ref);
+            } : undefined}
+            changedSource={changedSource} unsent={unsent} onKeepLine={view==='editor'?()=>selectedText():undefined} onSubmission={()=>setSubmissionOpen(true)} onRead={followReading} inspect={inspectRun} key={buffer?.path} settings={settings}
           onSettings={() => setModelDialog('models')} onSave={save} onContinue={(record, retry) => void continueRun(record,retry)}
           onReview={() => selectNavigation('review')} onRoutes={() => selectNavigation('journey',true)} onStyle={()=>selectNavigation('style',true)} onStory={id=>selectNavigation('story',true,id)}
           onCompare={setComparison} onOpen={openFile} project={project} agents={agents} events={agentEvents} buffer={buffer} contextPack={contextPack} preset={agentPreset} onContext={setContextPack} preparingMaterials={!!contextPack&&contextPack.id===buildingPack}
