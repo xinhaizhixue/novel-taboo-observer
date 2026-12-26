@@ -158,8 +158,10 @@ it('只试一个可能，已定和拒绝仍在。尝试不回流，除非亲自�
   b=await store.change(one,b.revision,test);
   const t=(await store.read(one)).turns.at(-1)!;
   expect(t.aside).toMatchObject({pinId:b.pins[0].id,turnId:b.turns[0].id});
-  expect(t.receipt?.promptVersion).toBe('story-alternative-1');
+  expect(t.receipt?.promptVersion).toBe('story-alternative-2');
   const input=calls[1].prompt;
+  expect(input).toContain('那件事要是没做');
+  expect(input).toContain('对你新想出的关键一招也这样试');
   for(const quote of ['留着悬念','不可更改','不必送还','街角那把伞',test.author])expect(input).toContain(quote);
   expect(input).not.toMatch(/另一条路|店员也要下班|有人在等|一开始只有一把伞/);
   expect(ideaPacket(b,'traces',false).text).toEqual(before);
@@ -189,7 +191,7 @@ it('只拿眼前一条走法试中段，逐字核对再发送，旧方案不会�
   expect(calls[0].prompt).toContain(direction.text);
   expect(calls[0].prompt).toContain('待检验的设想');
   expect(calls[0].prompt).not.toContain('候选乙');
-  expect(book.turns[0]).toMatchObject({author:ask.author,direction:{hash:hashText(direction.text)},receipt:{promptVersion:'story-route-1'}});
+  expect(book.turns[0]).toMatchObject({author:ask.author,direction:{hash:hashText(direction.text)},receipt:{promptVersion:'story-route-2'}});
   const packed=ideaPacket(await store.read(one),'traces',true);
   expect(packed.text).toContain('推演不代表作者决定');
   expect(packed.text).not.toContain('候选甲');

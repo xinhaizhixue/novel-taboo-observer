@@ -300,7 +300,12 @@ it('单独试一条标记，预览先于发送，不夹带或清空常规输入'
   await click('单独试试');
   expect(document.querySelector('.idea-material')?.textContent).toContain('还可以再想想。');
   expect(api.change).toHaveBeenCalledTimes(2);
+  await click('我说不清哪里别扭，帮我开个头');
+  expect(document.querySelector<HTMLTextAreaElement>('.idea-quote textarea')?.value).toContain('你会相信吗');
+  expect(document.activeElement).toBe(document.querySelector('.idea-quote textarea'));
+  expect(api.change).toHaveBeenCalledTimes(2);
   await put('.idea-quote textarea','她有别的办法吗？');
+  expect(document.body.textContent).not.toContain('帮我开个头');
   await click('只试这条');
   expect(api.change).toHaveBeenLastCalledWith(scope,'later',{
     type:'ask',tryPin:'p1',author:'她有别的办法吗？',angle:'doubt',model:'model',effort:'high',
