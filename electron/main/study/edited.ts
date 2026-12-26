@@ -7,7 +7,7 @@ import {
   type StudyStep,
   type WritingBrief,
 } from '../../../src/shared/writing-study.js';
-import { historyVersion, readingDesk } from '../agents/history-desk.js';
+import { historyVersion, readingDesk, trailVersion } from '../agents/history-desk.js';
 import { taskText } from '../materials.js';
 import { quickRead, quickReadVersion } from '../agents/quick-read.js';
 import { craft } from '../agents/writer-craft.js';
@@ -88,7 +88,8 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
   const plan = studyReading(brief);
   if (!start || !plan.ask) return plain;
   const issue = '初稿补读的范围或版本无法复核，未继续审改。';
-  if (!reading || !task.promptVersion?.endsWith('/' + historyVersion)) throw Error(issue);
+  const follow = task.promptVersion?.endsWith('/' + trailVersion) === true;
+  if (!reading || (!follow && !task.promptVersion?.endsWith('/' + historyVersion))) throw Error(issue);
   const pages = brief.history.map((content, order) => ({
     content,
     order,
@@ -101,7 +102,7 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
   );
   // The preceding chapter may not have fit in Writer's own preview.
   const desk = [brief.history.at(-1), '']
-    .map((lead) => readingDesk(pages, brief.intent, lead + '\n' + buffer))
+    .map((lead) => readingDesk(pages, brief.intent, lead + '\n' + buffer, follow))
     .find((d) => hashText(d.prompt) === reading.requestHash);
   if (!desk) throw Error(issue);
   const { terms, chapters, order } = reading;
@@ -113,12 +114,14 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
     end: span.end,
   }));
   if (!isDeepStrictEqual(selected, reading.pages)) throw Error(issue);
+  const previews = result.previews?.map(({source,hash,span}) => ({source,hash,start:span.start,end:span.end}));
+  if (!isDeepStrictEqual(previews, reading.previews)) throw Error(issue);
   const missing = result.selected.filter((row) => row.order < start);
   if (!missing.length) return plain;
   return {
     materials: common + '\n\n' + result.context,
     sources: [...sources, ...missing.map((row) => row.content)],
-    version: '/' + historyVersion,
+    version: '/' + (follow ? trailVersion : historyVersion),
   };
 }
 

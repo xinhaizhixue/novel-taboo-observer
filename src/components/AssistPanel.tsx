@@ -144,6 +144,7 @@ export function AssistPanel(props: Props) {
   const [writeResearch, setWriteResearch] = useState(false);
   const [showScope, setShowScope] = useState(false);
   const [extraReading, setExtraReading] = useState('');
+  const [trackReading, track] = useState('');
   const [compareScope, setCompareScope] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -401,9 +402,11 @@ export function AssistPanel(props: Props) {
     ? JSON.stringify([viewScope(project), primary, preset?.nonce, historyOptions])
     : '';
   const historyEnabled = !!historyKey && extraReading === historyKey;
+  const followChanges = historyEnabled && trackReading === historyKey;
   useEffect(() => {
     if (extraReading && extraReading !== historyKey) setExtraReading('');
-  }, [extraReading, historyKey]);
+    if (trackReading && (!historyEnabled || trackReading !== historyKey)) track('');
+  }, [extraReading, historyKey, historyEnabled, trackReading]);
   const hasRemoval = editedReferences.some(
     (path) => !reads.includes(path) && path !== primary && !writes.includes(path)
   );
@@ -587,6 +590,7 @@ export function AssistPanel(props: Props) {
     reads,
     editedReferences,
     historyEnabled ? historyKey : '',
+    followChanges,
     compareRevision,
     allowNetwork,
     passage?.hash,
@@ -798,6 +802,7 @@ export function AssistPanel(props: Props) {
           contextPack: pack,
           compareRevision: compareRevision || undefined,
           historyGrant: historyEnabled ? historyOptions.map(({filePath,hash})=>({filePath,hash})) : undefined,
+          followChanges: followChanges || undefined,
           commentVersions: writer ? preset?.commentVersions : undefined,
           publicRetryId: external ? publicLookup?.id : undefined,
           allowNetwork: role === 'researcher' && allowNetwork,
@@ -1260,6 +1265,13 @@ export function AssistPanel(props: Props) {
               <input type="checkbox" checked={historyEnabled} disabled={busy}
                 onChange={e=>setExtraReading(e.target.checked ? historyKey : '')} />
               本次允许在本部前 {historyOptions.length} 篇可用原稿里按需补读，另用一次请求，最多补充六千字符。手动排除的章节不参与。
+            </label>
+          )}
+          {historyEnabled && (
+            <label className="check-line">
+              <input type="checkbox" checked={followChanges} disabled={busy}
+                onChange={e=>track(e.target.checked ? historyKey : '')} />
+              也查后来发生的变化。先从以上范围多看最多一千五百字符的线索，再选原文。仍只用一次补读。
             </label>
           )}
           {writer && !conflict && mode !== 'baseline' && (

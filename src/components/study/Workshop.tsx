@@ -256,7 +256,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {chosen === 'mapDraft'
+                        {chosen === 'traceLookup'
+                          ? '先看前文线索再查找原句，每篇补读一次、写作一次。'
+                          : chosen === 'mapDraft'
                           ? '只写首章一次。与讨论原话采用同一组作者输入和原始要求，搭档的回答只附摘记。'
                           : isOpeningExperiment(chosen)
                           ? '仅限独立开篇，最多四次请求。' + ({
@@ -276,7 +278,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             ? '仅发送当前原稿、选段和要求，直接写作一次。'
                             : '每篇一次写作，初稿不送改。当前稿件和所选参考资料将发送给上述模型。'}{' '}
                         随写提醒在本机执行，模型调用可能消耗额度。
-                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'mapDraft'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {(chosen === 'traceLookup' || (!!item.brief.series && ['D','E'].includes(chosen))) &&
+                          ' 追查变化时，补读会先从授权前文中浏览最多一千五百字符，再选最多六千字符原文。'}
+                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'mapDraft','traceLookup'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">

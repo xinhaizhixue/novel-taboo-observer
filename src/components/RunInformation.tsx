@@ -96,7 +96,9 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
       )}
       {record.historyReading && (
         <p>按需补读 · 另查 {record.historyReading.pages.length} 处
+          {record.historyReading.previews && ' · 先浏览 ' + record.historyReading.previews.length + ' 处线索'}
           {record.historyReading.terms.length > 0 && ' · 查找“' + record.historyReading.terms.join('”“') + '”'}
+          {record.historyReading.chapters.length > 0 && ' · 另点目录第 ' + record.historyReading.chapters.join('、') + ' 篇'}
         </p>
       )}
       {record.materialSummary?.length ? (
@@ -119,6 +121,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
             <p key={i} title={item.source.startsWith('manuscript/') ? item.source : undefined}>
               {item.source.startsWith('manuscript/') ? sourceLabel(item.title, item.source, chapterLabel) : item.title}
               {item.truncated ? ' · 节选' : ''} · {item.characters} 字符
+              {item.hash && /^(补读前文|查找线索)/.test(item.title) && ' · 版本 ' + item.hash.slice(0,12)}
             </p>
           ))}
           {record.keepPassages?.map((row) => (

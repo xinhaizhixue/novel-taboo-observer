@@ -67,6 +67,8 @@ export const pairings = {
   format: ['legacyOutput', 'D'],
   routes: ['D', 'routes'],
   lookup: ['noLookup', 'D'],
+  pursue: ['D','traceLookup'],
+  tracePlain: ['noLookup','traceLookup'],
   preference: ['noPreference', 'D'],
   memory: ['noMemory', 'D'],
   trial: ['E0', 'trial'],
@@ -108,7 +110,8 @@ export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
-    'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover'].includes(key) ? 2 : 1;
+    'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
+    'pursue', 'tracePlain'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;

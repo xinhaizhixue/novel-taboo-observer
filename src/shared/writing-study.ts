@@ -152,6 +152,7 @@ export const studyMethods = [
   'legacyOutput',
   'routes',
   'noLookup',
+  'traceLookup',
   'noPreference',
   'noMemory',
   'mapDraft',
@@ -174,6 +175,7 @@ export const methodLabels: Record<Method, string> = {
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
   noLookup: '试验 · 不另查前文',
+  traceLookup: '试验 · 追查前后变化',
   noPreference: '试验 · 不用本书偏好',
   noMemory: '试验 · 不用原句记录',
   mapDraft: '试验 · 讨论摘记初稿',
@@ -352,6 +354,7 @@ export function studyReading(brief: WritingBrief) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (method === 'traceLookup') return !brief.series && studyReading(brief).ask;
   if (method === 'mapDraft') return (!brief.series || brief.series.chapter === 1) &&
     !brief.manuscript && !brief.history.length && brief.mode === 'continue';
   if (isOpeningExperiment(method))

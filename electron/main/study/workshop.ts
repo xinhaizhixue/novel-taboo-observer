@@ -69,6 +69,7 @@ export const availableMethods: Method[] = [
   'legacyOutput',
   'routes',
   'noLookup',
+  'traceLookup',
   'noPreference',
   'noMemory',
   'freeEdit',

@@ -35,6 +35,8 @@ export const batchTitles = {
   exploreProcess: '盲读 · 双稿取舍、吸收、即兴重写、直写初稿',
   transfer: '共创 · 换用讨论摘记再写首章',
   discussReading: '盲读 · 共创首稿、定稿与讨论继承',
+  traceTrial: '长篇补读 · 直接写、查原句、追查变化',
+  traceReadings: '盲读 · 追查变化与原查找、无补读',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -50,6 +52,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   skillTrial: ['D', 'noSkills', 'sceneOnly'],
   explore: ['B', 'rehearsal', 'duet', 'improvise'],
   transfer: ['mapDraft'],
+  traceTrial: ['noLookup','D','traceLookup'],
 };
 const readings: Partial<Record<BatchName, Pairing[]>> = {
   primary: ['main', 'initial', 'edit'],
@@ -64,6 +67,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
   exploreProcess: ['picked', 'absorbed', 'recast', 'plain'],
   discussReading: ['coauthorInitial', 'coauthor', 'handover'],
+  traceReadings: ['pursue','tracePlain','lookup'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
@@ -105,11 +109,13 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     // Counterbalance which side writes first. The edit still follows its own draft.
     const ordered: Method[] =
       name === 'skillTrial' ? skillOrders[i % skillOrders.length]
+        : name === 'traceTrial' ? lookupOrders[i % lookupOrders.length]
         : name === 'explore' ? openingOrders[i % openingOrders.length]
         : i % 2 === 0 || !methods.includes('B') ? methods
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
+      if (method === 'traceLookup' && !seriesEligible(brief, method)) throw Error('请选需补读的独立续写。');
       if (method === 'mapDraft' && (item.conversation?.turn.model !== model || item.conversation.turn.effort !== effort))
         throw Error('必须沿用同一模型和推理力度。');
       if (!seriesEligible(brief, method)) throw Error(isOpeningExperiment(method)
@@ -166,4 +172,10 @@ const openingOrders: Method[][] = [
   ['rehearsal', 'duet', 'B', 'improvise'],
   ['duet', 'improvise', 'rehearsal', 'B'],
   ['improvise', 'B', 'duet', 'rehearsal'],
+];
+
+const lookupOrders: Method[][] = [
+  ['noLookup','D','traceLookup'], ['traceLookup','D','noLookup'],
+  ['D','traceLookup','noLookup'], ['noLookup','traceLookup','D'],
+  ['traceLookup','noLookup','D'], ['D','noLookup','traceLookup'],
 ];

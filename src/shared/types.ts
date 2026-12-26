@@ -423,6 +423,7 @@ export interface AgentTaskRecord {
   };
   historyReading?: {
     requestHash: string; terms: string[]; chapters: number[]; order:'first'|'last'|'both';
+    previews?: Array<{source:string;hash:string;start:number;end:number}>;
     pages: Array<{source:string;hash:string;start:number;end:number}>;
   };
   onlyChapter?: boolean;
@@ -664,6 +665,7 @@ export interface Passage { filePath: string; start: number; end: number; quote: 
 export interface AgentRunRequest {
   compareRevision?:boolean;
   historyGrant?:import('./history-grant.js').HistoryGrant[];
+  followChanges?:boolean;
   onlyChapter?: boolean;
   readingRef?: ReadingRef;
   keepPassages?:Passage[];

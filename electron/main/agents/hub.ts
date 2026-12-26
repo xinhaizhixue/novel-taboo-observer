@@ -382,6 +382,10 @@ export class AgentHub {
     const baselineHashes = await this.project.changeSnapshot(work);
     if(observer)this.reading.checkReadingGroup(observer,baselineHashes);
     const basis=targets?writingBasis(this.project,input,file=>this.draftFor?.(file)):undefined;
+    if (desk?.previews.length) {
+      if (!basis) throw Error('无法核对查找线索的版本。');
+      basis.relyOn(desk.previews);
+    }
     // Adapter detection may take seconds. Compare the assembled text against the
     // snapshot taken *after* discovery and before recording the intent or invoking a model.
     if(!observer) for(const row of input.contextPack?.items??[]){

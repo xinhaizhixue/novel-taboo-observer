@@ -16,6 +16,60 @@ afterEach(async () => {
 });
 const query = (terms: string[], chapters: number[] = []) =>
   JSON.stringify({ terms, chapters, order: 'both' });
+function trailPages(text: string[]) {
+  return text.map((content,order)=>({source:'manuscript/'+order+'.md',order,content,hash:hashText(content)}));
+}
+it('追查首尾以外的转折，多次提及同一件事也不把节选写成结论',()=>{
+  const pages=trailPages(Array.from({length:40},(_,i)=>
+    '场景。'.repeat(500)+(i===0?'钥匙，若回来再说。':i===13?'钥匙的约定已作废。':i===39?'钥匙放回柜台。':'钥匙。')+
+    '<!--勿读的内容-->'+'走廊。'.repeat(500)));
+  const before=readingDesk(pages,'钥匙的约定','').resolve(query(['钥匙']));
+  expect(before.context).not.toContain('已作废');
+  const desk=readingDesk(pages,'钥匙的约定','',true);
+  const result=desk.resolve(query(['钥匙']));
+  expect(desk.prompt).not.toContain('勿读的内容');
+  expect(result.selected.map(p=>p.order)).toEqual([0,13,39]);
+  expect(result.context).toContain('钥匙的约定已作废');
+  expect(result.context).not.toContain('勿读的内容');
+  expect(result.previews!.reduce((n,x)=>n+x.content.length,0)).toBeLessThanOrEqual(1500);
+  expect(result.selected.reduce((n,x)=>n+x.content.length,0)).toBeLessThanOrEqual(6000);
+  expect(desk.resolve(query([])).context).toBe('');
+  expect(()=>desk.resolve(query([], [41]))).toThrow('授权');
+});
+it('跨章同物不同说法要有另一条线索靠近原文。重名、隐藏词或整章无关相似描写不够',()=>{
+  const phrase='磨旧的黄铜锁';
+  const search=(texts:string[])=>{
+    const desk=readingDesk(trailPages(texts),'继续','',true);
+    return desk.resolve(query(['执事','那把锁'])).selected.map(h=>h.order);
+  };
+  expect(search([phrase,'偏厅。','执事摸了摸'+phrase])).toEqual([0,2]);
+  expect(search([phrase,'偏厅。','执事'+'过道'.repeat(180)+phrase])).toEqual([2]);
+  expect(search([phrase,'偏厅。','执事<!--'+phrase+'-->'])).toEqual([2]);
+  expect(search([phrase,'偏厅。','执事检查了门锁'])).toEqual([2]);
+});
+it('连续补读先浏览线索、再写正文，日志区分两种用料并核对位置与摘要',async()=>{
+  const {run,calls,historyGrant,source}=await fixture();
+  const result=await run({followChanges:true,historyGrant:historyGrant.slice(0,1)});
+  expect(result.state,result.error).toBe('completed');
+  expect(result.promptVersion).toMatch(/\/read-3$/);
+  expect(calls).toHaveLength(2);
+  expect(calls[0].prompt).not.toMatch(/不可见的批注|完全独立的后文|无关内容/);
+  const {previews,pages}=result.historyReading!;
+  expect(previews).toHaveLength(1);
+  expect(pages).toHaveLength(1);
+  expect(previews![0].hash).toBe(hashText(source));
+  expect(calls[0].prompt).toContain(source.slice(previews![0].start,previews![0].end));
+  expect(calls[1].prompt).toContain('蓝雨靴在藤箱底。');
+  expect(result.materialSummary!.some(m=>m.title.startsWith('查找线索'))).toBe(true);
+});
+it('哪怕查找结束时一个词也没点，浏览过的版本变了就不继续',async()=>{
+  const {run,project,change,setPlan,calls,historyGrant}=await fixture();
+  change(()=>project.writeFile(file(1),'换稿。'));
+  setPlan(query([]));
+  const result=await run({followChanges:true,historyGrant:historyGrant.slice(0,1)});
+  expect(result.state).toBe('failed');
+  expect(calls).toHaveLength(1);
+});
 const file = (i: number) => 'manuscript/第' + i + '章.md';
 async function fixture() {
   const base = await mkdtemp(path.join(os.tmpdir(), 'desk-'));

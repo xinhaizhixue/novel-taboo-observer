@@ -145,6 +145,7 @@ export async function runStudioWriter(ctx: StudyContext) {
     scope: [target.path],
     readPaths: chosen,
     historyGrant: pages.length ? pages.map(({ filePath, hash }) => ({ filePath, hash })) : undefined,
+    followChanges: pages.length > 0 && (!!brief.series || attempt.method === 'traceLookup'),
     passage,
     expectedHashes: { [target.path]: target.hash },
     model: attempt.model,
