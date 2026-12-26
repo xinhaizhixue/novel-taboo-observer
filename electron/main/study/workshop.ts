@@ -14,7 +14,7 @@ import { now, SerialQueue, uid } from '../utils.js';
 import { CodexAdapter } from '../agents/codex.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import { type StudyContext, runStudioWriter } from './copies.js';
-import { editDraft, sourceDraft } from './edited.js';
+import { editDraft, sourceDraft, revisitDraft } from './edited.js';
 import { generalWriting } from './general.js';
 import { openingExperiment } from './openings.js';
 import { attachConversation } from './conversation-source.js';
@@ -74,6 +74,7 @@ export const availableMethods: Method[] = [
   'noPreference',
   'noMemory',
   'freeEdit',
+  'revisit',
   'mapDraft',
   ...openingExperiments,
 ];
@@ -81,6 +82,7 @@ export const availableMethods: Method[] = [
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
   if (context.attempt.method === 'freeEdit') return editDraft(context);
+  if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'E')
     return reuseDraft(context.item.brief) ? editDraft(context) : editSeries(context);
@@ -314,7 +316,7 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (['B', 'E', 'freeEdit'].includes(method) || isOpeningExperiment(method)) &&
+          (['B', 'E', 'freeEdit', 'revisit'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )

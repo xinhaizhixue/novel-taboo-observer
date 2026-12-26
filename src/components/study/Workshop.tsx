@@ -2,7 +2,7 @@ import { Select } from '../Select';
 import { isOpeningExperiment } from '../../shared/writing-study';
 import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { baselineManifest, methodLabels, studyReading, seriesEligible, reuseDraft, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
+import { baselineManifest, methodLabels, studyReading, seriesEligible, reuseDraft, openReading, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
 import { ReadingRoom } from '../blind/ReadingRoom';
 import { OpeningReading } from '../blind/OpeningReading';
 import { openingBook } from '../../shared/opening-reading';
@@ -59,7 +59,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   if (regular) return <>{workspace}</>;
   const visible = [
     ...new Set([
-      ...available.filter(m => m !== 'mapDraft' || book?.items[0].conversation),
+      ...available.filter(m => (m !== 'mapDraft' || book?.items[0].conversation) &&
+        (m !== 'revisit' || book?.items[0].brief.series)),
       ...(book?.items.flatMap((row) => row.attempts.map((attempt) => attempt.method)) ?? []),
     ]),
   ];
@@ -272,6 +273,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           ? '先依本组前文创作一稿，再试读并按需试改与复核。每章 2 至 4 次请求。'
                           : chosen === 'E'
                           ? '核对同条件初稿，另存副本试读。开篇只读正文，有资料时兼查衔接。允许把有依据的意见送改一次，再匿名复核两稿。新增 1 至 3 次请求。'
+                          : chosen === 'revisit'
+                          ? '只另存当前章。先回查现稿尚未解决的意见，可试改一次，改后匿名复核。共 1 至 3 次。保留原审改和后续各章，不改变续写依据。'
                           : chosen === 'freeEdit'
                           ? '仅限独立篇。核对同一份助手初稿，在新副本上通读后自行改稿一次，无需先列问题。改过则匿名复核，未改则独立读现稿。新增 2 次请求。'
                           : chosen === 'B'
@@ -282,23 +285,25 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                         随写提醒在本机执行，模型调用可能消耗额度。
                         {(chosen === 'traceLookup' || (!!item.brief.series && ['D','E'].includes(chosen))) &&
                           ' 追查变化时，补读会先从授权前文中浏览最多一千五百字符，再选最多六千字符原文。'}
-                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'mapDraft','traceLookup'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'revisit', 'mapDraft','traceLookup'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       <div className="study-row">
                         <button
                           className="study-main"
-                          disabled={busy || !observer || !seriesEligible(item.brief,chosen) || (!!tried?.length && !retry)}
+                          disabled={busy || !observer || !seriesEligible(item.brief,chosen) || (!!tried?.length && !retry) ||
+                            (chosen === 'revisit' && !openReading(item,model,effort))}
                           onClick={() => start([item.brief.number], retry)}
                         >
-                          {retry ? '按原条件重试本篇' : '试写本篇'}
+                          {retry ? '按原条件重试本篇' : chosen === 'revisit' ?
+                            openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'}
                         </button>
-                        <button
+                        {chosen !== 'revisit' && <button
                           disabled={busy || !observer || !remaining.length}
                           onClick={() => start(remaining)}
                         >
                           依次试写未写的 {remaining.length} 篇
-                        </button>
+                        </button>}
                       </div>
                     </>
                   )}
@@ -315,6 +320,12 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   }} onJudge={plan=>void receive(()=>api.judge(plan))}/>}
                   <ModelReadings item={item}/>
                   <BriefView item={item} />
+                  {chosen === 'E' && available.includes('revisit') && openReading(item,model,effort) &&
+                    <button disabled={busy} onClick={()=>setMethod('revisit')}>
+                      {item.attempts.some(a=>a.method==='revisit') ? '查看另存的复查' : '准备另存复查 · 现稿仍有疑问'}
+                    </button>}
+                  {chosen === 'revisit' &&
+                    <button disabled={busy} onClick={()=>setMethod('E')}>回看原存稿与疑问</button>}
                   {item.conversation && <Disclosure label="连续共创 · 已核对逐轮输入与本章答复">
                     <p>本机讨论版本 {item.conversation.discussionHash.slice(0,12)}</p>
                     {item.conversation.requests.map((r,i)=><p key={i}>{r}</p>)}

@@ -77,6 +77,7 @@ export const pairings = {
   trial: ['E0', 'trial'],
   controlTrial: ['B0', 'Btrial'],
   editPath: ['E', 'freeEdit'],
+  revisited: ['E', 'revisit'],
   freeMain: ['B', 'freeEdit'],
   freeInitial: ['D', 'freeEdit'],
   freeCandidate: ['D', 'freeTrial'],
@@ -114,7 +115,7 @@ export function readingPasses(key: Pairing, version?: string) {
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
-    'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare'].includes(key) ? 2 : 1;
+    'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }
 
 export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;
@@ -199,6 +200,16 @@ export function sampleOf(item: StudyItem, source: Sample) {
   );
   if (!attempt) return;
   const initial = attempt.steps.find((x) => x.stage === '初稿');
+  if (method === 'revisit') {
+    const origin = item.attempts.find(a => a.method === 'E' && a.state === 'completed' &&
+      a.briefHash === item.hash && a.effort === attempt.effort && a.model === attempt.model);
+    const clone = attempt.steps.find(s => s.stage === '审改副本');
+    const prior = origin?.steps.find(s => s.task.id === clone?.inherited);
+    if (!item.brief.series || !origin?.finalHash || !clone?.copy || !prior?.copy ||
+      origin.finalHash !== clone.hash || prior.hash !== clone.hash ||
+      clone.copy === prior.copy || clone.text !== prior.text ||
+      JSON.stringify(origin.priorChapters) !== JSON.stringify(attempt.priorChapters)) return;
+  }
   if (method === 'freeEdit') {
     const draft = item.attempts.find((a) => a.method === 'D' && a.state === 'completed' && a.briefHash === item.hash);
     const sourceStep = draft?.steps.find((s) => s.stage === '初稿');
@@ -223,7 +234,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
   if (pick && selection && step.hash !== (source === 'lead' ? selection.hash : selection.otherHash)) return;
   if (
-    ['B', 'E', 'freeEdit', 'frozenFinal', 'rehearsal', 'duet', 'improvise'].includes(source) &&
+    ['B', 'E', 'freeEdit', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise'].includes(source) &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;

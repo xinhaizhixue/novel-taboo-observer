@@ -612,6 +612,90 @@ it('现场核对原稿，被外部修改时不发送旧版本', async () => {
 
 const pair = '\n【试写】X 甲\n【要求】开篇\n【试写】Y 乙\n【要求】接写';
 const start = { observer: true, model: 'mock', effort: 'medium' as const, numbers: ['X', 'Y'] };
+it('连载只准单独复查现稿的疑问。重看时核原章和旁证，后文与旧审改不随试改变化',async()=>{
+  const {pairOf, readingPasses} = await import('../src/shared/study-reading');
+  const {service,id,calls} = await fixture((n,prompt)=>{
+    if(n===1) return JSON.stringify({action:'write',text:'前一天。'});
+    if(n===2) return report([],'前一天。');
+    if(n===3) return firstDraft;
+    if(n===4) return report([{...opinion,kind:'continuity',evidence:'前文 9：“前一天。”'}]);
+    if(n===5) return JSON.stringify({action:'write',text:'未发生的事。'});
+    if(n===6) return report([],'未发生的事。');
+    if(n===7) return report([{...opinion,kind:'continuity',evidence:'前文 1：“前一天。”'}]);
+    if(n===8) return '复句。';
+    return prompt.indexOf('改句。') < prompt.indexOf('复句。')
+      ? vote('改句。','复句。','right') : vote('复句。','改句。');
+  }, '【连载】分线'+pair+'\n【试写】Z 丙\n【要求】继续');
+  const ret = {...start,id,method:'revisit' as const,numbers:['Y']};
+  await expect(service.start(ret)).rejects.toThrow('现稿');
+  await service.start({...start,id,method:'E',numbers:['X','Y','Z']});
+  await service.idle();
+  const before=(await service.state(id)).book!.items;
+  expect(before[2].attempts[0]?.state).toBe('completed');
+  await expect(service.start({...ret, numbers:['X','Y']})).rejects.toThrow('只选一章');
+  await expect(service.start({...ret, numbers:['X']})).rejects.toThrow('现稿');
+  await expect(service.start({...ret, effort:'high'})).rejects.toThrow('现稿');
+  expect(calls).toHaveLength(6);
+  await service.start(ret); await service.idle();
+  const after=(await service.state(id)).book!.items;
+  const a=after[1].attempts[1];
+  expect(a.state,a.problem).toBe('completed');
+  expect(a.priorChapters).toEqual(before[1].attempts[0].priorChapters);
+  expect(after.map(r=>r.attempts[0])).toEqual(before.map(r=>r.attempts[0]));
+  expect(calls).toHaveLength(9);
+  expect(calls[6].prompt).toContain('前文 9');
+  expect(calls[6].prompt).toContain('前一天。');
+  expect(calls[7].prompt).toContain('前文 1 · 前一天。');
+  for(const t of calls.slice(6))expect(t.prompt).not.toContain('未发生的事');
+  expect(calls[8].prompt).not.toContain('前文 9');
+  expect(readingPasses('revisited')).toBe(2);
+  expect(pairOf(after[1],'revisited')?.map(x=>x.text)).toEqual(['改句。','复句。']);
+  a.steps[0].inherited='other';
+  expect(pairOf(after[1],'revisited')).toBeUndefined();
+  await expect(service.start(ret)).rejects.toThrow('重抽');
+});
+it('两稿复核留下风险时先核实，独立复读可不改，不能因另一稿的问题强制送改',async()=>{
+  const {service,id,calls} = await fixture((n,prompt)=>{
+    if(n===1)return firstDraft;
+    if(n===2)return report([opinion]);
+    if(n===3)return '换句。';
+    if(n===4)return prompt.indexOf('改句。')<prompt.indexOf('换句。')?
+      vote('改句。','换句。','right','两稿的左右次序有疑问'):
+      vote('换句。','改句。','left','两稿的左右次序有疑问');
+    return report();
+  }, '【连载】分线'+pair);
+  const order={...start,id,numbers:['X']};
+  await service.start({...order,method:'E'});await service.idle();
+  await service.start({...order,method:'revisit'});await service.idle();
+  const [a,b]=(await service.state(id)).book!.items[0].attempts;
+  expect(b.state,b.problem).toBe('completed');
+  expect(b.finalHash).toBe(a.finalHash);
+  expect(b.steps[0].copy).not.toBe(a.steps[0].copy);
+  expect(b.steps.at(-1)?.reviewedHash).toBe(a.finalHash);
+  expect(calls).toHaveLength(5);
+  expect(calls[4].prompt).toContain('两稿的左右次序有疑问');
+  expect(calls[4].prompt).not.toContain('换句。');
+});
+it.each(['原件','疑问数','前文'])('单独复查前核对%s，已不相符不发请求', async (where)=>{
+  const {service,id,calls,base} = await fixture(n=>n===1?firstDraft:report([{...opinion,kind:'uncertain'}]),'【连载】分线'+pair);
+  const order={...start,id,numbers:['X']};
+  await service.start({...order,method:'E'});await service.idle();
+  const book=(await service.state(id)).book!;
+  const a=book.items[0].attempts[0];
+  if(where==='原件')
+    await writeFile(path.join(base,'copies',a.steps[0].copyFolder!,'manuscript','第一章.md'),'已变更');
+  else {
+    if(where==='疑问数')a.steps[2].issues!.total++;
+    else a.priorChapters=undefined;
+    await writeFile(path.join(base,id+'.json'),JSON.stringify(book));
+  }
+  const fresh = new WritingWorkshop(new Notebooks(base),{run:()=>{throw Error('不应运行模型')}} as unknown as AgentAdapter);
+  await fresh.start({...order,method:'revisit'});await fresh.idle();
+  const last=(await fresh.state(id)).book!.items[0].attempts.at(-1)!;
+  expect(last.state).toBe('failed');
+  expect(last.problem).toMatch(/副本不符|无法核对/);
+  expect(calls).toHaveLength(2);
+});
 it('连载沿用各自的前章定稿并回读审阅，不串组也不能跳章', async () => {
   const { service, id, calls } = await fixture(
     (n) =>

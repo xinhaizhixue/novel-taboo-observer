@@ -5,6 +5,7 @@ import {
   type StudyOrder,
   seriesEligible,
   isOpeningExperiment,
+  openReading,
 } from '../../../src/shared/writing-study.js';
 import { uid } from '../utils.js';
 import { type StudyContext, runStudioWriter, studyChapter } from './copies.js';
@@ -12,7 +13,7 @@ import { editDraft, verifyPage } from './edited.js';
 
 function priorAttempt(row: StudyItem, order: Pick<StudyOrder, 'method' | 'model' | 'effort'>) {
   const serial = row.brief.series!;
-  const method = serial.chapter <= serial.common ? 'noLookup' : order.method;
+  const method = serial.chapter <= serial.common ? 'noLookup' : order.method === 'revisit' ? 'E' : order.method;
   return row.attempts.find(
     (a) =>
       a.state === 'completed' &&
@@ -28,6 +29,8 @@ export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyO
   const queued = new Set(rows);
   for (const row of rows) {
     const series = row.brief.series;
+    if (order.method === 'revisit' && (rows.length !== 1 || !openReading(row, order.model, order.effort)))
+      throw Error('请只选一章已有同条件审改存稿、且现稿仍有待核对处的连载。');
     if (order.method === 'traceLookup' && !seriesEligible(row.brief, order.method))
       throw Error('请选需补读的独立续写。');
     if (order.method === 'mapDraft' && (!seriesEligible(row.brief, order.method) ||

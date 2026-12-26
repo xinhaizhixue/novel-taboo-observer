@@ -143,6 +143,7 @@ export const studyMethods = [
   'D',
   'E',
   'freeEdit',
+  'revisit',
   'previous',
   'noSkills',
   'sceneOnly',
@@ -167,6 +168,7 @@ export const methodLabels: Record<Method, string> = {
   D: '写作助手初稿',
   E: '写作与审改',
   freeEdit: '试验 · 通读自修',
+  revisit: '另存复查 · 现稿待核对处',
   previous: '上轮交付初稿',
   noSkills: '试验 · 关闭写作技法',
   sceneOnly: '试验 · 仅当次场景技法',
@@ -358,6 +360,7 @@ export function studyReading(brief: WritingBrief) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (method === 'revisit') return !!brief.series && brief.series.chapter > brief.series.common;
   if (method === 'traceLookup') return !brief.series && studyReading(brief).ask;
   if (method === 'mapDraft') return (!brief.series || brief.series.chapter === 1) &&
     !brief.manuscript && !brief.history.length && brief.mode === 'continue';
@@ -368,6 +371,19 @@ export function seriesEligible(brief: WritingBrief, method: Method) {
   return serial.chapter <= serial.common
     ? method === 'noLookup'
     : ['D', 'B', 'E', 'noLookup'].includes(method);
+}
+
+/** Only questions that still concern the adopted version. A rejected trial isn't the manuscript. */
+export function openReading(row: StudyItem, model: string, effort: string) {
+  const a = row.attempts.find(x => x.method === 'E' && x.state === 'completed' &&
+    x.briefHash === row.hash && x.model === model && x.effort === effort);
+  if (!a?.finalHash || !seriesEligible(row.brief, 'revisit')) return;
+  const draft = a.steps.find(s => s.hash === a.finalHash && s.copy && s.text &&
+    ['kept','completed'].includes(s.task.state));
+  const questions = a.steps.filter(s => s.task.state === 'completed' && s.reviewedHash === a.finalHash &&
+    ((s.issues && s.issues.total > s.issues.accepted) || (s.comparison && s.comparison.vote.risk.trim() &&
+      s.reviewedHash === (s.comparison.adopt ? s.comparison.candidate : s.comparison.original))));
+  if (draft && questions.length) return { source: a, draft, questions };
 }
 
 export const openingExperiments = ['rehearsal', 'duet', 'improvise'] as const;
