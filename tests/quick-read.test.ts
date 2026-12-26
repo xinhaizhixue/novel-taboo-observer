@@ -11,7 +11,7 @@ function verifyPrior(evidence: string, kind = 'continuity') {
     notes: '前文 11\n' + prior.slice(0, end) + '\n资料\n末句在外。',
     chapters: [{ number: 11, original: prior, start: 0, end }],
   });
-  expect(read.version).toBe('quick-read-6');
+  expect(read.version).toBe('quick-read-7');
   return read.parse(JSON.stringify({
     reading: '印象', keep: '后句。', why: '缘由',
     issues: [{ kind, quote, evidence, impact: '影响', cause: '原因', direction: '建议' }],
@@ -36,6 +36,43 @@ it.each([
 });
 it('单句也应核实出处', () => {
   expect(verifyPrior('第 11 篇：“记录在前。”').request).toContain('旁证 · 前文 11 · 记录在前。');
+});
+it('时间先后须对读两篇前文与眼前两处时，逐组按来源完整核对，保留待确认的分歧',()=>{
+  const other='后来期限变了。';
+  const check=quickRead({
+    content,editable:quote,sources:[prior,other],notes:'核对两处变化',
+    chapters:[{number:11,original:prior,start:0,end:prior.indexOf('末句')},
+      {number:13,original:other,start:0,end:other.length}],
+  });
+  const evidence='前文 11：“记录在前。”另有“过了一天。”前文 13：“后来期限变了。”\n本章：“前句。”另有“后句。”';
+  const send=(evidence:string,kind='continuity')=>check.parse(JSON.stringify({
+    reading:'印象',keep:'后句。',why:'缘由',
+    issues:[{kind,quote,evidence,impact:'影响',cause:'原因',direction:'建议'}],
+  }));
+  const result=send(evidence);
+  expect(result.accepted).toBe(1);
+  expect(result.request.match(/旁证 · /g)).toHaveLength(5);
+  expect(result.request).toContain('旁证 · 本章 · 前句。');
+  expect(result.request).toContain('旁证 · 前文 13 · 后来期限变了。');
+  const uncertain=send(evidence,'uncertain');
+  expect(uncertain.accepted).toBe(0);
+  expect(uncertain.explanation).toContain('有待确认');
+  for(const mixed of [
+    evidence+'另一句',evidence.replace('后来期限变了。','后来期限没变。'),evidence.replace('13','14'),
+    evidence.replace('过了一天。','末句在外。'),evidence.replace('前句。',quote),
+    evidence.replace('后句。','重复。'),evidence.replace('后句。','隐藏句。'),
+    evidence.replace('后句。','前句'),evidence.replace('13','11'),evidence.replace('前文 13','前文 11'),
+    evidence.replace('前文 13','漏一句前文 13'),evidence.replace('前文 13：“后来期限变了。”','第十一章：“过了一天。”'),
+  ])expect(send(mixed).accepted,mixed).toBe(0);
+});
+it('不能用完整材料里的同名文字补足一段缺失的具名旁证',()=>{
+  const named='前文 11：“记录在前。”本章：“正文没有。”';
+  const result=quickRead({content,editable:quote,sources:[named],notes:named,
+    chapters:[{number:11,original:prior,start:0,end:prior.length}]}).parse(JSON.stringify({
+      reading:'印象',keep:'后句。',why:'缘由',
+      issues:[{kind:'continuity',quote,evidence:named,impact:'影响',cause:'原因',direction:'建议'}],
+    }));
+  expect(result.accepted).toBe(0);
 });
 
 const check = (evidence: string, changes = {}, editable = quote, sources: string[] = []) => {

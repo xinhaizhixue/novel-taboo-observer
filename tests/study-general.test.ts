@@ -1249,7 +1249,7 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
   const edited = await launch('E');
   expect(edited.state, edited.problem).toBe('completed');
   expect(calls[2].prompt.includes(signal)).toBe(true);
-  expect(edited.steps[1].task.promptVersion).toBe('quick-read-6/read-2');
+  expect(edited.steps[1].task.promptVersion).toBe('quick-read-7/read-2');
   const ranges = editorMaterials(brief, task).chapters.filter((p) => p.number === 1);
   expect(ranges.map(({ start, end }) => [start, end])).toEqual(
     proof.pages.filter((p) => p.source === 'manuscript/第1章.md').map((p) => [p.start, p.end])
