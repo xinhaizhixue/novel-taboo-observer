@@ -48,6 +48,35 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
+it('删除只对已停用项开放，回收站不泄露后文章节，找回使用这次删除的编号', async () => {
+  const state=project();
+  const item={id:'f1',subject:'角色甲',statement:'已确认的事',category:'character' as const,
+    evidence:[],updatedAt:'rev1',status:'deprecated' as const};
+  state.facts=[item];
+  const render=async (upto?:string)=>act(async()=>root.render(
+    <StoryPanel key={upto||'whole'} project={state} threadsThrough={upto} onRefresh={refresh} onLocate={locate}/>
+  ));
+  const press=async (name:string)=>act(async()=>{
+    const button=Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.trim().startsWith(name));
+    expect(button).toBeTruthy();
+    button!.click();
+  });
+  await render();
+  await press('已停用');
+  await press('移入记录回收站');
+  expect(decideStory).toHaveBeenCalledWith(expect.objectContaining({action:'remove',id:'f1',updatedAt:'rev1',workId:'one'}));
+  state.facts=[];
+  state.removedFacts=[{id:'f1',subject:'角色甲',category:'character',deletion:'removed1',at:new Date(0).toISOString()}];
+  await render(file);
+  expect(host.textContent).not.toContain('角色甲');
+  await render();
+  expect(host.textContent).toContain('记录回收站');
+  expect(host.textContent).not.toContain(item.statement);
+  await press('找回');
+  expect(decideStory).toHaveBeenLastCalledWith(expect.objectContaining({action:'recover',id:'f1',deletion:'removed1',workId:'one'}));
+  expect(host.textContent).toContain('仍然停用');
+});
+
 async function display(hash = 'latest', dirty?: string) {
   await act(async () =>
     root.render(

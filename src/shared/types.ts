@@ -180,6 +180,10 @@ export interface ObserverComment {
 
 export type StoryTurn = 'changed' | 'reversed' | 'fulfilled' | 'expired' | 'reframed' | 'renewed';
 export type StoryMoment = Pick<StoryFact, 'statement' | 'when' | 'knownBy' | 'unknownTo' | 'thread'>;
+export type RemovedFact = Pick<StoryFact, 'id' | 'category' | 'subject' | 'sourceNote'> & {
+  deletion: string;
+  at: string;
+};
 export interface StoryFact {
   knownBy?:string;
   unknownTo?:string;
@@ -208,6 +212,8 @@ export interface StoryDraft {
 }
 export type StoryDecision={projectRoot:string;workId?:string}&(
   | {action:'add';draft:StoryDraft}
+  | {action:'remove';id:string;updatedAt:string}
+  | {action:'recover';id:string;deletion:string}
   | {action:'reaffirm';id:string;updatedAt:string;sources:NonNullable<StoryDraft['recheckedSources']>}
   | {action:'payoff';id:string;updatedAt:string;passage:Passage}
   | {action:'develop';id:string;updatedAt:string;passage:Passage;kind:StoryTurn;now:Omit<StoryMoment,'thread'>}
@@ -627,6 +633,7 @@ export interface ProjectState {
   /** Opinions on removed originals, available for read-only history, never for new work. */
   archivedComments?: ObserverComment[];
   facts: StoryFact[];
+  removedFacts?: RemovedFact[];
   ignoredNotes?:string[];
   proposals: NavigationProposal[];
   agentTasks: AgentTaskRecord[];

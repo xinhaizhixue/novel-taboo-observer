@@ -573,6 +573,7 @@ export class ProjectService {
       draftedChapterCount: drafted.length, progress: targetCharacters>0 ? Math.min(1, totalCharacters / targetCharacters) : 0 };
     if (index!==this.textIndex || work!==this.activeManifest.activeWorkId) throw new Error('作品已切换。');
     return { root: this.activeRoot, localCopyId:this.copyKey,manifest: this.activeManifest, chapterKeys:journal.chapterKeys, files: allWorks ? files : files.filter(file => editableFile(this.activeManifest, file.path)), goals:reduced.goals, tasks:reduced.tasks, facts:reduced.facts,
+      removedFacts:reduced.removedFacts.length ? reduced.removedFacts : undefined,
       comments:reduced.comments, archivedComments:archivedComments.length?archivedComments:undefined, reviews:reduced.reviews, agentTasks:reduced.agentTasks, proposals:reduced.proposals, ignoredNotes:reduced.ignoredNotes,
       dataWarnings, manuscriptStats, planningAudit, continueCard: card, git: attributedGit };
   }

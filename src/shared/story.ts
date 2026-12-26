@@ -56,12 +56,13 @@ export function runNoteIds(record: ProjectState['agentTasks'][number] | undefine
 }
 
 export function storyNotes(
-  state: Pick<ProjectState, 'files' | 'facts' | 'agentTasks' | 'ignoredNotes'>
+  state: Pick<ProjectState, 'files' | 'facts' | 'agentTasks' | 'ignoredNotes' | 'removedFacts'>
 ): StoryCandidate[] {
   const byPath = new Map(
     state.files.filter((file) => file.category === 'manuscript').map((file) => [file.path, file.hash])
   );
   const recorded = new Set(state.facts.map((item) => item.sourceNote));
+  for (const item of state.removedFacts ?? []) recorded.add(item.sourceNote);
   const ignored = new Set(state.ignoredNotes);
   const rows: StoryCandidate[] = [];
   for (const run of state.agentTasks

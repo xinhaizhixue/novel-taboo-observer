@@ -169,6 +169,41 @@ async function transition(
   return (await project.state()).facts[0];
 }
 
+it('只能删除当前已停用版本，原线索不再冒出。重开后可找回但须另行恢复使用', async () => {
+  await sendDraft();
+  const item=(await project.state()).facts[0];
+  const drop=(updatedAt:string)=>decideStory(project,{...scope,action:'remove',id:item.id,updatedAt});
+  await expect(drop(item.updatedAt)).rejects.toThrow('停用');
+  const paused=await transition('deprecate');
+  await expect(drop('old')).rejects.toThrow('版本');
+  await drop(paused.updatedAt);
+  const state=await project.state();
+  expect(state.facts).toEqual([]);
+  expect(storyNotes(state)).toEqual([]);
+  expect(state.removedFacts).toHaveLength(1);
+  expect(JSON.stringify(state.removedFacts)).not.toContain(item.statement);
+  expect(await sent()).not.toContain(item.statement);
+  await expect(drop(paused.updatedAt)).rejects.toThrow();
+  const deletion=state.removedFacts![0].deletion;
+  const back=(key:string)=>decideStory(project,{...scope,action:'recover',id:item.id,deletion:key});
+  await expect(back('other')).rejects.toThrow('变化');
+  const fresh=new ProjectService('new-reader');
+  await fresh.open(scope.projectRoot);
+  expect((await fresh.state()).removedFacts).toEqual(state.removedFacts);
+  await back(deletion);
+  await expect(back(deletion)).rejects.toThrow();
+  const recovered=(await project.state()).facts[0];
+  expect(recovered).toMatchObject({status:'deprecated',id:item.id,evidence:item.evidence});
+  expect(await sent()).not.toContain(item.statement);
+  await transition('restore');
+  expect(await sent()).toContain(item.statement);
+  const again=await transition('deprecate');
+  await drop(again.updatedAt);
+  await expect(back(deletion)).rejects.toThrow();
+  await project.addWork('另一本');
+  expect((await project.state()).removedFacts).toBeUndefined();
+  await expect(back(deletion)).rejects.toThrow('切换');
+});
 it('存疑记录在停用和恢复后仍然存疑，只有明确确认才加入材料，不能偷偷推进进度', async () => {
   await sendDraft({ ...fromNote(), uncertain: true });
   const original = (await project.state()).facts[0];

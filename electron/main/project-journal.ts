@@ -6,6 +6,7 @@ import type {
   NovelEvent,
   ObserverComment,
   ReviewReport,
+  RemovedFact,
   StoryFact,
 } from '../../src/shared/types.js';
 
@@ -16,6 +17,7 @@ interface ReducedState {
   tasks: CreativeTask[];
   comments: ObserverComment[];
   facts: StoryFact[];
+  removedFacts: RemovedFact[];
   proposals: NavigationProposal[];
   agentTasks: AgentTaskRecord[];
   lastFile?: string;
@@ -43,6 +45,7 @@ function projectJournal(events: readonly NovelEvent[]): ReducedState {
     } else items[position] = item;
   }
   const ignored = new Set<string>();
+  const removed = new Map<string, RemovedFact>();
   const destinations = new Map<string, string>();
   const state: ReducedState = {
     ignoredNotes: [],
@@ -51,6 +54,7 @@ function projectJournal(events: readonly NovelEvent[]): ReducedState {
     tasks: [],
     comments: [],
     facts: [],
+    removedFacts: [],
     proposals: [],
     agentTasks: [],
     fileOrigins: Object.create(null),
@@ -87,6 +91,22 @@ function projectJournal(events: readonly NovelEvent[]): ReducedState {
         state.taskOrder[review.id] = order;
       }
     }
+    if (event.source === 'author' && (event.type === 'fact.removed' || event.type === 'fact.recovered')) {
+      const index = indexes.get(state.facts)?.get(String(payload.id));
+      const fact = index === undefined ? undefined : state.facts[index];
+      if (!fact) continue;
+      const { id, subject, category, sourceNote } = fact;
+      if (event.type === 'fact.removed' && !removed.has(id) && fact.status === 'deprecated' &&
+          fact.updatedAt === payload.updatedAt) {
+        removed.set(id, Object.freeze({ id, subject, category, sourceNote, deletion:event.id, at:event.createdAt }));
+      }
+      if (event.type === 'fact.recovered' && removed.has(id) && removed.get(id)?.deletion === payload.deletion) {
+        removed.delete(id);
+        // Recovery never makes this a usable source. The ordinary restore action
+        // must still check the manuscript, prior status and impact of the change.
+        replaceById(state.facts, Object.freeze({ ...fact, status:'deprecated' as const, updatedAt:event.createdAt }));
+      }
+    }
     if (event.type === 'story.note' && typeof payload.note === 'string') {
       if (payload.ignored) ignored.add(payload.note);
       else ignored.delete(payload.note);
@@ -119,6 +139,10 @@ function projectJournal(events: readonly NovelEvent[]): ReducedState {
         : goal
     );
   state.ignoredNotes = [...ignored];
+  if (removed.size) {
+    state.facts = state.facts.filter(f => !removed.has(f.id));
+    state.removedFacts = [...removed.values()].reverse();
+  }
   return state;
 }
 
@@ -143,6 +167,7 @@ export function reduceEvents(events: readonly NovelEvent[]): ReducedState {
     tasks: prior.tasks.slice(),
     comments: prior.comments.slice(),
     facts: prior.facts.slice(),
+    removedFacts: prior.removedFacts.slice(),
     proposals: prior.proposals.slice(),
     agentTasks: prior.agentTasks.slice(),
   };

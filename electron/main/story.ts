@@ -145,6 +145,19 @@ export async function decideStory(
   const state = await project.state();
   if (input.projectRoot !== state.root || input.workId !== state.manifest.activeWorkId)
     throw new Error('作品已切换，请重新选择当前作品的资料。');
+  if (input.action === 'remove') {
+    const row = state.facts.find(f => f.id === input.id);
+    if (!row || row.status !== 'deprecated' || row.updatedAt !== input.updatedAt)
+      throw Error('只能删除已停用的记录。请重新核对当前版本。');
+    await project.eventStore.append('fact.removed', { id:row.id, updatedAt:row.updatedAt }, 'author');
+    return;
+  }
+  if (input.action === 'recover') {
+    const row = state.removedFacts?.find(f => f.id === input.id && f.deletion === input.deletion);
+    if (!row) throw Error('回收站里的记录已变化，请重新核对。');
+    await project.eventStore.append('fact.recovered', { id:row.id, deletion:row.deletion }, 'author');
+    return;
+  }
   const notes = storyNotes(state);
   if ('note' in input) {
     const source = notes.find((row) => row.id === input.note);

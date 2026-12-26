@@ -11,6 +11,8 @@ const keyed = new Set([
   'task.upsert',
   'goal.upsert',
   'fact.upsert',
+  'fact.removed',
+  'fact.recovered',
   'proposal.created',
   'proposal.updated',
 ]);
@@ -354,6 +356,12 @@ export function validatePayload(row: NovelEvent) {
       value.evidence ??= '';
       value.suggestedAction ??= '';
       if (!Number.isFinite(value.reviewCount)) invalid('意见');
+      break;
+    case 'fact.removed':
+      if (row.source !== 'author' || !text(value.updatedAt) || !value.updatedAt) invalid('移除故事记录');
+      break;
+    case 'fact.recovered':
+      if (row.source !== 'author' || !text(value.deletion) || !value.deletion) invalid('找回故事记录');
       break;
     case 'fact.upsert':
       if (!text(value.statement) || !text(value.subject)) invalid('故事资料');

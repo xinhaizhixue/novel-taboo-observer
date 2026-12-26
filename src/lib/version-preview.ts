@@ -17,6 +17,8 @@ const labels: Record<string, string> = {
   'proposal.created': '剧情路线候选',
   'proposal.updated': '剧情路线决定',
   'fact.upsert': '故事事实',
+  'fact.removed': '删除已停用记录',
+  'fact.recovered': '找回已停用记录',
   'author-profile.linked': '写作偏好',
   'acceptance.recorded': '验收记录',
   'review.report': '审阅报告',

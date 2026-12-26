@@ -191,6 +191,12 @@ export function StoryPanel({
       edit(undefined);
       compare(undefined);
       if (input.action === 'reaffirm') choose('全部');
+      if (input.action === 'recover' || input.action === 'remove') {
+        focusRun(undefined);
+        choose('已停用');
+        search('');
+        readThrough('');
+      }
       if ('draft' in input) {
         if (input.action === 'add' && !input.draft.note) focusRun(undefined);
         choose(input.action === 'deprecate' ? '已停用' : '全部');
@@ -198,7 +204,11 @@ export function StoryPanel({
         readThrough('');
       }
       tell(
-        input.action === 'ignore'
+        input.action === 'remove'
+          ? '已移入记录回收站。原文和过往版本不变。'
+          : input.action === 'recover'
+          ? '已找回，仍然停用。请核对后再决定是否恢复使用。'
+          : input.action === 'ignore'
           ? '已搁置，可在搁置记录中找回。'
           : input.action === 'reconsider'
           ? '已恢复，请重新核对。'
@@ -471,6 +481,19 @@ export function StoryPanel({
           </button>
         ))}
       </nav>
+      {!limited && !runId && !!project.removedFacts?.length && (
+        <details className="story-bin">
+          <summary>记录回收站 · {project.removedFacts.length} 条</summary>
+          <p className="muted">这些记录不再用作故事依据。原文、历史任务和版本记录仍保留。找回后先放在“已停用”里。</p>
+          {project.removedFacts.map(item=><div key={item.deletion}>
+            <span>{STORY_GROUPS[item.category]} · {item.subject}</span>
+            <small>{new Date(item.at).toLocaleString()}</small>
+            <button disabled={pending} onClick={()=>void decide({
+              ...viewScope(project),action:'recover',id:item.id,deletion:item.deletion,
+            })}>找回</button>
+          </div>)}
+        </details>
+      )}
       {section === '待回收' && limited && (
         <p className="muted">
           仅统计已有依据的伏笔与承诺。以后才兑现的线索在这里仍待回收。请另核对没有记录、已改稿或只标了全书兑现的线索。
@@ -569,6 +592,10 @@ export function StoryPanel({
                     >
                       {item.status === 'deprecated' ? '恢复' : '停用'}
                     </button>
+                    {!limited && item.status==='deprecated' &&
+                      <button disabled={pending} onClick={()=>void decide({
+                        ...viewScope(project),action:'remove',id:item.id,updatedAt:item.updatedAt,
+                      })}>移入记录回收站</button>}
                   </>
                 )}
               </footer>

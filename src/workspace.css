@@ -282,6 +282,11 @@
 .story-page .source-jump svg {vertical-align:middle}
 .fact-filter {margin:20px 0 12px;gap:4px;font-size:13px}
 .fact-filter small{font-size:12px;font-variant-numeric:tabular-nums}
+.story-bin {margin-block:12px;font-size:14px}
+.story-bin summary {cursor:pointer;color:var(--muted)}
+.story-bin>div {display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:8px 0}
+.story-bin>div span {flex:1 1 220px;overflow-wrap:anywhere}
+.story-bin>div small {color:var(--muted)}
 .story-ledger article {padding:20px 0 12px;border-bottom:1px solid var(--line)}
 .story-ledger article:first-child {border-top:1px solid var(--line)}
 .story-ledger .story-appearance {color:var(--accent-2);font-size:14px;letter-spacing:.03em;margin:0 0 14px}
