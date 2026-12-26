@@ -79,8 +79,15 @@ export function previewMaterial(row: ContextItem, strict = false) {
     const data = JSON.parse(row.content);
     const lines: string[] = [];
     const add = (...parts: Array<string | undefined | false>) => lines.push(parts.filter(Boolean).join('\n'));
-    for (const rule of data.authorProfileSnapshot?.rules ?? [])
-      add('已确认 · ' + (rule.filePath ? '仅' + chapterLabel(rule.filePath) + ' · ' : '') + rule.text);
+    for (const rule of data.authorProfileSnapshot?.rules ?? []) {
+      if (rule.status !== 'confirmed') continue;
+      const scope = [
+        rule.filePath && '仅' + chapterLabel(rule.filePath),
+        rule.onlyFor && '只用于人物「' + rule.onlyFor + '」，不用于其他人或旁白，不要求出场',
+        rule.authorTaste && '作者的长期审美，仅本书',
+      ].filter(Boolean);
+      add(['已确认', ...scope, rule.text].join(' · '));
+    }
     for (const note of data.recentAuthorFeedback ?? [])
       add(
         passage(note.anchor),

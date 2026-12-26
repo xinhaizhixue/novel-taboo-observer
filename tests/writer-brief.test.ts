@@ -6,6 +6,7 @@ import { planAttempt } from '../electron/main/agents/attempt-plan';
 import { selectSkills } from '../electron/main/agents/capabilities';
 import { outputInstructions } from '../electron/main/agents/writer-output';
 import { previewMaterial } from '../src/shared/context-preview';
+import { writingRequest } from '../src/shared/ideas';
 
 const current = 'manuscript/第1章.md';
 const setup = (objective: string, text = '当前章内容'): AgentRunRequest => ({
@@ -32,6 +33,33 @@ const setup = (objective: string, text = '当前章内容'): AgentRunRequest => 
   } as never,
 });
 const ids = (input: AgentRunRequest) => selectSkills(input).map((s) => s.id);
+it('预览与发出的写手材料都保留人物和章节限制。人物语气不改整本题材和视点', () => {
+  const input = setup('把这顿饭写下去');
+  const row = {
+    kind:'author-profile', title:'本书约定', source:'.novel/manifest.json', included:true,
+    content: JSON.stringify({authorProfileSnapshot:{rules:[
+      {status:'confirmed',onlyFor:'甲',filePath:current,text:'喜欢拿第一人称科幻小说打比方。'},
+      {status:'confirmed',authorTaste:true,text:'把话说短。'},
+      {status:'candidate',text:'误用候选'},
+    ]}}),
+  } as ContextItem;
+  input.contextPack!.items.push(row);
+  const visible = previewMaterial(row), sent = taskPrompt(input);
+  expect(sent).toContain(visible);
+  expect(visible).toMatch(/仅第1章 · 只用于人物「甲」.*喜欢拿第一人称科幻小说打比方。/);
+  expect(visible).toContain('作者的长期审美，仅本书 · 把话说短。');
+  expect(sent).not.toContain('误用候选');
+  expect(ids(input)).not.toContain('viewpoint');
+  expect(ids(input)).not.toContain('world');
+});
+it('送入讨论原话不改变本次明确要求的技法，仍让写手读到取舍和未定的原话', () => {
+  const note = '旧讨论里有人提过第一人称、科幻和喜剧，还想写多人对话。';
+  const req = '写安静的日常';
+  const withTalk = setup(writingRequest(req,note));
+  expect(ids(withTalk)).toEqual(ids(setup(req)));
+  expect(taskPrompt(withTalk)).toContain(note);
+  expect(ids(setup(note))).toContain('world');
+});
 it.each([
   ['让前文伏笔兑现', 'payoff'],
   ['三人对话', 'ensemble'],

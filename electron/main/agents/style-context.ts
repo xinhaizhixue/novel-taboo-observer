@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from '../../../src/shared/types.js';
+import { currentWritingIntent } from '../../../src/shared/ideas.js';
 
 export function styleFile(source: string) {
   return /^canon\/(?:[^/]+\/)*(?:作品风格|创作约定)\.(?:md|markdown|txt)$/iu.test(source);
@@ -52,7 +53,8 @@ function confirmedRules(content: string,multiple:boolean): string[] {
   try {
     const rules = JSON.parse(content)?.authorProfileSnapshot?.rules;
     return Array.isArray(rules)
-      ? rules.flatMap((row) => (row?.status === 'confirmed' && (!multiple||!row.filePath) && typeof row.text === 'string' ? [row.text] : []))
+      ? rules.flatMap((row) => (row?.status === 'confirmed' && !row.onlyFor &&
+          (!multiple || !row.filePath) && typeof row.text === 'string' ? [row.text] : []))
       : [];
   } catch {
     return [];
@@ -86,7 +88,7 @@ function denied(part: string, at: number, size: number) {
 
 export function writingHints(input: AgentRunRequest) {
   const rows = input.contextPack?.items.filter((item) => item.included) ?? [];
-  const request = input.commentIds?.length ? input.revisionNote ?? '' : input.objective;
+  const request = input.commentIds?.length ? input.revisionNote ?? '' : currentWritingIntent(input.objective);
   const current = [
     ...rows
       .filter((row) => row.kind === 'author-note')
