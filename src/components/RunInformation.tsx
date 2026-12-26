@@ -5,7 +5,7 @@ import { Disclosure } from './Disclosure';
 import { RevisionEvidence } from './RevisionEvidence';
 import { revisionReading } from '../shared/reading-votes';
 import { duration, efforts, providers, relativeTime } from '../lib/format';
-import { completeUsage, intervals } from '../shared/task-usage';
+import { completeUsage, intervals, stepUsage } from '../shared/task-usage';
 import type { AgentTaskRecord } from '../shared/types';
 
 function sourceLabel(title: string, path: string, chapterLabel: PathLabel) {
@@ -55,6 +55,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
           {call.endedAt && Date.parse(call.endedAt) >= Date.parse(call.startedAt)
             ? ' · ' + ((Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000).toFixed(1) + ' 秒'
             : ''}
+          {(record.calls?.length ?? 0) > 1 && stepUsage(call)}
         </p>
       ))}
       {receipt ? (
@@ -65,7 +66,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
           输入还可能包含模型的内置说明，不能按正文字符数折算。
         </p>
       ) : (
-        !active && <p>{record.usage ? '部分步骤未回传用量，无法计算本轮总数。' : '没有收到模型用量。'}</p>
+        !active && <p>{record.usage ? '部分步骤未回传用量或回执不一致，无法确认本轮总数。' : '没有收到模型用量。'}</p>
       )}
       {record.reviewAfter && (
         <p>

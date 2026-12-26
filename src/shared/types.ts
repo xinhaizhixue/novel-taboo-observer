@@ -436,6 +436,22 @@ export interface ReadingRef {
   range: 'selection' | 'chapter';
 }
 
+export interface ModelUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+}
+
+export interface ModelCall {
+  phase: string;
+  promptCharacters: number;
+  startedAt: string;
+  endedAt?: string;
+  metered?: boolean;
+  /** Included in task.usage. Older receipts cannot be split retroactively. */
+  usage?: ModelUsage;
+}
+
 export interface AgentTaskRecord {
   revisionVerdict?:{
     leftQuote:string;rightQuote:string;reason:string;risk:string;stored:boolean;
@@ -501,12 +517,12 @@ export interface AgentTaskRecord {
   contextGaps?:string[];
   inputHash?:string;
   promptCharacters?: number;
-  calls?: Array<{phase:string; promptCharacters:number;startedAt:string; endedAt?:string; metered?:boolean}>;
+  calls?: ModelCall[];
   notes?: Array<{ path: string; quote: string; observation: string }>;
   deliveryHashes?: Record<string, string>;
   keepPassages?: Passage[];
   passage?: Passage;
-  usage?: { inputTokens: number; outputTokens: number; cachedTokens: number };
+  usage?: ModelUsage;
   model?: string;
   reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
   id: string;

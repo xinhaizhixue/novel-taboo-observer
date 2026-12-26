@@ -351,13 +351,16 @@ it('等正文时可看已经发出的两次请求，旧批中断后不再说等�
     id:'writer',model:'test',effort:'high',started:startedAt,method:'D',briefHash:'sha',
     state:'running',stage:'已查前文，正在写作',steps:[{
       stage:'初稿',task:{id:'w',role:'writer',state:'running',startedAt,
-        calls:[{promptCharacters:90,phase:'查找前文',metered:true,startedAt,endedAt:startedAt},
+        calls:[{promptCharacters:90,phase:'查找前文',metered:true,startedAt,endedAt:startedAt,
+          usage:{inputTokens:123,cachedTokens:2,outputTokens:8}},
           {promptCharacters:300,phase:'写作交付',metered:false,startedAt:new Date(Date.now()+1000).toISOString()}]},
     }],
   };
   await act(async()=>root.render(<AttemptView brief={brief} attempt={a}/>));
   expect(holder.textContent).toContain('本轮材料与用量 · 2 次请求');
   expect(holder.textContent).toContain('写作交付 · 300 字符 · 等待中');
+  expect(holder.textContent).toContain('查找前文 · 90 字符 · 0.0 秒 · 输入 123，其中缓存 2，输出 8');
+  expect(holder.textContent).not.toContain('已回传合计');
   expect(holder.textContent).toContain('只计已有计量回执');
   await act(async()=>root.render(<AttemptView brief={brief} attempt={{...a,state:'interrupted'}}/>));
   expect(holder.textContent).toContain('未收到终态');

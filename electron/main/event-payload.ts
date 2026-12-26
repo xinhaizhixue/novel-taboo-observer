@@ -1,5 +1,6 @@
 import { SELECTION_LIMIT, QUESTION_LIMIT } from '../../src/shared/reading-question.js';
 import { validKeptLines } from '../../src/shared/kept-lines.js';
+import { reportedUsage } from '../../src/shared/task-usage.js';
 import type { NovelEvent } from '../../src/shared/types.js';
 
 type Fields = Record<string, unknown>;
@@ -179,6 +180,10 @@ function run(value: Fields, row: NovelEvent) {
   for (const call of records(value, 'calls', label, ['phase', 'startedAt'])) {
     if (!Number.isFinite(call.promptCharacters)) invalid(label);
     if(call.metered!=null&&typeof call.metered!=='boolean')call.metered=false;
+    if (call.usage !== undefined && !reportedUsage(call.usage)) {
+      delete call.usage;
+      call.metered = false;
+    }
     strings(call, ['endedAt'], label);
   }
   const coverage=value.coverage;
@@ -191,13 +196,7 @@ function run(value: Fields, row: NovelEvent) {
   if(excerpts.length>3||!excerpts.every(row=>Number.isSafeInteger(row.start)&&Number.isSafeInteger(row.end)&&Number(row.start)>=0&&Number(row.start)<Number(row.end)))invalid(label);
   const old = value.retiredScope;
   if (old != null && (!object(old) || !texts(old.scope))) invalid(label);
-  const usage = value.usage;
-  if (
-    usage != null &&
-    (!object(usage) ||
-      !['inputTokens', 'outputTokens', 'cachedTokens'].every((name) => Number.isSafeInteger(usage[name])&&Number(usage[name])>=0))
-  )
-    delete value.usage;
+  if (!reportedUsage(value.usage)) delete value.usage;
   const reading=value.readingRef;
   if(reading!=null&&(!object(reading)||!text(reading.runId)||!Number.isSafeInteger(reading.index)||Number(reading.index)<0||
     (reading.range!=='selection'&&reading.range!=='chapter'))) invalid(label);

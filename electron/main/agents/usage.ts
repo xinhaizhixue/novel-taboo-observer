@@ -74,6 +74,7 @@ export function measuredRun(
         call.endedAt = now();
         if (counter.usage) {
           call.metered = true;
+          call.usage = { ...counter.usage };
           const totals = (record.usage ??= { inputTokens: 0, outputTokens: 0, cachedTokens: 0 });
           totals.inputTokens += counter.usage.inputTokens;
           totals.outputTokens += counter.usage.outputTokens;

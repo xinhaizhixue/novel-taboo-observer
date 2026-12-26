@@ -279,7 +279,7 @@ it.each([false,true])('长篇查找已结束但正文没回来时，两次启动
     await vi.waitFor(async()=>expect((await stored()).stage).toBe('已查前文，正在写作'),{timeout:3000});
     const step=(await stored()).steps[0];
     expect(step.task).toMatchObject({state:'running',usage:{inputTokens:4,outputTokens:5},
-      calls:[{phase:'查找前文',metered:true},{phase:'写作交付',metered:false}],
+      calls:[{phase:'查找前文',metered:true,usage:{inputTokens:4,outputTokens:5}},{phase:'写作交付',metered:false}],
       historyReading:{requestHash:hashText(calls[0].prompt),terms:['小巷']}});
     expect(step.task.promptDigest).toBe(hashText(calls[1].prompt));
     expect(step.task.calls[1].endedAt).toBeUndefined();
@@ -295,6 +295,7 @@ it.each([false,true])('长篇查找已结束但正文没回来时，两次启动
   expect(done.state).toBe('completed');
   expect(done.steps[0].task.usage).toMatchObject({inputTokens:8,outputTokens:10});
   expect(done.steps[0].task.calls[1].metered).toBe(true);
+  expect(done.steps[0].task.calls[1].usage).toMatchObject({inputTokens:4,outputTokens:5});
 });
 
 it('同一长篇原件，双方都有一次点选前文的机会，并可另测关闭主动检索的初稿', async () => {

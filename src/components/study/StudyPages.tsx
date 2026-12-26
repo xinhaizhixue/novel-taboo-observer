@@ -2,6 +2,7 @@ import { readingNotes } from '../../shared/study-memory';
 import { writerOutputLabels } from '../../shared/creative-actions';
 import { useState } from 'react';
 import { revisionReading } from '../../shared/reading-votes';
+import { completeUsage, stepUsage } from '../../shared/task-usage';
 import { RevisionEvidence } from '../RevisionEvidence';
 import { CheckQuestion } from '../TrialReadingNote';
 import { Disclosure } from '../Disclosure';
@@ -260,6 +261,8 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   const show = opened !== undefined;
   const chosen = attempt.steps[which];
   const active = attempt.state==='running' && chosen?.task.state==='running';
+  const perStep = chosen?.task.calls?.some(c=>c.usage);
+  const received = chosen && (perStep ? completeUsage(chosen.task) : chosen.task.usage);
   const stepState = chosen?.task.state==='running' && !active ? '未收到终态' :
     chosen?.task.state==='completed' ? '已交付' : chosen?.task.state==='running' ? '进行中' : chosen?.task.state;
   const questions = readingQuestions(attempt);
@@ -341,19 +344,22 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
                 {call.endedAt
                   ? ((Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000).toFixed(1) + ' 秒'
                   : active ? '等待中' : '无结束记录'}
+                {(chosen.task.calls?.length ?? 0) > 1 && stepUsage(call)}
               </p>
             ))}
             {chosen.task.calls?.some(c=>!c.endedAt||!c.metered) && <p>下列用量只计已有计量回执的请求。</p>}
+            {chosen.task.calls?.every(c=>c.endedAt && c.metered) && perStep && !received &&
+              <p>分步回执不全或不一致，无法确认本轮总数。</p>}
             <p>
-              {chosen.task.usage
-                ? '输入 ' +
-                  chosen.task.usage.inputTokens +
+              {received
+                ? '已回传合计 · 输入 ' +
+                  received.inputTokens +
                   ' · 其中缓存 ' +
-                  chosen.task.usage.cachedTokens +
+                  received.cachedTokens +
                   ' · 输出 ' +
-                  chosen.task.usage.outputTokens +
+                  received.outputTokens +
                   ' 词元'
-                : '用量未返回'}
+                : perStep ? '仅列各步已回传的用量' : '用量未返回'}
             </p>
             {chosen.task.materialSummary?.map((m, i) => (
               <p key={i}>

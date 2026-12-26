@@ -1,4 +1,4 @@
-import type { AgentTaskRecord, ProjectState } from './types.js';
+import type { AgentTaskRecord, ModelCall, ModelUsage, ProjectState } from './types.js';
 
 const at = (stamp: string) => new Date(stamp).getTime();
 type Interval = { startedAt: string; endedAt?: string };
@@ -51,10 +51,33 @@ export function metering(runs: AgentTaskRecord[]) {
   };
 }
 
+const counters = ['inputTokens', 'outputTokens', 'cachedTokens'] as const;
+export function reportedUsage(value: unknown): value is ModelUsage {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const usage = value as Partial<ModelUsage>;
+  return counters.every(key => Number.isSafeInteger(usage[key]) && Number(usage[key]) >= 0);
+}
+
+/** Show the provider's actual breakdown only. In particular a small first
+ * prompt doesn't entitle us to attribute most of the total to the second. */
+export function stepUsage(call: ModelCall) {
+  if (!call.endedAt) return '';
+  if (call.metered === false) return ' · 这一步未回传用量';
+  const u = call.usage;
+  if (!call.metered || !reportedUsage(u)) return '';
+  return ' · 输入 ' + u.inputTokens.toLocaleString() + '，其中缓存 ' + u.cachedTokens.toLocaleString() +
+    '，输出 ' + u.outputTokens.toLocaleString() + ' 个词元';
+}
+
 /** Older jobs only have a total. On newer jobs one missing provider receipt
  * makes that total incomplete, even if the first step returned usage. */
-export function completeUsage(run: AgentTaskRecord) {
-  return run.calls?.some((call) => call.metered === false) ? undefined : run.usage;
+export function completeUsage({ calls, usage }: Pick<AgentTaskRecord,'calls'|'usage'>) {
+  if (!reportedUsage(usage) || calls?.some(call => call.metered === false)) return;
+  if (calls?.some(call => call.usage != null)) {
+    if (calls.some(c => !c.metered || !c.endedAt || !reportedUsage(c.usage))) return;
+    if (counters.some(key => calls.reduce((sum,c) => sum+c.usage![key],0) !== usage[key])) return;
+  }
+  return usage;
 }
 
 export function taskAttempts(project: Pick<ProjectState, 'agentTasks' | 'reviews'>) {

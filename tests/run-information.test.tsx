@@ -91,6 +91,22 @@ it('进度刷新不会关闭展开的运行记录，按调用计时，资料标�
   expect(region.hidden).toBe(true);
   expect(region.textContent).toBe('');
 });
+it('两次请求各列实际回执。第二步未返回时第一步仍然能看，合计待核对',async()=>{
+  const first={inputTokens:210,cachedTokens:90,outputTokens:60};
+  const next={inputTokens:390,cachedTokens:130,outputTokens:20};
+  const [a,b]=record.calls!;
+  const view=(ok:boolean)=>act(async()=>root.render(<RunInformation record={{...record,
+    calls:[{...a,usage:first},{...b,metered:ok,usage:ok?next:undefined}],
+    usage:ok?record.usage:first}} active={false}/>));
+  await view(false);
+  await act(async()=>toggle().click());
+  expect(holder.textContent).toContain('60.0 秒 · 输入 210，其中缓存 90，输出 60');
+  expect(holder.textContent).toContain('87.0 秒 · 这一步未回传用量');
+  expect(holder.textContent).not.toContain('模型报告 · 输入');
+  await view(true);
+  expect(holder.textContent).toContain('87.0 秒 · 输入 390，其中缓存 130，输出 20');
+  expect(holder.textContent).toContain('模型报告 · 输入 600，其中缓存 220，输出 80');
+});
 it('缺失一步回执时，详情与总用量都不把剩余部分显示成全部，仍可追溯到这次审稿', async () => {
   const partial = {
     ...record,
