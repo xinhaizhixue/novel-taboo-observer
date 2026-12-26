@@ -210,13 +210,13 @@ export function finishReview(
   bindReadingChoices(resolutions, choices);
   const comments = Array.isArray(parsed.comments) ? (parsed.comments as Array<Record<string, unknown>>) : [];
   const notes =
-    report.commentSources?.flatMap((row) => [row, ...row.evidence]) ??
+    report.commentSources ??
     comments
       .filter((item) => !validateReviewQuotes(bundle, item).reason)
-      .flatMap((item) => [
-        { filePath: String(item.filePath), quote: String(item.quote) },
-        ...(Array.isArray(item.evidenceQuotes) ? (item.evidenceQuotes as ReviewEvidence[]) : []),
-      ]);
+      .map((item) => ({
+        filePath: String(item.filePath), quote: String(item.quote),
+        evidence: Array.isArray(item.evidenceQuotes) ? (item.evidenceQuotes as ReviewEvidence[]) : [],
+      }));
   gaps.push(
     ...resolutionGaps(
       report.coldReading,

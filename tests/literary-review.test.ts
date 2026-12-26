@@ -337,6 +337,29 @@ it('初读因果疑点可凭当时已经可见的线索排除，后文解释、�
  expect(resolve([reply,{...reply,quote:'她把伞递给小妹。'}]).status).toBe('incomplete');
 });
 
+it('同一句里动作、对白各有独立回答时，可共用一条准确定位的意见',()=>{
+  const sentence='他接过伞，问她：“还去吗？”';
+  const {report,bundle,parsed}=resolutionFixture(sentence+'\n她没动。');
+  const reading=report.coldReading!.readings[0];
+  const {filePath}=reading;
+  const direct={filePath,quote:sentence};
+  const questions=['他接过伞','还去吗？'];
+  reading.frictions=questions.map(quote=>({quote,difficulty:'为什么',suggestion:'核查前因'}));
+  const answers=questions.map(quote=>({filePath,quote,decision:'retain',reason:'缺少之前的约定'}));
+  const review=(coldResolutions=answers,comments:unknown[]=[direct])=>finishReview(
+    report,bundle,{...parsed,comments,coldResolutions},['op'],[]
+  );
+  expect(review().status).toBe('findings');
+  expect(review(answers.slice(1)).status).toBe('incomplete');
+  expect(review([{...answers[0],quote:sentence}]).status).toBe('incomplete');
+  expect(review(answers,[{filePath,quote:sentence+'\n她没动。'}]).status).toBe('incomplete');
+  expect(review(answers,[{filePath,quote:'她没动。',evidenceQuotes:[direct]}]).status).toBe('incomplete');
+  report.commentSources=[{...direct,start:0,end:sentence.length,commentId:'op',evidence:[]}];
+  expect(review().status).toBe('findings');
+  reading.frictions[1].quote='接过伞';
+  expect(review([answers[0],{...answers[1],quote:'接过伞'}]).status).toBe('incomplete');
+});
+
 it('初读认出仍未解决的旧问题，直接引用旧意见本次复查的证据，不要求新建一条重复意见',()=>{
   const { report, bundle, parsed }=resolutionFixture();
   const {filePath,quote}=parsed.comments[0];

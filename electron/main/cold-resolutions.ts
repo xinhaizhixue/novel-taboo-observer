@@ -70,7 +70,7 @@ export function resolutionGaps(
   reading: ColdReading | undefined,
   answers: readonly ColdResolution[],
   texts: Pages,
-  notes: readonly ReviewEvidence[] | undefined,
+  notes: readonly (ReviewEvidence & { evidence?: readonly ReviewEvidence[] })[] | undefined,
   hasComments: boolean,
   rechecks: readonly RecheckResult[] = []
 ) {
@@ -98,7 +98,26 @@ export function resolutionGaps(
     const hits = exact.length ? exact : matched;
     return hits.length === 1 ? hits[0] : undefined;
   };
-  const noted = notes && new Set(notes.map(match));
+  // A single comment may point to a sentence containing both an action and
+  // a line of dialogue. Each still needs its own independent decision. Never
+  // spread a supporting citation or a multi-sentence selection over questions.
+  const anchors = (row: ReviewEvidence) => {
+    const one = match(row);
+    if (one) return [one];
+    const sentence = row.quote.replace(/[。！？!?][”’"']*$/u, '');
+    if (/[。！？!?\r\n]/u.test(sentence)) return [];
+    const spans = questions
+      .filter((q) => row.quote.includes(q.quote) && samePassage(texts, q, row))
+      .map((q) => ({ q, start: row.quote.indexOf(q.quote) }))
+      .sort((a, b) => a.start - b.start);
+    if (spans.length < 2 || spans.some(({ start }, i) =>
+      i > 0 && start < spans[i - 1].start + spans[i - 1].q.quote.length
+    )) return [];
+    return spans.map(({ q }) => q);
+  };
+  const noted = notes && new Set(notes.flatMap((row) => [
+    ...anchors(row), ...(row.evidence ?? []).map(match),
+  ]));
   const remaining = new Set(
     rechecks
       .filter((check) => check.anchor && (check.result === 'partial' || check.result === 'unresolved'))

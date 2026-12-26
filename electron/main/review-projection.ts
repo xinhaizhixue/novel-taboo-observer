@@ -33,7 +33,7 @@ function checkQuotedText(report: ReviewReport, texts: ReadonlyMap<string, string
       report.coldReading,
       report.coldResolutions ?? [],
       new Map(report.sources.map((row) => [row.filePath, texts.get(row.filePath) ?? ''])),
-      report.commentSources?.flatMap((row) => [row, ...row.evidence]),
+      report.commentSources,
       report.commentIds.length > 0,
       report.rechecks
     )[0];
