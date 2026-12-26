@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { isLetter, separateReading, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
+import { visibleParts, isLetter, separateReading, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
 
 export function rememberMode(value: string): IdeaMode {
   return value === 'chosen' || value === 'map' ? value : 'traces';
@@ -29,11 +29,6 @@ type Place = {
   included: boolean; reaction?: string;
 };
 
-function parts(book: IdeaBook, turn: string, text: string) {
-  return book.pins.filter(p => p.turn === turn && p.paused && p.quote)
-    .reduce((items, p) => items.flatMap(s => s.split(p.quote)), [text]);
-}
-
 function excerpts(text: string, term: string) {
   const results: { left: string; right: string }[] = [];
   for (let at = text.indexOf(term); at >= 0;) {
@@ -62,11 +57,12 @@ export function places(book: IdeaBook, term: string, outgoing = '') {
     // Don't bridge over a missing, hidden or separately commissioned turn.
     const next = book.turns[i+1];
     const response = !separateReading(t) && !isLetter(t) && next?.answer && !separateReading(next) && !next.hidden && !isLetter(next)
-      ? parts(book,next.id,next.author).find(s=>s.includes(term)) : undefined;
+      ? visibleParts(book,next.id,true)(next.author).find(s=>s.includes(term)) : undefined;
     const around = response && excerpts(response,term)[0];
     const reaction = around ? around.left + term + around.right : undefined;
+    const parts = visibleParts(book,t.id,true);
     const take = (source: Place['source'], label: string, text: string) => {
-      for (const part of parts(book,t.id,text)) {
+      for (const part of parts(text)) {
         for (const {left,right} of excerpts(part,term)) {
           result.push({ turn:t.id, who:'第 ' + (i+1) + ' 轮 · ' + label, source, left, right,
             included:outgoing.includes((left + term + right).trim()),

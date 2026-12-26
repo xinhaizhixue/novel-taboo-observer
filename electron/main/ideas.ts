@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  angles, letterVersion, marks, ranges, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
+  angles, letterVersion, marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
 import { manuscriptPath, pageCount, pageRoom, resolvePages, type IdeaFileReader } from '../../src/shared/idea-pages.js';
@@ -34,6 +34,7 @@ const pin = z.object({
   source: z.enum(['author','reply','clue']), quote: z.string().trim().min(1).max(2000),
   kind: z.enum(keys(marks)), scope: z.enum(keys(ranges)),
   person: z.string().trim().max(80), reason: z.string().trim().max(800), paused: z.boolean(),
+  alsoPaused: z.array(turnId).min(1).optional(),
 }).strict().refine(p => p.scope !== 'person' || !!p.person);
 const assistant = {
   model: z.string().trim().max(200).regex(/^(?:[\w][\w.:/+-]*)?$/), effort: z.enum(['medium','high']),
@@ -75,6 +76,11 @@ const invalid = '本机讨论已损坏或不属于这本书，未覆盖原件。
 function verify(book: IdeaBook, mark: Bookmark) {
   const t = book.turns.find(t => t.id === mark.turn);
   if (!t || !t.answer || !sourceOf(t, mark)) throw Error('找不到原话，请从这次讨论重新选取。');
+  if (mark.alsoPaused) {
+    const matching = new Set(otherQuotes(book,mark).map(r=>r.turn));
+    if (!mark.id || !mark.paused || !mark.alsoPaused.every(id=>matching.delete(id)))
+      throw Error('原话或暂停范围有变化，请重新查看相同的原话。');
+  }
 }
 function receiptOf(t: AgentTaskRecord): IdeaTurn['receipt'] {
   const { id, state, model, reasoningEffort, startedAt, endedAt, promptVersion, inputHash, calls, usage, promptCharacters } = t;

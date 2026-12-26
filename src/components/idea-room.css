@@ -25,6 +25,10 @@
 .idea-excerpts mark { color:var(--caution); background:var(--caution-bg); }
 .idea-excerpts textarea { width:100%; resize:vertical; margin:6px 0; padding:10px; }
 .idea-excerpts fieldset { background:var(--paper-2); padding:12px; }
+.idea-again { margin:6px 0; font-size:13px; }
+.idea-again summary { color:var(--accent); cursor:pointer; }
+.idea-again .idea-row label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+.idea-again .idea-row input { width:auto; }
 .idea-pages .choice-select { max-width:min(100%,360px); }
 .idea-page { display:flex; align-items:baseline; gap:8px; }
 .idea-page details { min-width:0; flex:1; overflow-wrap:anywhere; }

@@ -65,6 +65,8 @@ export interface Bookmark {
   scope: keyof typeof ranges;
   person: string;
   paused: boolean;
+  /** Deliberately selected existing turns only. No rule for future remarks. */
+  alsoPaused?: string[];
 }
 export interface IdeaBook {
   revision: string;
@@ -107,6 +109,43 @@ export function sourceOf(turn: IdeaTurn, pin: Pick<Bookmark, 'source' | 'quote'>
     ? [turn.answer?.reply] : turn.answer?.clues.map(c => c.text);
   return lines?.find(line => line?.includes(pin.quote));
 }
+
+// Reactions can repeat a sentence verbatim. Keep their own provenance so
+// the author can withhold those words without losing the rest of the turn.
+export function otherQuotes(book: IdeaBook, pin: Bookmark) {
+  return book.turns.flatMap((t,index)=>{
+    if (!t.answer || t.id===pin.turn || !pin.quote) return [];
+    const labels = [
+      !isLetter(t) && t.author.includes(pin.quote) && '我的话',
+      t.answer.reply.includes(pin.quote) && '搭档的回答',
+      t.answer.clues.some(c=>c.text.includes(pin.quote)) && '摘记',
+    ].filter(Boolean).join('、');
+    return labels ? [{turn:t.id,round:index+1,labels,hidden:t.hidden}] : [];
+  });
+}
+export function visibleParts(book: IdeaBook, turn: string, writing: boolean) {
+  const excluded = new Set(book.pins.filter(p=>p.quote && (
+    (p.turn===turn && (p.paused || (p.scope==='once' && !writing))) ||
+    (p.paused && p.alsoPaused?.includes(turn))
+  )).map(p=>p.quote));
+  // Find matches in the original. Removing a shorter match first could
+  // otherwise leave the remainder of an overlapping passage in the packet.
+  return (text: string) => {
+    const spans: Array<[number,number]> = [];
+    for (const quote of excluded)
+      for (let i=text.indexOf(quote); i>=0; i=text.indexOf(quote,i+1))
+        spans.push([i,i+quote.length]);
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const [start,end] of spans.sort((a,b)=>a[0]-b[0])) {
+      if (start>=cursor) parts.push(text.slice(cursor,start));
+      cursor = Math.max(cursor,end);
+    }
+    parts.push(text.slice(cursor));
+    return parts;
+  };
+}
+
 export function availablePins(book: IdeaBook, writing: boolean) {
   const ids = new Set(book.turns.filter(t => !t.hidden).map(t => t.id));
   return book.pins.filter(p => ids.has(p.turn) && !p.paused && (writing || p.scope !== 'once'));
@@ -150,8 +189,8 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
     return { text: top, omitted: live.length, shortened: 0, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
   const rows = live.map(t => {
     // An expired request must not be reintroduced by the raw transcript.
-    const excluded = book.pins.filter(p => p.turn === t.id && (p.paused || (p.scope === 'once' && !writing)));
-    const visible = (s: string) => excluded.reduce((rest, p) => rest.replaceAll(p.quote, '〔原句停用〕'), s);
+    const parts = visibleParts(book,t.id,writing);
+    const visible = (s: string) => parts(s).join('〔原句停用〕');
     if (isLetter(t)) return {
       author: '〔一次单章试读，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
       note: '读者来信　' + visible(t.answer!.reply),

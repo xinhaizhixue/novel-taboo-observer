@@ -408,6 +408,54 @@ it('核实原话出处与角色范围，拒绝陈旧操作，允许更改和删�
   expect(d.turns).toEqual(a.turns);
   expect(calls).toHaveLength(1);
 });
+it('同句只在明确点选的旧轮里略去，回答、作者原话与摘记一起生效，新说的仍在',async()=>{
+  const quote='今天收摊', author=quote+'，明天过来。';
+  const {store,calls}=await fixture();
+  const a=await store.change(one,'',{...ask,author});
+  const b=await store.change(one,a.revision,{...ask,author:'他说'+author});
+  const c=await store.change(one,b.revision,ask);
+  const [from,other,different]=c.turns;
+  const pin=mark(from,{quote,source:'author',paused:true});
+  const d=await store.change(one,c.revision,{type:'mark',pin});
+  expect(ideaPacket(d,'traces',true).text.split(quote)).toHaveLength(2);
+  const selected={...d.pins[0],alsoPaused:[other.id]};
+  for (const bad of [{id:''},{id:'pin-'+randomUUID()},{paused:false},{alsoPaused:[]},{alsoPaused:[from.id]},
+    {alsoPaused:[different.id]},{alsoPaused:[other.id,other.id]},{alsoPaused:['talk-'+randomUUID()]}]) {
+    await expect(store.change(one,d.revision,{type:'mark',pin:{...selected,...bad}})).rejects.toThrow();
+  }
+  expect((await store.read(one)).revision).toBe(d.revision);
+  const saved=await store.change(one,d.revision,{type:'mark',pin:selected});
+  await expect(store.change(one,d.revision,{type:'mark',pin:d.pins[0]})).rejects.toThrow('已经变化');
+  const reloaded=await store.read(one);
+  expect(reloaded.pins).toEqual([selected]);
+  expect(reloaded.turns).toEqual(c.turns);
+  for(const mode of ['map','traces'] as const) for(const writing of [true,false]){
+    const text=ideaPacket(reloaded,mode,writing).text;
+    expect(text).not.toContain(quote);
+    expect(text).toContain('他说〔原句停用〕，明天过来。');
+  }
+  const e=await store.change(one,saved.revision,{...ask,author:quote+'就不回去了。'});
+  expect(calls.at(-1)!.prompt.split(quote)).toHaveLength(2);
+  expect(ideaPacket(e,'traces',true).text.split(quote)).toHaveLength(2);
+  const f=await store.change(one,e.revision,{type:'mark',pin:{...selected,paused:false,alsoPaused:undefined}});
+  expect(ideaPacket(f,'map',true).text.split(quote)).toHaveLength(5);
+  const again=await store.change(one,f.revision,{type:'mark',pin:selected});
+  const gone=await store.change(one,again.revision,{type:'remove',id:selected.id});
+  expect(ideaPacket(gone,'map',true).text.split(quote)).toHaveLength(4);
+  expect(calls).toHaveLength(4);
+});
+it('同轮不同出处及重叠的原话都按未改的文本处理，与标记次序无关',()=>{
+  const t:IdeaTurn={id:'f',at:'',angle:'talk',author:'说过别走呀。',answer:content};
+  const repeated:IdeaTurn={...t,id:'g',answer:{reply:'先说过别走呀。',clues:[{kind:'scene',text:'甲说过别走呀。乙'}]}};
+  const book:IdeaState={revision:'',turns:[t,repeated],pins:['过别','说过别走','别走呀'].map((quote,i)=>
+    mark(t,{quote,id:String(i),source:'author',paused:true,alsoPaused:[repeated.id]}))};
+  for (const order of [book.pins,[...book.pins].reverse()]) {
+    const traces=ideaPacket({...book,pins:order},'traces',true).text;
+    expect(traces).toContain('先〔原句停用〕。');
+    expect(traces).not.toMatch(/说过|走|呀/);
+    expect(ideaPacket({...book,pins:order},'map',true).text).toContain('甲〔原句停用〕。乙');
+  }
+});
 it('单次要求不进入下一轮讨论，用后去除逐字引用，停用整轮连带摘记与标记',async()=>{
   const {store}=await fixture();
   const a=await store.change(one,'',ask),t=a.turns[0];

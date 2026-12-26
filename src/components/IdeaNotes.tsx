@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
-import { isLetter, marks, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
+import { isLetter, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
 import { ReadableWords } from './IdeaPreview';
@@ -21,6 +21,7 @@ export function QuoteEditor({ source, turn, submit, close, problem, pending }: {
   source: Bookmark; turn: IdeaTurn; submit: Dispatch; close(): void; problem: string; pending: boolean;
 }) {
   const [pin, set] = useState(source);
+  const changing = !!source.alsoPaused?.length && pin.quote.trim()!==source.quote;
   const valid = !!sourceOf(turn, pin) && pin.quote.length <= 2000 && (pin.scope !== 'person' || !!pin.person.trim());
   return <Modal title={pin.id ? '调整这条标记' : '记住我在意的地方'} onClose={close} locked={pending}>
     <fieldset disabled={pending} className="idea-quote">
@@ -37,11 +38,12 @@ export function QuoteEditor({ source, turn, submit, close, problem, pending }: {
           value={pin.reason} onChange={e=>set({...pin,reason:e.target.value})}/>
       </label>
       <small>只有你亲自选的“已定”才作为约定。单次标记只交给下一次写作准备，送到写作页后会暂停。</small>
+      {changing && <p role="alert">换了原句，其他轮跟着这条标记暂停的原话会恢复。保存后可重新挑选。</p>}
       {!valid && <p role="alert">请保留两千字内的连续原句。若只对某个人有效，请写上人名。</p>}
       {problem && <p role="alert">{problem}</p>}
       <div className="idea-row">
         <button onClick={close}>取消</button>
-        <button className="primary" disabled={!valid} onClick={async()=>{if(await submit({type:'mark',pin})) close();}}>
+        <button className="primary" disabled={!valid} onClick={async()=>{if(await submit({type:'mark',pin:changing?{...pin,alsoPaused:undefined}:pin})) close();}}>
           保存标记
         </button>
       </div>
@@ -108,6 +110,28 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
   </article>;
 }
 
+function QuotedAgain({book,pin,submit,locate}:{
+  book:IdeaState;pin:Bookmark;submit:Dispatch;locate(id:string):void;
+}) {
+  const selected = pin.alsoPaused ?? [];
+  const rows = otherQuotes(book,pin).filter(r=>!r.hidden || selected.includes(r.turn));
+  if (!rows.length) return null;
+  return <details className="idea-again">
+    <summary>另有 {rows.length} 轮说过同样的话{selected.length ? ' · 一并暂停 '+selected.length+' 轮中的同句' : ''}</summary>
+    <small>{pin.paused?'可逐轮略去这里引用的原句。恢复或删除标记时一起恢复。':'暂停标记后，还可以挑出其他轮里的同一句，先不带给搭档和写手。'}
+      只认原字。其他标记、转述、以后新说的话和已经交到写作页的材料不变。</small>
+    {rows.map(r=><div className="idea-row" key={r.turn}>
+      <button type="button" onClick={()=>locate(r.turn)}>看第 {r.round} 轮</button>
+      <small>{r.labels}{r.hidden && ' · 整轮已停用'}</small>
+      {pin.paused && <label><input type="checkbox" checked={selected.includes(r.turn)}
+        onChange={e=>{
+          const next = e.target.checked ? [...selected,r.turn] : selected.filter(t=>t!==r.turn);
+          void submit({type:'mark',pin:{...pin,alsoPaused:next.length?next:undefined}});
+        }}/>也略去第 {r.round} 轮的同句</label>}
+    </div>)}
+  </details>;
+}
+
 export function Pins({ book, mark, submit, locate, explore, compare, home }: {
   book: IdeaState; mark(p:Bookmark):void; submit: Dispatch; locate(id:string):void; explore?(id:string):void;
   compare?(pin:Bookmark):void;
@@ -122,6 +146,7 @@ export function Pins({ book, mark, submit, locate, explore, compare, home }: {
         <small>{p.paused?'暂停 · ':''}{t.hidden?'原讨论已停用 · ':''}{marks[p.kind]}　{p.scope==='person'?p.person:ranges[p.scope]}</small>
         <p>{p.quote}</p>
         {p.reason && <p>我的理由　{p.reason}</p>}
+        <QuotedAgain book={book} pin={p} submit={submit} locate={locate}/>
         <div className="idea-row">
           <button onClick={()=>locate(p.turn)}>看出处</button>
           {home && (home.id===p.id
@@ -133,7 +158,7 @@ export function Pins({ book, mark, submit, locate, explore, compare, home }: {
           {explore && !t.hidden && !p.paused && p.kind !== 'avoid' && p.scope !== 'once' &&
             <button onClick={()=>explore(p.id)}>单独试试</button>}
           <button onClick={()=>mark(p)}><Pencil size={14}/> 调整</button>
-          <button onClick={()=>void submit({type:'mark',pin:{...p,paused:!p.paused}})}>
+          <button onClick={()=>void submit({type:'mark',pin:{...p,paused:!p.paused,alsoPaused:undefined}})}>
             {p.paused?<><Play size={14}/> 恢复</>:<><Pause size={14}/> 暂停</>}
           </button>
           {removing===p.id?<><button onClick={()=>set('')}>取消</button>

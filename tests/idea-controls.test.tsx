@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { IdeaRoom } from '../src/components/IdeaRoom';
+import { Pins, QuoteEditor } from '../src/components/IdeaNotes';
 import { IdeaOnReturn, homeIdea, setHomeIdea, visibleIdea } from '../src/components/IdeaOnReturn';
 import { IdeaPreview } from '../src/components/IdeaPreview';
 import { places } from '../src/components/KeepWords';
@@ -38,6 +39,43 @@ function put(selector:string,value:string){
 const room='textarea[aria-label="这次我想聊"]';
 const value=()=>(document.querySelector(room) as HTMLTextAreaElement).value;
 const empty=():IdeaState=>({turns:[],pins:[],revision:''});
+it('逐轮查看、暂停和恢复同句。原话检索及相邻回应也遵循选择，调整原句要重新选',async()=>{
+  const quote='搁在这里';
+  const book:IdeaState={...empty(),turns:['甲','乙','丙'].map((id,i)=>({
+    id,at:'',author:i ? '要不要'+quote : '咱们走吧',angle:'talk',hidden:i===2,
+    answer:{reply:quote+'再回来',clues:[{kind:'gap',text:quote+'就好'}]},
+  })),pins:[{id:'x',turn:'甲',source:'reply',quote,reason:'',kind:'love',person:'',scope:'book',paused:false}]};
+  const submit=vi.fn(async()=>true), locate=vi.fn(), mark=vi.fn();
+  const render=()=>act(async()=>root.render(<Pins {...{book,submit,locate,mark}}/>));
+  await render();
+  expect(node.textContent).toContain('另有 1 轮');
+  expect(node.textContent).toContain('我的话、搭档的回答、摘记');
+  expect(node.querySelector('.idea-again input')).toBeNull();
+  await click('看第 2 轮');
+  expect(locate).toHaveBeenCalledWith('乙');
+  await click('暂停');
+  book.pins[0].paused=true;
+  await render();
+  expect(places(book,quote)).toHaveLength(3);
+  await act(async()=>node.querySelector<HTMLInputElement>('.idea-again input')!.click());
+  const pin={...book.pins[0],alsoPaused:['乙']};
+  expect(submit).toHaveBeenLastCalledWith({type:'mark',pin});
+  book.pins[0]=pin;
+  await render();
+  expect(places(book,quote)).toHaveLength(0);
+  expect(JSON.stringify(places(book,'回来'))).not.toContain(quote);
+  expect(places(book,'要不要再')).toEqual([]);
+  expect(node.querySelector<HTMLInputElement>('.idea-again input')!.checked).toBe(true);
+  await act(async()=>node.querySelector<HTMLInputElement>('.idea-again input')!.click());
+  expect(submit).toHaveBeenLastCalledWith({type:'mark',pin:{...pin,alsoPaused:undefined}});
+  await click('恢复');
+  expect(submit).toHaveBeenLastCalledWith({type:'mark',pin:{...pin,paused:false,alsoPaused:undefined}});
+  await act(async()=>root.render(<QuoteEditor turn={book.turns[0]} source={pin} submit={submit} close={vi.fn()} pending={false} problem=""/>));
+  await put('.idea-quote textarea','这里');
+  expect(document.body.textContent).toContain('其他轮跟着这条标记暂停的原话会恢复');
+  await click('保存标记');
+  expect(submit).toHaveBeenLastCalledWith({type:'mark',pin:{...pin,quote:'这里',alsoPaused:undefined}});
+});
 it('查一句原话不影响带给搭档的内容，材料改变后不能再命中旧句',async()=>{
   const old='☆'.repeat(379)+'𠀀兔子。[1]\r\n\n她在等。\n\n他说。[1]。'+'𠀀'.repeat(420);
   const open=(text:string)=>act(async()=>root.render(<IdeaPreview title="核对" text={text}/>));
