@@ -81,3 +81,43 @@ it('一条记录所依赖的原句必须全部在选区前，无依据、跨章�
   expect(prior(selection)).toEqual(['two', 'one']);
   expect(prior({ ...selection, hash: 'dirty' })).toEqual(['one']);
 });
+
+it('先在整章找有旁证的原句，再截取结果，别称和光标后的旁证不污染其他选择', () => {
+  const text = '燕归在西门。<!--东门有燕归-->小燕在东门。' + '留'.repeat(70) + '燕归。东门。';
+  const options = {alias:'小燕', near:'东门'};
+  const before = mentionsBefore(text,c,'v',term,text.lastIndexOf('东门'),3,options);
+  expect(before).toEqual([expect.objectContaining({quote:'小燕',start:text.indexOf('小燕')}),
+    expect.objectContaining({quote:term,start:0})]);
+  expect(before[1].after).not.toContain('东门有燕归');
+  expect(mentionsBefore(text,c,'v',term,text.length,1,options)[0].start).toBe(text.lastIndexOf(term));
+  expect(mentionsBefore(text,c,'v',term,text.length,1,{...options,earliest:true})[0].start).toBe(0);
+  const hidden='燕归。<!--东门-->西门。',joined='燕<!--批注-->归';
+  expect(mentionsBefore(hidden,c,'v',term,hidden.length,1,{near:'东门'})).toEqual([]);
+  expect(mentionsBefore(joined,c,'v',term,joined.length,1)).toEqual([]);
+  expect(mentionsBefore('燕归燕归燕归',c,'v',term,6,3,{alias:'燕'}).map(x=>x.quote)).toEqual([term,term,term]);
+});
+
+it('不同方向逐页查前文只调用授权篇目，错位的继续位置和无效词语不扩大查找',async()=>{
+  const list = Array.from({length:26},(_,i)=>({...files[0],path:'manuscript/第'+(i+1)+'章.md'}));
+  const read=vi.fn(async(file:ProjectFile)=>({content:'小燕在东门。燕归在别处。',hash:file.path}));
+  const query={path:list[23].path,term,near:'东门',alias:'小燕'};
+  for(const earliest of [true,false]){
+    let resumeAfter:string|undefined;
+    const all:string[]=[];
+    do {
+      const res=await precedingText({...query,earliest,resumeAfter},list,read);
+      expect(res.hits.every(h=>h.quote===(earliest?'小燕':term)&&h.hash===h.path)).toBe(true);
+      all.push(...res.hits.map(h=>h.path));
+      resumeAfter=res.more?res.hits.at(-1)?.path:undefined;
+    }while(resumeAfter&&all.length<25);
+    const paths=list.slice(0,23).map(x=>x.path);
+    expect(all).toEqual(earliest?paths:paths.reverse());
+    expect(read).toHaveBeenCalledTimes(23);
+    read.mockClear();
+  }
+  for(const resumeAfter of [query.path,list[24].path,'无效路径'])
+    await expect(precedingText({...query,resumeAfter},list,read)).rejects.toThrow('重新查找');
+  for(const alias of ['…','词\n尾','字'.repeat(41),3 as any])
+    await expect(precedingText({...query,alias},list,read)).rejects.toThrow('范围');
+  expect(read).not.toHaveBeenCalled();
+});

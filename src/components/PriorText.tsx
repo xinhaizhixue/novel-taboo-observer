@@ -7,6 +7,7 @@ import {
   priorSource,
   selectedTerm,
   type EarlierText,
+  type PriorFilter,
   type Mention,
 } from '../shared/prior-text';
 import { FACT_STATUS, threadLabel } from '../shared/story';
@@ -25,9 +26,13 @@ interface Props {
 export function PriorText({ project, text, passage, close, onGo }: Props) {
   const { chapterLabel } = useFileNames();
   const term = selectedTerm(passage.quote);
+  const [filter, apply] = useState<PriorFilter>({});
+  const [cursors, turn] = useState<string[]>([]);
+  const [error, warn] = useState('');
+  const cursor = cursors.at(-1);
   const local = useMemo(
-    () => mentionsBefore(text, passage.filePath, passage.hash, term, passage.start, 3),
-    [text, passage, term]
+    () => mentionsBefore(text, passage.filePath, passage.hash, term, passage.start, 3, filter),
+    [text, passage, term, filter]
   );
   const notes = useMemo(
     () => priorRecords(project, passage, term),
@@ -43,7 +48,10 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     show(undefined);
     fail('');
     void window.workbench
-      .previousMentions({ path: passage.filePath, term }, { projectRoot, projectId, workId, localCopyId })
+      .previousMentions(
+        { path: passage.filePath, term, ...filter, ...(cursor && { resumeAfter: cursor }) },
+        { projectRoot, projectId, workId, localCopyId }
+      )
       .then((answer) => {
         if (live) show(answer);
       })
@@ -53,8 +61,12 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     return () => {
       live = false;
     };
-  }, [passage.filePath, projectRoot, projectId, workId, localCopyId, term, serial]);
-  const hits = local.concat(result?.hits ?? []);
+  }, [passage.filePath, projectRoot, projectId, workId, localCopyId, term, serial, filter, cursor]);
+  const earlier = result?.hits ?? [];
+  const hits = filter.earliest
+    ? earlier.concat(result && !result.more ? local : [])
+    : (cursor ? [] : local).concat(earlier);
+  const next = result?.more && earlier.at(-1)?.path;
   return (
     <Modal title={term ? '前文里的「' + term + '」' : '查前文'} onClose={close}>
       {!term ? (
@@ -62,7 +74,37 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
       ) : (
         <div className="prior-text">
           <p>只查本书选区之前的正文。点引句可回到原文，按 Esc 继续写。</p>
-          {notes.length > 0 && (
+          <details>
+            <summary>还记得别的叫法、附近的人或地方？</summary>
+            <form className="prior-filter" onSubmit={event=>{
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              const alias = String(fields.get('alias')).trim();
+              const near = String(fields.get('near')).trim();
+              if ((alias && !selectedTerm(alias)) || (near && !selectedTerm(near))) {
+                warn('请填入人名、地名或短语，也可以留空。');
+                return;
+              }
+              warn('');
+              turn([]);
+              apply({ ...(alias && {alias}), ...(near && {near}), earliest: fields.has('earliest') });
+            }}>
+              <label>也查这个称呼<input name="alias" maxLength={40}/></label>
+              <label>前后还出现过<input name="near" maxLength={40}/></label>
+              <label className="check-line"><input type="checkbox" name="earliest"/>从最早一处看起</label>
+              <button type="submit">重新查前文</button>
+              <small>只看引句前后各 64 个字符。两处叫法是否指同一个人或物，还要对照原文。</small>
+              {error && <span role="alert">{error}</span>}
+            </form>
+          </details>
+          <p>
+            {filter.earliest ? '从早到晚' : '从近往前'}
+            {filter.alias && ' · 也查「' + filter.alias + '」'}
+            {filter.near && ' · 附近有「' + filter.near + '」'}
+            {!!cursors.length && ' · 第 ' + (cursors.length + 1) + ' 组'}
+          </p>
+          {cursor && <button onClick={()=>turn(cursors.slice(0,-1))}>上一组</button>}
+          {notes.length > 0 && !filter.near && !filter.alias && !cursor && (
             <details>
               <summary>有前文依据的故事记录 · {notes.length} 条</summary>
               <small>这些记录引用了前文。人物是否知情还要看场景。</small>
@@ -119,14 +161,16 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
             <p role="status">正在查前几章…</p>
           ) : (
             <>
-              {!hits.length && <p role="status">可读的前文里没有这段原话。可以试试简称或更短的词。</p>}
+              {!hits.length && <p role="status">{cursor ? '余下的前文里' : '可读的前文里'}没有合适的引句。可以试试简称或更短的词。</p>}
               {hits.length > 0 && (
                 <small>
-                  本章最多列最近三处，前面每章列最后一处。
-                  {result.more && '已列最近十章的命中，更早的可用全局搜索。'}
+                  本章最多列三处。前面每章列满足条件的{filter.earliest ? '第一处' : '最后一处'}。
                 </small>
               )}
               {!!result.skipped && <p role="status">有 {result.skipped} 章无法读取，已跳过。</p>}
+              {next && <div><button onClick={()=>turn([...cursors,next])}>
+                {filter.earliest ? '继续往后查' : '继续往前查'}
+              </button></div>}
             </>
           )}
         </div>

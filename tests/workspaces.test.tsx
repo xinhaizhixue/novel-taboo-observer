@@ -1427,6 +1427,32 @@ it('查前文不调模型或保存，当前编辑中的前文直接可读。失�
  expect(api.runAgent).not.toHaveBeenCalled();
 });
 
+it('按别称和附近人物从最早处查，条件在查找时才启用，后续翻页不会带出光标后面的文字',async()=>{
+ const term='小方',text='老方和阿兰说过。小方。阿兰没听到的下句。',start=text.indexOf(term);
+ const first={path:'manuscript/序.md',quote:'老方',start:12,end:14,hash:'then',before:'阿兰和',after:'。'};
+ const more={hits:[first],more:true,skipped:0};
+ const api={previousMentions:vi.fn().mockResolvedValueOnce({hits:[],more:false,skipped:0})
+    .mockResolvedValueOnce(more).mockResolvedValueOnce({hits:[],more:false,skipped:1}).mockResolvedValueOnce(more)};
+ window.workbench=api as unknown as WorkbenchApi;
+ await act(async()=>root.render(createElement(PriorText,{project:project(),text,passage:{filePath,start,end:start+2,hash:'draft',quote:term},close:vi.fn(),onGo:vi.fn()})));
+ const input=(name:string)=>modal().querySelector<HTMLInputElement>('[name='+name+']')!;
+ const click=async(label:string)=>act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+ input('alias').value='老方';input('near').value='阿兰';input('earliest').checked=true;
+ expect(api.previousMentions).toHaveBeenCalledOnce();
+ await click('重新查前文');
+ const q={path:filePath,term,alias:'老方',near:'阿兰',earliest:true};
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]).toEqual(q);
+ expect(modal().querySelectorAll('.prior-hit')).toHaveLength(1);
+ expect(modal().textContent).not.toContain('说过');
+ await click('继续往后查');
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]).toEqual({...q,resumeAfter:first.path});
+ expect(modal().textContent).toContain('说过');
+ expect(modal().textContent).toContain('无法读取');
+ expect(modal().textContent).not.toContain('下句');
+ await click('上一组');
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]).toEqual(q);
+});
+
 it('锁定原句期间不能抢跑。保留选择与提交一致，交付后不带到下一轮，重复或已变动提示作者',async()=>{
   const format=await import('../src/lib/format');
   const content='甲，乙。';

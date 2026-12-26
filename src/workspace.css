@@ -591,6 +591,10 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-text p,.prior-text small{color:var(--muted);margin:4px 0 10px}
 .prior-text details{margin:8px 0 14px}
 .prior-text summary{cursor:pointer}
+.prior-filter{display:flex;align-items:end;flex-wrap:wrap;gap:8px 12px;padding:10px 0}
+.prior-filter label:not(.check-line){display:grid;gap:3px;flex:1 1 150px;min-width:0}
+.prior-filter input:not([type=checkbox]){width:100%;min-width:0}
+.prior-filter small{flex:1 0 100%}
 .prior-text section,.prior-hit{padding:10px 0;border-top:1px solid var(--line)}
 .prior-hit{display:grid;width:100%;gap:4px;text-align:left;background:transparent;line-height:inherit;cursor:pointer;color:var(--ink);border-inline:0;border-bottom:0}
 .prior-hit:hover,.prior-hit:focus-visible{background:color-mix(in srgb,var(--ink) 5%,transparent)}
