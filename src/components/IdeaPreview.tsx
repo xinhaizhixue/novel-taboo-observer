@@ -15,6 +15,19 @@ export function IdeaPreview({ text, empty, title, hint, omitted, shortened }: {
   omitted?: number;
   shortened?: number;
 }) {
+  return <details className="idea-preview">
+    <summary>{title}</summary>
+    {hint && <small>{hint}</small>}
+    {omitted !== undefined && <small>旧讨论省略 {omitted} 轮，只带你的话 {shortened} 轮。</small>}
+    <FindWords text={text} empty={empty}/>
+  </details>;
+}
+
+export function FindWords({ text, empty, manuscript = false }: {
+  text: string;
+  empty?: string;
+  manuscript?: boolean;
+}) {
   const [query, change] = useState('');
   const [index, go] = useState(0);
   const place = useRef<HTMLElement>(null);
@@ -31,13 +44,10 @@ export function IdeaPreview({ text, empty, title, hint, omitted, shortened }: {
     if (start !== undefined) place.current?.scrollIntoView?.({ block: 'nearest' });
   }, [start, term, text]);
   const next = (step: number) => go((current + count + step) % count);
-  return <details className="idea-preview">
-    <summary>{title}</summary>
-    {hint && <small>{hint}</small>}
-    {omitted !== undefined && <small>旧讨论省略 {omitted} 轮，只带你的话 {shortened} 轮。</small>}
+  return <>
     <div className="idea-row">
-      <input type="search" aria-label="在这次材料里找" value={query} maxLength={160}
-        placeholder="找一句话，看看这次带了没有"
+      <input type="search" aria-label={manuscript ? '在这一章里找' : '在这次材料里找'} value={query} maxLength={160}
+        placeholder={manuscript ? '找人名、动作，或你记得的几个字' : '找一句话，看看这次带了没有'}
         onChange={e => {change(e.target.value);go(0);}}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.key !== 'Enter') return;
@@ -51,8 +61,8 @@ export function IdeaPreview({ text, empty, title, hint, omitted, shortened }: {
         <button type="button" onClick={()=>next(1)}>往后找</button>
       </>}
     </div>
-    <p tabIndex={0} aria-label="带上的讨论和标记">{start === undefined
+    <p tabIndex={0} aria-label={manuscript ? '选来对照的保存稿' : '带上的讨论和标记'}>{start === undefined
       ? <ReadableWords text={text || empty || ''}/>
       : <><ReadableWords text={text.slice(0,start)}/><mark ref={place}>{term}</mark><ReadableWords text={text.slice(start+term.length)}/></>}</p>
-  </details>;
+  </>;
 }

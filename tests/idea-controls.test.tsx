@@ -163,6 +163,100 @@ it('单章来信与讨论分开发送，保留输入框里的话，不暗带讨�
   expect(document.body.textContent).not.toContain('往回走。');
   expect(document.body.textContent).not.toContain('标记我原话');
 });
+async function beside() {
+  const {props,api}=fixture();
+  const path='manuscript/渡口.md',other='manuscript/返程.md',hash='2'.repeat(64),body='她没有回头。';
+  const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1'};
+  const shelf={chapters:[path,other,'manuscript/起身.md'],unsaved:'manuscript/起身.md',
+    read:vi.fn(async(p:string)=>({path:p,hash,content:'# 暂题\n\n'+body+'<!--删掉的批注-->'}))};
+  const book:IdeaState={revision:'q',pins:[{id:'p',turn:'t',quote:'她听见了',reason:'别替她回答',
+    source:'reply',scope:'once',paused:true,person:'',kind:'love'}],turns:[
+      {id:'t',at:'x',author:'听得见吗',angle:'talk',answer:{reply:'她听见了。',clues:[]}},
+  ]};
+  for (const label of ['读到手一顿','旧版本','另一个文件','已停用','失败的来信','讨论回复','长度不符']) {
+    book.turns.push({id:label,angle:'learn',author:'只读',at:'x',hidden:label==='已停用',
+      pages:[{path:label==='另一个文件'?other:path,hash:label==='旧版本'?'4'.repeat(64):hash,
+        characters:body.length+Number(label==='长度不符')}],
+      receipt:{id:label,state:label==='失败的来信'?'failed':'completed',startedAt:'x',
+        promptVersion:label==='讨论回复'?'story-talk-pages-2':'reader-letter-1'},answer:{reply:label,clues:[]}});
+  }
+  vi.mocked(api.read).mockResolvedValue(book);
+  const choose=async(label:string,which:string)=>{
+    await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="'+label+'"]')!.click());
+    const options=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options.find(b=>b.textContent?.includes('起身'))?.disabled).toBe(true);
+    await act(async()=>options.find(b=>b.textContent?.includes(which))!.click());
+  };
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope} shelf={shelf}/>));
+  await put(room,'下次想聊的事');
+  return {api,shelf,scope,choose,path,hash};
+}
+it('在本机把喜欢的原话和同章同版来信放在一起，换稿后先核对，不把提示附给单章读者',async()=>{
+  const {api,shelf,scope,choose,path}=await beside();
+  await click('标记和线索');
+  await click('对照正文');
+  expect(shelf.read).not.toHaveBeenCalled();
+  await choose('选一章对照原话','渡口');
+  const view=()=>document.querySelector('.beside-idea')?.textContent;
+  expect(view()).toContain('她听见了');
+  expect(view()).toContain('别替她回答');
+  expect(view()).toContain('她没有回头。');
+  expect(view()).toContain('读到手一顿');
+  expect(view()).toContain('另有 2 封');
+  expect(view()).not.toMatch(/删掉的批注|暂题|旧版本|另一个文件|已停用|失败的来信|讨论回复|长度不符/);
+  const hash='5'.repeat(64);
+  shelf.read.mockResolvedValue({path,hash,content:'她回头了。'});
+  await click('去讨论页准备单章试读');
+  expect(view()).toContain('正文已变化');
+  expect(view()).toContain('她回头了。');
+  expect(view()).not.toContain('读到手一顿');
+  expect(view()).toContain('另有 3 封');
+  await click('去讨论页准备单章试读');
+  expect(view()).toBeUndefined();
+  expect(value()).toBe('下次想聊的事');
+  expect(api.change).not.toHaveBeenCalled();
+  vi.mocked(api.change).mockResolvedValue(empty());
+  await click('只读这一章，听听感受');
+  expect(api.change).toHaveBeenCalledWith(scope,'q',{type:'listen',page:{path,hash},model:'model',effort:'high'});
+});
+it('对照不挤掉已有选读，读错文件也不会留下上一次的稿和来信',async()=>{
+  const {api,shelf,choose,path,hash}=await beside();
+  await choose('给搭档读本部正文','返程');
+  await click('标记和线索');
+  await click('对照正文');
+  await choose('选一章对照原话','渡口');
+  const view=()=>document.querySelector('.beside-idea')?.textContent;
+  expect(view()).not.toContain('去讨论页准备单章试读');
+  expect(view()).toContain('讨论页已有选读');
+  shelf.read.mockResolvedValue({path,hash,content:'读错文件'});
+  await choose('选一章对照原话','返程');
+  expect(view()).toContain('章节已变化');
+  expect(view()).not.toMatch(/她没有回头|读错文件|读到手一顿/);
+  await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+  await click('讨论');
+  expect(document.body.textContent).toContain('返程');
+  expect(value()).toBe('下次想聊的事');
+  expect(api.change).not.toHaveBeenCalled();
+});
+it('复读中退回标记，迟到的保存稿不能替作者切页选正文',async()=>{
+  const {api,shelf,path,hash,choose}=await beside();
+  await click('标记和线索');
+  await click('对照正文');
+  await choose('选一章对照原话','渡口');
+  let finish!:()=>void;
+  shelf.read.mockImplementationOnce(()=>new Promise(resolve=>{
+    finish=()=>resolve({path,hash,content:'她没有回头。'});
+  }));
+  await click('去讨论页准备单章试读');
+  await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+  await act(async()=>finish());
+  expect(document.querySelector('.beside-idea')).toBeNull();
+  expect(document.body.textContent).toContain('对照正文');
+  await click('讨论');
+  expect(document.body.textContent).not.toContain('只读这一章');
+  expect(value()).toBe('下次想聊的事');
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('准备动笔改要求时，旧提议跟着重选，实际带走与最后一次预览一致',async()=>{
   const {props,api}=fixture();
   const book:IdeaState={revision:'a',pins:[],turns:Array.from({length:28},(_,i)=>({

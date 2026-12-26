@@ -102,8 +102,9 @@ export function Talk({ turn, mark, submit, restore }: {
   </article>;
 }
 
-export function Pins({ book, mark, submit, locate, explore }: {
+export function Pins({ book, mark, submit, locate, explore, compare }: {
   book: IdeaState; mark(p:Bookmark):void; submit: Dispatch; locate(id:string):void; explore?(id:string):void;
+  compare?(pin:Bookmark):void;
 }) {
   const [removing, set] = useState('');
   return <>
@@ -116,6 +117,7 @@ export function Pins({ book, mark, submit, locate, explore }: {
         {p.reason && <p>我的理由　{p.reason}</p>}
         <div className="idea-row">
           <button onClick={()=>locate(p.turn)}>看出处</button>
+          {compare && <button onClick={()=>compare(p)}>对照正文</button>}
           {explore && !t.hidden && !p.paused && p.kind !== 'avoid' && p.scope !== 'once' &&
             <button onClick={()=>explore(p.id)}>单独试试</button>}
           <button onClick={()=>mark(p)}><Pencil size={14}/> 调整</button>

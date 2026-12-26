@@ -6,6 +6,7 @@ import type { IdeaPage } from '../shared/idea-pages';
 import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
+import { ReadBesideIdea } from './ReadBesideIdea';
 import { IdeaPreview } from './IdeaPreview';
 import { errorMessage } from '../lib/format';
 import {
@@ -66,6 +67,7 @@ export function IdeaRoom(props: Props) {
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
+  const [beside,compare] = useState<Bookmark>();
   const [branch, tryPin] = useState('');
   const [unsentTry, recoverTry] = useState('');
   const [busy,lock] = useState(false);
@@ -176,7 +178,7 @@ export function IdeaRoom(props: Props) {
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
   const labels = study ? '封存到试写集' : '带到写作页';
-  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch} onClose={onClose}>
+  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch || !!beside} onClose={onClose}>
     <section className="idea-room">
       <nav className="idea-row" aria-label="这本书的讨论">
         {Object.entries(tabs).map(([id,text])=>
@@ -251,6 +253,7 @@ export function IdeaRoom(props: Props) {
       </>}
       {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
         <Pins book={book} mark={mark} submit={submit} explore={study ? undefined : tryPin}
+          compare={!study && props.shelf?.chapters.length ? compare : undefined}
           locate={id=>{showMore(book.turns.length);search('');locate(id);view('talk');}}/>
       </fieldset></div>}
       {book && page==='write' && <fieldset disabled={active} className="idea-log idea-write">
@@ -284,6 +287,13 @@ export function IdeaRoom(props: Props) {
         </>}
       </fieldset>}
     </section>
+    {book && beside && !study && props.shelf &&
+      <ReadBesideIdea pin={beside} book={book} shelf={props.shelf} close={()=>compare(undefined)}
+        prepare={pages.length || active ? undefined : chapter=>{
+          selectPages([chapter]);
+          compare(undefined);
+          view('talk');
+        }}/>}
     {book && pin && <QuoteEditor turn={book.turns.find(t=>t.id===pin.turn)!} source={pin} problem={problem} pending={busy}
       submit={submit} close={()=>{mark(undefined);fail('');}}/>}
     {book && branch && <TryIdea book={book} pin={branch} cancel={()=>tryPin('')}

@@ -42,6 +42,17 @@
 .idea-preview > .idea-row {margin:9px 0}
 .idea-preview input {min-width:0; flex:1 1 15em; max-width:100%}
 .idea-preview mark {color:var(--ink); background:color-mix(in srgb,var(--accent) 22%,var(--paper)); border-bottom:2px solid var(--accent);}
+.modal:has(.beside-idea) {width:min(800px,100%)}
+.beside-idea {display:grid; grid-template-columns:minmax(0,1fr); gap:12px}
+.beside-idea p {white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:1.85}
+.beside-idea small {color:var(--muted);font-size:13px}
+.beside-idea .choice-select {max-width:min(360px,100%)}
+.beside-idea .beside-note {background:var(--paper-2); padding:10px 14px; max-height:18vh; overflow:auto}
+.beside-note p {margin:4px 0}
+.beside-letters {display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding-block:6px; border-top:1px solid var(--line)}
+.beside-letters summary {color:var(--accent-2);padding:4px 0}
+.beside-letters p {max-height:22vh;overflow:auto;margin:6px 0}
+.beside-idea [role=alert] {color:var(--danger)}
 @media (max-height:670px) {
   .idea-room { max-height:none; }
   .idea-room .idea-log { max-height:45vh; }
