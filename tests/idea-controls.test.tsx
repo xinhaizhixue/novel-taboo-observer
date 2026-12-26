@@ -211,6 +211,69 @@ it('讨论摘记漏掉喜欢的原话时，查到和确定留下是两次操作�
   expect(preview()).toContain('还可以再想想。');
 });
 
+it('预览里已经提到同一个物件，也能找回没有附上的原话。旁边的反对意见不自动写进标记',async()=>{
+  const {api,props}=fixture();
+  const book=remembered();
+  book.turns[0].answer={reply:'他回到西街。把旧围巾系在门环上。',clues:[{kind:'scene',text:'西街的旧围巾'}]};
+  book.turns[1].author='旧围巾我不要，留那声叹气。';
+  book.turns[2].answer!.reply='后来也有一条旧围巾。';
+  book.pins=[];
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  await click('带上我的话和搭档摘记');
+  const field=document.querySelector('.idea-preview input')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'旧围巾');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  expect(document.querySelector('.idea-preview mark')!.textContent).toBe('旧围巾');
+  const preview=()=>document.querySelector('.idea-write details p')!.textContent;
+  expect(preview()).not.toContain('门环');
+  await click('回本书讨论找原话');
+  const found=document.querySelector('.idea-recall')!;
+  expect(found.textContent).toContain('第 1 轮 · 搭档的回答');
+  expect(found.textContent).toContain('下方没有带全');
+  expect(found.textContent).toContain('系在门环上');
+  expect(found.querySelector('.idea-response')!.textContent).toBe(book.turns[1].author);
+  await click('挑一句留下');
+  expect(document.querySelector<HTMLTextAreaElement>('.idea-quote textarea')?.value).toBe(book.turns[0].answer.reply);
+  expect(document.querySelector('.idea-quote')?.textContent).toContain('留个可能');
+  expect(preview()).not.toContain('门环');
+  await click('取消');
+  await click('带上讨论原话');
+  expect(document.querySelector('.idea-recall')).toBeNull();
+  expect(preview()).toContain('系在门环上');
+  await click('回本书讨论找原话');
+  // Full dialogue replaces the summary. The uncarried summary is now first.
+  expect(document.querySelector('.idea-recall')?.textContent).toContain('搭档摘记');
+  await click('换一段 · 1 / 4');
+  expect(document.querySelector('.idea-recall')?.textContent).toContain('已带上这整段');
+  expect(api.change).not.toHaveBeenCalled();
+  expect(props.onPrepare).not.toHaveBeenCalled();
+});
+
+it('同一答复里隔得很远的两处都能找。后来的反应若已停用、隐藏或属于另一种试读，不连在一起',()=>{
+  const book=remembered();
+  const first='窗子关上了。',last='窗子碎了。';
+  book.turns[0].answer!.reply=first+'雪'.repeat(360)+last;
+  book.turns[1].author='窗子这一处，想再读一回。';
+  const reply=()=>places(book,'窗子',last).filter(x=>x.source==='reply');
+  expect(reply()).toHaveLength(2);
+  expect(reply().map(x=>x.reaction)).toEqual([book.turns[1].author,book.turns[1].author]);
+  book.pins=[{...book.pins[0],turn:book.turns[1].id,quote:'窗子',source:'author',paused:true}];
+  expect(reply().some(x=>x.reaction)).toBe(false);
+  book.pins=[];
+  book.turns[1].hidden=true;
+  expect(reply().some(x=>x.reaction)).toBe(false);
+  book.turns[1].hidden=false;
+  book.turns[1].aside={pinId:'p',turnId:'t0',hash:'z'};
+  expect(reply().some(x=>x.reaction)).toBe(false);
+  delete book.turns[1].aside;
+  book.turns[0].receipt={promptVersion:'reader-letter-1'} as never;
+  expect(reply().some(x=>x.reaction)).toBe(false);
+});
+
 it('从原话找回时排除隐藏轮、停用原句和跨过停用处拼接的词，保留真正的出处',()=>{
   const live={id:'a',at:'x',angle:'talk' as const,author:'旧话',answer:{
     reply:'旧话没有了后半段',clues:[{kind:'scene' as const,text:'换个办法'}],

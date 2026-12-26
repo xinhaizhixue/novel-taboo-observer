@@ -40,6 +40,7 @@
 .idea-recall {background:var(--paper-2);margin:6px 0 14px;padding:10px 14px}
 .idea-recall > div:not(.idea-row) {white-space:pre-wrap;user-select:text;line-height:1.8;overflow-wrap:anywhere;margin:8px 0}
 .idea-recall strong {color:var(--accent)}
+.idea-recall .idea-response {padding-inline-start:12px;border-inline-start:2px solid var(--strong-line)}
 .idea-room .idea-write details { margin:8px 0; }
 .idea-room .idea-write .idea-row { margin-bottom:10px; }
 .idea-preview > small {display:block; line-height:1.6}

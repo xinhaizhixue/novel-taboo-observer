@@ -7,9 +7,9 @@ export function ReadableWords({ text }: { text: string }) {
   return <>{text.match(/[^\n]{1,240}\n?|\n/gu)?.map((line,i)=><span key={i}>{line}</span>)}</>;
 }
 
-export function IdeaPreview({ text, empty, title, hint, omitted, shortened, missing }: {
+export function IdeaPreview({ text, empty, title, hint, omitted, shortened, recall }: {
   text: string;
-  missing?(term: string): ReactNode;
+  recall?(term: string): ReactNode;
   empty?: string;
   title: string;
   hint?: string;
@@ -20,13 +20,13 @@ export function IdeaPreview({ text, empty, title, hint, omitted, shortened, miss
     <summary>{title}</summary>
     {hint && <small>{hint}</small>}
     {omitted !== undefined && <small>旧讨论省略 {omitted} 轮，只带你的话 {shortened} 轮。</small>}
-    <FindWords text={text} empty={empty} missing={missing}/>
+    <FindWords text={text} empty={empty} recall={recall}/>
   </details>;
 }
 
-export function FindWords({ text, empty, manuscript = false, missing }: {
+export function FindWords({ text, empty, manuscript = false, recall }: {
   text: string;
-  missing?(term: string): ReactNode;
+  recall?(term: string): ReactNode;
   empty?: string;
   manuscript?: boolean;
 }) {
@@ -63,7 +63,7 @@ export function FindWords({ text, empty, manuscript = false, missing }: {
         <button type="button" onClick={()=>next(1)}>往后找</button>
       </>}
     </div>
-    {term && !count && missing?.(term)}
+    {term && recall?.(term)}
     <p tabIndex={0} aria-label={manuscript ? '选来对照的保存稿' : '带上的讨论和标记'}>{start === undefined
       ? <ReadableWords text={text || empty || ''}/>
       : <><ReadableWords text={text.slice(0,start)}/><mark ref={place}>{term}</mark><ReadableWords text={text.slice(start+term.length)}/></>}</p>

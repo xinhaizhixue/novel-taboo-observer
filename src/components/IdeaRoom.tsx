@@ -294,7 +294,8 @@ export function IdeaRoom(props: Props) {
         {error && <p role="alert">{error}</p>}
         {packet && <>
           <IdeaPreview title="预览会送出的材料" text={packet.text} empty="只用本次的写作要求。"
-            missing={study ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision])} term={term} book={book} mark={mark}/>}
+            recall={study ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision,mode])} term={term}
+              outgoing={packet.text} book={book} mark={mark}/>}
             hint="这里只列出将随要求一起带过去的讨论和标记。"/>
           {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
           {props.onPlan && packet.text && <small>{packet.oneTime.length ?

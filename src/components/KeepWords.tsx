@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { isLetter, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
 
 export function rememberMode(value: string): IdeaMode {
@@ -24,49 +24,85 @@ export function CarryDiscussion({ book, mode, set }: {
   </div>;
 }
 
-type Place = { turn: string; who: string; source: Bookmark['source']; left: string; right: string };
+type Place = {
+  turn: string; who: string; source: Bookmark['source']; left: string; right: string;
+  included: boolean; reaction?: string;
+};
+
+function parts(book: IdeaBook, turn: string, text: string) {
+  return book.pins.filter(p => p.turn === turn && p.paused && p.quote)
+    .reduce((items, p) => items.flatMap(s => s.split(p.quote)), [text]);
+}
+
+function excerpts(text: string, term: string) {
+  const results: { left: string; right: string }[] = [];
+  for (let at = text.indexOf(term); at >= 0;) {
+    const before = text.slice(Math.max(0, at - 244), at);
+    const after = text.slice(at + term.length, at + term.length + 244);
+    let left = Array.from(before).slice(-120).join('');
+    let right = Array.from(after).slice(0, 120).join('');
+    if (at > left.length) left = left.replace(/^[^\n。！？]{0,58}[\n。！？][”」』]?/u,'')
+      .replace(/^\*{1,2}(?=\r?\n)/u,'');
+    if (at + term.length + right.length < text.length)
+      right = right.replace(/([\n。！？][”」』]?)[^\n。！？]{1,58}$/u,'$1');
+    results.push({ left:left.trimStart(), right:right.trimEnd() });
+    at = text.indexOf(term, at + term.length + right.length);
+  }
+  return results;
+}
 
 // The local search is only run on demand. Never offer an excerpt across
 // a paused passage or combine fragments that weren't adjacent in the source.
-export function places(book: IdeaBook, term: string) {
+export function places(book: IdeaBook, term: string, outgoing = '') {
   const result: Place[] = [];
   if (!term.trim()) return result;
   for (const [i, t] of book.turns.entries()) {
     if (t.hidden || !t.answer) continue;
-    const paused = book.pins.filter(p=>p.turn===t.id && p.paused && p.quote);
+    // Show the author's next response alongside, never in the saved quote.
+    // Don't bridge over a missing, hidden or separately commissioned turn.
+    const next = book.turns[i+1];
+    const response = !t.aside && !isLetter(t) && next?.answer && !next.aside && !next.hidden && !isLetter(next)
+      ? parts(book,next.id,next.author).find(s=>s.includes(term)) : undefined;
+    const around = response && excerpts(response,term)[0];
+    const reaction = around ? around.left + term + around.right : undefined;
     const take = (source: Place['source'], label: string, text: string) => {
-      const parts = paused.reduce((parts,p)=>parts.flatMap(s=>s.split(p.quote)), [text]);
-      for (const part of parts) {
-        const at = part.indexOf(term);
-        if (at < 0) continue;
-        const left = Array.from(part.slice(0,at)).slice(-65).join('');
-        const right = Array.from(part.slice(at+term.length)).slice(0,85).join('');
-        result.push({turn:t.id, who:'第 ' + (i+1) + ' 轮 · ' + label, source, left, right});
-        return;
+      for (const part of parts(book,t.id,text)) {
+        for (const {left,right} of excerpts(part,term)) {
+          result.push({ turn:t.id, who:'第 ' + (i+1) + ' 轮 · ' + label, source, left, right,
+            included:outgoing.includes((left + term + right).trim()),
+            reaction:source==='reply' ? reaction : undefined });
+        }
       }
     };
     if (!isLetter(t)) take('author', '我的话', t.author);
     take('reply', isLetter(t) ? '单章来信' : t.aside ? '单独推演' : '搭档的回答', t.answer.reply);
     for (const c of t.answer.clues) take('clue', '搭档摘记', c.text);
   }
-  return result.reverse();
+  // A name may already be in the packet while the scene it refers to isn't.
+  const priority = (p: Place) => (p.included ? 0 : 2) + (p.reaction ? 1 : 0);
+  return result.reverse().sort((a,b) => priority(b) - priority(a));
 }
 
-export function KeepWords({ book, term, mark }: {
-  book: IdeaBook; term: string; mark(pin: Bookmark): void;
+export function KeepWords({ book, term, outgoing, mark }: {
+  book: IdeaBook; term: string; outgoing: string; mark(pin: Bookmark): void;
 }) {
   const [at, go] = useState(-1);
+  const open = at >= 0;
+  const list = useMemo(() => open ? places(book,term,outgoing) : [], [book,term,outgoing,open]);
   if (at < 0) return <button type="button" onClick={()=>go(0)}>回本书讨论找原话</button>;
-  const list = places(book,term);
   const hit = list[at] ?? list[0];
   if (!hit) return <small role="status">启用的讨论里也没找到，可以少输几个字再试。</small>;
   const excerpt = hit.left + term + hit.right;
   return <section aria-label="从旧讨论找回的原话" className="idea-recall">
-    <small>{hit.who} · 本机查到，尚未带上</small>
+    <small role="status">{hit.who} · {hit.included ? '下方已带上这整段原话' : '下方没有带全这段原话'}</small>
     <div>{hit.left}<strong>{term}</strong>{hit.right}</div>
+    {hit.reaction && <>
+      <small>下一轮我也提到过 · 只供对照</small>
+      <div className="idea-response">{hit.reaction}</div>
+    </>}
     <div className="idea-row">
       <button type="button" onClick={()=>mark({
-        id:'', turn:hit.turn, source:hit.source, quote:excerpt, kind:'love',
+        id:'', turn:hit.turn, source:hit.source, quote:excerpt, kind:hit.reaction ? 'later' : 'love',
         scope:'book', paused:false, person:'', reason:'',
       })}>挑一句留下</button>
       {list.length>1 && <button type="button" onClick={()=>go((at+1)%list.length)}>换一段 · {at+1} / {list.length}</button>}
