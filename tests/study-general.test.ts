@@ -572,6 +572,10 @@ const decision = (prompt: string, invalid = false) => {
   );
   return JSON.stringify({
     readOn: { left: 'stop', right: 'stop' },
+    assessment: {
+      left: { follow: 'drop', fatigue: 'some', edit: 'rebuild' },
+      right: { follow: 'sample', fatigue: 'fresh', edit: 'touch' },
+    },
     choice: leftQuote === '改句。' ? 'left' : 'right',
     leftQuote: invalid ? '虚构引文。' : leftQuote,
     rightQuote,
@@ -654,10 +658,37 @@ it('新原生对照两次换序，旧版仍按一次验原件。缺少第二次�
   const first = pair.readings[0];
   first.task.promptVersion = 'paired-reader-3';
   delete first.vote!.readOn;
-  first.response = JSON.stringify({ ...JSON.parse(first.response!), readOn: undefined });
+  delete first.vote!.assessment;
+  first.response = JSON.stringify({ ...JSON.parse(first.response!), readOn: undefined, assessment: undefined });
   first.responseHash = hashText(first.response);
   checkJudgments(row);
   expect(judgeOutcome(pair)).toBe('win');
+});
+it('三种技法轮换全部顺序，独立试写，按实发差异和新旧版本核对票数', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { readingPasses } = await import('../src/shared/study-reading');
+  const template = (n: number) => '【试写】' + n + ' 题\n【要求】第一人称，科幻，安静的日常。';
+  const { service, id, calls } = await fixture((n, prompt) =>
+    n < 4 ? JSON.stringify({ action: 'write', text: n === 2 ? '另文。' : '改句。' }) : decision(prompt), template(1));
+  const book = (await service.state(id)).book!;
+  const many = { ...book, items: Array.from({ length: 6 }, () => book.items[0]) };
+  const plans = batchPlan(many, 'skillTrial', 'mock', 'medium');
+  const methods = plans.manifest.map(x => x.split('/').at(-1));
+  expect(new Set(Array.from({ length: 6 }, (_, i) => methods.slice(3*i, 3*i+3).join()))).toHaveLength(6);
+  expect(plans.maximum).toBe(18);
+  for (const name of ['skillTrial', 'skillReadings'] as const) {
+    const { manifest, maximum } = batchPlan((await service.state(id)).book!, name, 'mock', 'medium');
+    expect(maximum).toBe(name === 'skillTrial' ? 3 : 4);
+    await service.combine({ id, name, manifest, maximum, model: 'mock', effort: 'medium', observer: true });
+    await service.idle();
+  }
+  const row = (await service.state(id)).book!.items[0];
+  expect(row.attempts.map(a => a.steps[0].task.appliedSkills?.length)).toEqual([3, 0, 1]);
+  expect(new Set(calls.slice(0, 3).map(c => c.prompt))).toHaveLength(3);
+  expect(row.judgments?.map(j => j.readings.length)).toEqual([2, 2, 0]);
+  expect(row.judgments?.every(j => j.state === 'completed')).toBe(true);
+  expect(readingPasses('craft', 'paired-reader-4')).toBe(1);
+  expect(readingPasses('craft')).toBe(2);
 });
 it('两次首次阅读交换次序、隐藏来源和其他判断。同文保留为相当，不重复收费', async () => {
   const { calls, judge, service, order } = await readyToRead();
@@ -852,7 +883,11 @@ it('独立阅读恢复原段，原始票仍可验，旧版引文按字面读取'
     leftQuote: '一句。',
     rightQuote: '右侧有 R2 字样。',
   });
-  const old = JSON.stringify({ ...JSON.parse(raw), readOn: undefined });
+  const fourth = JSON.stringify({ ...JSON.parse(raw), assessment: undefined });
+  expect(readVote(fourth, left, right, 'paired-reader-4').readOn?.left).toBe('stop');
+  expect(() => pairedReader(left, right, '').parse(fourth)).toThrow('完整');
+  expect(() => pairedReader(left, right, '').parse(raw.replace('rebuild', 'none'))).toThrow('完整');
+  const old = JSON.stringify({ ...JSON.parse(fourth), readOn: undefined });
   expect(readVote(old, left, right, 'paired-reader-2')).toMatchObject({ leftQuote: 'L1', rightQuote: 'R2' });
   expect(readVote(old, left, right, 'paired-reader-3')).toMatchObject({ leftQuote: '一句。' });
   expect(() => pairedReader(left, right, '').parse(old)).toThrow('完整');

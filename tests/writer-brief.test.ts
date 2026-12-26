@@ -160,6 +160,15 @@ it.each([
   expect(taskPrompt(plain)).toContain('当前章内容');
   expect(writingFormat(input)).toEqual(writingFormat(plain));
 });
+it('只保留本次请求的场景技法，未命中时不借题材或旧稿猜测', () => {
+  const req = setup('第一人称，科幻，写安静的日常');
+  expect(ids(withVariant(req, 'sceneOnly'))).toEqual(['still']);
+  expect(ids(req)).toContain('world');
+  expect(ids(req)).toContain('viewpoint');
+  expect(ids(withVariant(setup('第一人称，科幻'), 'sceneOnly'))).toEqual([]);
+  expect(taskPrompt(withVariant(req, 'sceneOnly'))).toContain('引用里的情绪、冲突与回收');
+  expect(writingFormat(withVariant(req, 'sceneOnly'))).toBe(writingFormat(req));
+});
 it('对照只改变目标因素。同一份资料仍在，常规调用不能从界面数据继承试验标记', () => {
   const input = setup('写得安静');
   const bare = withVariant(input, 'noSkills');

@@ -55,6 +55,8 @@ export const pairings = {
   native: ['N', 'E'],
   nativeInitial: ['N0', 'D'],
   craft: ['noSkills', 'D'],
+  scene: ['noSkills', 'sceneOnly'],
+  narrow: ['sceneOnly', 'D'],
   format: ['legacyOutput', 'D'],
   routes: ['D', 'routes'],
   lookup: ['noLookup', 'D'],
@@ -79,15 +81,30 @@ export const readOnLabels = {
   unsure: '拿不准',
 } satisfies Record<(typeof readOnChoices)[number], string>;
 
-/** A past client ballot was deliberately a single read. Never fill it in retrospect. */
+/** Never apply a new second pass to a stored one-pass ballot. */
 export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
-  return ['main', 'upgrade', 'native', 'editPath', 'freeMain'].includes(key) ? 2 : 1;
+  if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
+  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow'].includes(key) ? 2 : 1;
 }
 
+export const followChoices = ['follow', 'sample', 'drop', 'unsure'] as const;
+export const effortChoices = ['keep', 'touch', 'rebuild', 'decline', 'unsure'] as const;
+export const fatigueChoices = ['fresh', 'some', 'tired', 'unsure'] as const;
+export const assessmentLabels = {
+  follow: '愿长期追更', sample: '再试几章', drop: '不会追更', unsure: '拿不准',
+  keep: '可直接用', touch: '需局部修改', rebuild: '需大改', decline: '不采用',
+  fresh: '读来轻松', some: '有些疲劳', tired: '读得累',
+};
+export interface Assessment {
+  follow: (typeof followChoices)[number];
+  edit: (typeof effortChoices)[number];
+  fatigue: (typeof fatigueChoices)[number];
+}
 export type Answer = {
   /** Absent on historical ballots. These two responses never change the overall vote. */
   readOn?: Record<'left' | 'right', (typeof readOnChoices)[number]>;
+  assessment?: Record<'left' | 'right', Assessment>;
   choice: ReadingChoice;
   leftQuote: string;
   rightQuote: string;

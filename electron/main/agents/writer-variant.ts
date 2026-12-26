@@ -3,7 +3,7 @@ import type { AgentRunRequest } from '../../../src/shared/types.js';
 /** Set in the isolated workshop only. Symbols survive object spread but cannot
  * be forged in a request crossing Electron's structured-clone IPC boundary. */
 const variant = Symbol('writing study');
-type Condition = 'noSkills' | 'legacyOutput' | 'routes';
+type Condition = 'noSkills' | 'legacyOutput' | 'routes' | 'sceneOnly';
 type WritingTrial = AgentRunRequest & { [variant]?: Condition };
 
 export function withVariant(input: AgentRunRequest, condition: Condition): WritingTrial {

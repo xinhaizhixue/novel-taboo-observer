@@ -24,6 +24,8 @@ export const batchTitles = {
   knowledge: '盲读 · 偏好和原句记录开关',
   editExperiment: '试验 · 通用深写、助手初稿、审改与通读自修',
   editReadings: '盲读 · 通读自修与审改、通用深写各换序两读，初稿单读',
+  skillTrial: '交错试写 · 原有技法、关技法、只按场景',
+  skillReadings: '盲读 · 三种技法两两换序各读两次',
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
@@ -35,6 +37,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   memory: ['D', 'noPreference', 'noMemory'],
   common: ['noLookup'],
   editExperiment: ['B', 'D', 'E', 'freeEdit'],
+  skillTrial: ['D', 'noSkills', 'sceneOnly'],
 };
 const readings: Partial<Record<BatchName, Pairing[]>> = {
   primary: ['main', 'initial', 'edit'],
@@ -43,6 +46,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   technique: ['craft', 'format', 'routes'],
   knowledge: ['preference', 'memory'],
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
+  skillReadings: ['craft', 'scene', 'narrow'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
@@ -78,7 +82,8 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     const methods = writings[name] ?? [];
     // Counterbalance which side writes first. The edit still follows its own draft.
     const ordered: Method[] =
-      i % 2 === 0 || !methods.includes('B') ? methods
+      name === 'skillTrial' ? skillOrders[i % skillOrders.length]
+        : i % 2 === 0 || !methods.includes('B') ? methods
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
@@ -116,3 +121,13 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   );
   return { jobs, manifest, maximum, rows, invalid };
 }
+
+// Balance every position and all six orders without changing the original ballots.
+const skillOrders: Method[][] = [
+  ['D', 'noSkills', 'sceneOnly'],
+  ['sceneOnly', 'noSkills', 'D'],
+  ['noSkills', 'sceneOnly', 'D'],
+  ['D', 'sceneOnly', 'noSkills'],
+  ['sceneOnly', 'D', 'noSkills'],
+  ['noSkills', 'D', 'sceneOnly'],
+];

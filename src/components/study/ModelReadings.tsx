@@ -3,6 +3,7 @@ import { Disclosure } from '../Disclosure';
 import { useState } from 'react';
 import {
   choiceLabels,
+  assessmentLabels,
   invalidBallot,
   judgeOutcome,
   lenses,
@@ -122,6 +123,15 @@ export function ModelReadings({ item }: { item: StudyItem }) {
                 <>
                   {r.vote.readOn && (
                     <p>左稿　{readOnLabels[r.vote.readOn.left]}　·　右稿　{readOnLabels[r.vote.readOn.right]}</p>
+                  )}
+                  {r.vote.assessment && (
+                    <div>
+                      <small>模型估计追更、疲劳和返工，未征询作者意见</small>
+                      {(['left', 'right'] as const).map((side) => {
+                        const v = r.vote!.assessment![side];
+                        return <p key={side}>{side === 'left' ? '左稿' : '右稿'}　{assessmentLabels[v.follow]} · {assessmentLabels[v.fatigue]} · {assessmentLabels[v.edit]}</p>;
+                      })}
+                    </div>
                   )}
                   <p>
                     左稿　{r.vote.leftQuote}

@@ -62,6 +62,7 @@ export const availableMethods: Method[] = [
   'A',
   'B',
   'noSkills',
+  'sceneOnly',
   'legacyOutput',
   'routes',
   'noLookup',

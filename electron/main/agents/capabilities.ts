@@ -156,6 +156,10 @@ export function selectSkills(input: AgentRunRequest): Skill[] {
     const mode = input.mode ?? 'continue';
     if (!Object.hasOwn(craft, mode)) throw new Error('无法识别写作方式，请重新选择。');
     if (variantOf(input) === 'noSkills') return [];
+    if (variantOf(input) === 'sceneOnly') {
+      const focus = sceneFocus(input, writingHints(input));
+      return focus ? [focus] : [];
+    }
     const chapter = mode === 'continue' && !input.passage;
     const continuing = chapter && hasLeadIn(input);
     const opening = chapter && !continuing && /灵感|开书|起步|开篇/.test(input.contextPack?.stage ?? '');
