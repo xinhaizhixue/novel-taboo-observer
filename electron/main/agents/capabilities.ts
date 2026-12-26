@@ -31,7 +31,7 @@ export function readingVersion(
     (feedback ? 4 : 0) +
     (input.writingRequirements ? 2 : 0) +
     (input.recheckTargets?.length ? 1 : 0);
-  return '2026.12.17.' + (20 + variant);
+  return '2026.12.26.' + (20 + variant);
 }
 export type Skill = { id: string; label: string; text: string };
 

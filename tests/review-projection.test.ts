@@ -67,6 +67,14 @@ it('复查引文即使存在，失效坐标或缺失的旧意见也不能自动�
   report.recheckTargets = [{ ...target, quote: '门', summary: '动作缺失', suggestion: '补足' }];
   report.rechecks = [result];
   expect(projectReview(report, context).rechecks?.[0].result).toBe('resolved');
+  const assumed = projectReview({...report, status:'incomplete',coldResolutions:[{
+    filePath:file,quote:'收了伞。',decision:'author-choice',reason:'有意保留',evidence:[],
+  }]},context);
+  expect(assumed.status).toBe('incomplete');
+  expect(assumed.reuseBlocked).toBe(true);
+  expect(assumed.rechecks?.[0].result).toBe('unknown');
+  expect(assumed.rechecks?.[0].reason).toContain('原句可以定位');
+  expect(assumed.gaps.join()).not.toContain('无法在当前正文中唯一定位');
   for (const changed of [
     { ...report, recheckTargets: [] },
     { ...report, recheckTargets: [...report.recheckTargets,...report.recheckTargets] },

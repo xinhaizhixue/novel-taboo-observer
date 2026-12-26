@@ -5,7 +5,7 @@ import {readsManuscript,readingInstructions} from './reading.js';
 import { selectSkills } from './capabilities.js';
 import { REVIEW_DIMENSIONS } from '../../../src/shared/constants.js';
 import type { AgentRole, AgentRunRequest, ContextPack, ObserverRunRequest } from '../../../src/shared/types.js';
-import {contextualReading} from './review-instructions.js';
+import {contextualReading, hasReadingDecision} from './review-instructions.js';
 export {coldReadingPrompt} from './review-instructions.js';
 
 const ROLE_NAMES: Record<AgentRole, string> = {
@@ -168,6 +168,13 @@ export const OBSERVER_SCHEMA = {
     }
   }
 };
+
+const ordinaryReview = structuredClone(OBSERVER_SCHEMA);
+ordinaryReview.properties.coldResolutions.items.properties.decision.enum = ['retain','dismiss'];
+
+export function observerSchema(input: ObserverRunRequest) {
+  return hasReadingDecision(input) ? OBSERVER_SCHEMA : ordinaryReview;
+}
 
 export const COLD_READING_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['readings'], properties: {

@@ -143,8 +143,6 @@ function incompleteTask(report: ReviewReport, context: ReviewContext) {
     ? '任务所核对的交付或正文与这份报告不符。'
     : !completedPasses(report, task, context)
     ? '独立阅读与资料核对没有全部结束。'
-    : !currentChoices(report, context.comments)
-    ? '本次复核引用的作者取舍无法确认或已改变，请按现稿重新核对。'
     : undefined;
 }
 
@@ -196,7 +194,10 @@ export function projectReview(report: ReviewReport, context: ReviewContext): Rev
   }
   if (stale || !['clear', 'findings', 'incomplete'].includes(report.status)) return result;
   const taskProblem = incompleteTask(report, context);
-  const gap = taskProblem || (report.status !== 'incomplete' ? checkQuotedText(report, texts) : undefined);
+  const choiceProblem = !currentChoices(report, context.comments)
+    ? '本次复核引用的作者取舍无法确认或已改变，请按现稿重新核对。'
+    : undefined;
+  const gap = taskProblem || choiceProblem || (report.status !== 'incomplete' ? checkQuotedText(report, texts) : undefined);
   if (gap) {
     result.status = 'incomplete';
     result.gaps = [...new Set([...report.gaps, gap])];
@@ -206,13 +207,16 @@ export function projectReview(report: ReviewReport, context: ReviewContext): Rev
   if (report.rechecks?.length)
     result.rechecks = report.rechecks.map((check) => {
       if (check.result === 'unknown') return check;
-      if (!taskProblem && recheckMatches(report, check, texts)) return check;
+      const matches = recheckMatches(report, check, texts);
+      if (!taskProblem && !choiceProblem && matches) return check;
       result.status = 'incomplete';
-      const reason = '旧意见的复查依据无法在当前正文中唯一定位。';
+      const reason = matches
+        ? '旧意见的原句可以定位，但本次核对尚不完整。' + (taskProblem || choiceProblem || '')
+        : '旧意见的复查依据无法在当前正文中唯一定位。';
       result.gaps = [...new Set([...result.gaps, reason])];
       return { ...check, anchor: undefined, result: 'unknown', reason };
     });
-  if (result.status === 'incomplete' && (taskProblem || report.status !== 'incomplete'))
+  if (result.status === 'incomplete' && (taskProblem || choiceProblem || report.status !== 'incomplete'))
     result.reuseBlocked = true;
   return result;
 }

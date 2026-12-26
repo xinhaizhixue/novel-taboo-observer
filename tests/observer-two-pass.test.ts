@@ -138,6 +138,11 @@ it('第一遍不收到写作意图、在独立目录运行，第二遍收到已�
   expect(calls[1].prompt).toContain('SECRET_OUTLINE');
   expect(calls[1].prompt).not.toContain('FORGED_HINT');
   expect(calls[1].prompt).toContain('只根据正文阅读');
+  expect(calls[0].schemaPath).not.toBe(calls[1].schemaPath);
+  const first = JSON.parse(await readFile(calls[0].schemaPath!, 'utf8'));
+  const second = JSON.parse(await readFile(calls[1].schemaPath!, 'utf8'));
+  expect(first.required).toEqual(['readings']);
+  expect(second.properties.coldResolutions.items.properties.decision.enum).toEqual(['retain', 'dismiss']);
   expect((await project.state()).reviews?.[0].coldReading?.readings).toHaveLength(1);
 });
 it('第一遍伪造引文时失败，不能继续第二遍或宣称通过', async () => {

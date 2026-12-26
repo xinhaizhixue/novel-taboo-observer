@@ -3,7 +3,7 @@ import { historyVersion, trailVersion } from './history-desk.js';
 import { reasoningEffortFor } from './invocation.js';
 import { focusRanges, isSpotCheck, spotName, spotSchema } from './spot-check.js';
 import { readingSchema } from './reading.js';
-import { navigationSchema, OBSERVER_SCHEMA, styleSchema } from './prompts.js';
+import { navigationSchema, observerSchema, styleSchema } from './prompts.js';
 import { outputSchema, writingFormat } from './writer-output.js';
 import { hashText, now } from '../utils.js';
 import { variantOf } from './writer-variant.js';
@@ -164,7 +164,7 @@ export function planAttempt({
     : spot
     ? spotSchema(spot.length)
     : observer
-    ? OBSERVER_SCHEMA
+    ? observerSchema(observer)
     : structured === 'navigation'
     ? navigationSchema(input.role)
     : structured === 'reading'

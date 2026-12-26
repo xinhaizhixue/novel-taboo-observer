@@ -69,6 +69,29 @@ function reconsider(input: ObserverRunRequest) {
     JSON.stringify(input.recheckTargets),
   ].join('\n');
 }
+// This only narrows the options offered to the reader. The journal and the
+// matching original decision still have to be verified by bindReadingChoices.
+export function hasReadingDecision(input: ObserverRunRequest) {
+  const seen = input.coldReading?.readings;
+  if (!seen?.some(ch => ch.frictions.length)) return false;
+  for (const item of input.contextPack?.items ?? []) {
+    if (!item.included || item.kind !== 'author-feedback' || item.source !== '.novel/events/') continue;
+    try {
+      const rows = JSON.parse(item.content)?.recentAuthorFeedback;
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        const reply = row?.latestAuthorFeedback, original = row?.anchor?.quote;
+        if (!row?.id || !['rejected','intentional'].includes(row.status) || !reply?.id ||
+            reply.source !== 'author' || reply.hasReason === false || typeof reply.body !== 'string' ||
+            !reply.body.trim() || typeof original !== 'string' || !original.trim()) continue;
+        if (seen.some(ch => ch.filePath === row.anchor.filePath && ch.frictions.some(f =>
+          f.quote && (original.includes(f.quote) || f.quote.includes(original))))) return true;
+      }
+    } catch { /* An unreadable choice cannot establish an author decision. */ }
+  }
+  return false;
+}
+
 function initialQuestions(input: ObserverRunRequest) {
   const reading = input.coldReading;
   if (!reading) return '没有初读记录，不代填初读意见。';
@@ -78,7 +101,8 @@ function initialQuestions(input: ObserverRunRequest) {
       ? 'coldResolutions 只对每条 frictions 各答一次，复用 filePath 和原 quote，说明理由。retain 需同句关联一条新意见、旁证或未解决的复查。dismiss 说明读者为何能读懂。若该句在场景追踪为 unclear 或对白需倒推、意思不明，排除时 evidence 必须引本章此前或更早正文中能唯一定位的线索，不能用后文或规划。无旁证填空数组。'
       : '初读无疑点，coldResolutions 填空数组，仍须独立判断。',
     reading.readings.some(chapter=>chapter.frictions.length) &&
-      input.contextPack?.items.some(item=>item.included && item.kind==='author-feedback') &&
+      '若你自己判断这处读岔或留白有意，且已有足够的正文依据，请用 dismiss 说明读者此刻凭什么会这样理解、为何值得保留。不能把你的判断说成作者已作的决定。',
+    hasReadingDecision(input) &&
       '仅当本轮作者取舍里有同一处原句的明确拒绝或有意保留理由，且本次遇到的是同一个阅读代价，才可用 author-choice。evidence 必须含该取舍的 anchor 原句，reason 说明初读感受和作者选择。保留这份分歧，不重复开单，不把它当作已排除。该维度若无其他待处理问题填 clear，在 finding 中如实说明。不同的因果矛盾、后续新增的误解仍要指出，不能借作者取舍略过。',
     JSON.stringify(reading),
   ].filter(Boolean).join('\n');

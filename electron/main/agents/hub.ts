@@ -34,7 +34,7 @@ import { SerialQueue, hashText, now, writeJson } from '../utils.js';
 import type { AdapterRunOptions, AgentAdapter } from './adapter.js';
 import { ClaudeAdapter } from './claude.js';
 import { CodexAdapter } from './codex.js';
-import { COLD_READING_SCHEMA, coldReadingPrompt, observerPrompt, taskPrompt } from './prompts.js';
+import { COLD_READING_SCHEMA, coldReadingPrompt, observerPrompt, observerSchema, taskPrompt } from './prompts.js';
 
 import { compareNaturalPath } from '../../../src/shared/natural-sort.js';
 import { SelectedSourceError } from '../context.js';
@@ -402,7 +402,8 @@ export class AgentHub {
     const runtime=await RunFiles.create(this.appData,work.projectId,id);
     startingFiles=runtime;
     const {directory}=runtime;
-    const paths=await runtime.prepare(schema);
+    const twoPass=observer&&!spot&&!observer.reuseReadingId;
+    const paths=twoPass ? await runtime.prepare(COLD_READING_SCHEMA,true) : await runtime.prepare(schema);
     if (switched()) throw new Error(interrupted);
     launch.check();
     try {
@@ -439,10 +440,9 @@ export class AgentHub {
       networkAccess:!!input.allowNetwork, validateOutput:runtime.check,recordRaw:runtime.record,onSessionId,
       emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs)
     };
-    const twoPass=observer&&!spot&&!observer.reuseReadingId;
     const firstOptions=desk?
       {...runOptions,...await runtime.prepare(historySchema,true),prompt:desk.prompt,pureText:true,onSessionId:undefined}:twoPass?
-      {...runOptions,...await runtime.prepare(COLD_READING_SCHEMA,true),prompt:coldReadingPrompt(observer),pureText:true}:runOptions;
+      {...runOptions,prompt:coldReadingPrompt(observer),pureText:true}:runOptions;
     if (observer) await this.reading.checkSelectedFiles(observer,true);
     await checkMaterials?.();
     await basis?.verify();
@@ -501,7 +501,9 @@ export class AgentHub {
       this.emit({ taskId: id, type: 'state', at: now(), payload:{state:'running',role:'observer',phase:'checking'} });
       if (this.active.get(id)?.record.state === 'cancelled'||switched()) return first;
       const secondPrompt = observerPrompt(observer);
-      const second = measuredRun(adapter,{ ...runOptions, prompt: secondPrompt },record,'依据复核');
+      const reviewPaths = await runtime.prepare(observerSchema(observer));
+      if (this.active.get(id)?.record.state === 'cancelled'||switched()) return first;
+      const second = measuredRun(adapter,{ ...runOptions, ...reviewPaths, prompt: secondPrompt },record,'依据复核');
       activeTask!.process = second.process;
       const result = await second.completed;
       return { ...result, raw: [...first.raw, ...result.raw] };

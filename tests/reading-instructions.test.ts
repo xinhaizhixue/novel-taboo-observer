@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { coldReadingPrompt, observerPrompt, OBSERVER_SCHEMA, COLD_READING_SCHEMA } from '../electron/main/agents/prompts';
+import { coldReadingPrompt, observerPrompt, observerSchema, OBSERVER_SCHEMA, COLD_READING_SCHEMA } from '../electron/main/agents/prompts';
 import type { ObserverRunRequest } from '../src/shared/types';
 import { readingFixture } from './reading-fixture';
 const primary = 'manuscript/第二章.md';
@@ -182,7 +182,7 @@ it('作者要的读感和改稿实际做到的动作分开核实，首读和无�
   expect(second).toContain('仍然');
   expect(coldReadingPrompt(delivery)).not.toContain('改顺这两句');
   expect(observerPrompt(input)).not.toContain('要求的读感');
-  expect(readingVersion(input)).toEqual('2026.12.17.28');
+  expect(readingVersion(input)).toEqual('2026.12.26.28');
   expect(readingVersion(delivery)).not.toEqual(readingVersion(input));
   expect(readingVersion({ ...delivery, mode: 'automatic' })).toEqual(
     readingVersion({ ...input, mode: 'automatic' })
@@ -193,13 +193,28 @@ it('明确的作者原话只在资料复核中提供第三种回应。普通盲�
  const cold=structuredClone(input.coldReading!);
  cold.readings[0].frictions.push({quote:'她收好伞。',difficulty:'没有交代伞的来历',suggestion:'补来历'});
  const fixture={...input,coldReading:cold};
- const entry={...fixture,contextPack:{gaps:[],items:[{included:true,kind:'author-feedback',source:'.novel/events/',content:'取舍原句测试'}]} as unknown as NonNullable<typeof input.contextPack>};
+ const row={id:'a',status:'intentional',anchor:{filePath:primary,quote:'她收好伞。'},
+   latestAuthorFeedback:{id:'b',source:'author',hasReason:true,body:'我想留到后面再说'}};
+ const sample=(feedback:unknown,included=true)=>({...fixture,contextPack:{gaps:[],items:[{included,kind:'author-feedback',source:'.novel/events/',
+   content:JSON.stringify({recentAuthorFeedback:[feedback]})}]} as unknown as NonNullable<typeof input.contextPack>});
+ const entry=sample(row);
  expect(coldReadingPrompt(entry)).toBe(coldReadingPrompt(fixture));
  expect(observerPrompt(entry)).toContain('author-choice');
  expect(observerPrompt(entry)).toContain('同一处');
  expect(observerPrompt(fixture)).not.toContain('author-choice');
  expect(observerPrompt(input)).not.toContain('\nfalse\n');
  expect(OBSERVER_SCHEMA.properties.coldResolutions.items.properties.decision.enum).toContain('author-choice');
+ for (const task of [fixture,sample(row,false),sample({...row,status:'accepted'}),sample({}),
+   sample({...row,anchor:{filePath:intro,quote:row.anchor.quote}}),
+   sample({...row,anchor:{filePath:primary,quote:'她把雨鞋脱了。'}}),
+   sample({...row,latestAuthorFeedback:{...row.latestAuthorFeedback,source:'assistant'}}),
+   sample({...row,latestAuthorFeedback:{...row.latestAuthorFeedback,hasReason:false}})]) {
+   expect(observerSchema(task).properties.coldResolutions.items.properties.decision.enum).toEqual(['retain','dismiss']);
+   expect(observerPrompt(task)).not.toContain('author-choice');
+   expect(observerPrompt(task)).toContain('不能把你的判断说成作者已作的决定');
+ }
+ expect(observerSchema(entry).properties.coldResolutions.items.properties.decision.enum).toContain('author-choice');
+ expect(observerSchema({...entry,coldReading:undefined}).properties.coldResolutions.items.properties.decision.enum).not.toContain('author-choice');
  expect(readingVersion(entry)).not.toBe(readingVersion(fixture));
 });
 
@@ -209,7 +224,7 @@ it('只在多章的第二遍核实两端的交接，首读和单章不会套用�
   expect(observerPrompt(input)).toContain('正常跳时');
   expect(coldReadingPrompt(input)).not.toContain('两端原句');
   expect(observerPrompt(single)).not.toContain('两端原句');
-  expect(readingVersion(single)).toBe('2026.12.17.20');
+  expect(readingVersion(single)).toBe('2026.12.26.20');
   expect(readingVersion(input)).not.toBe(readingVersion(single));
   expect(readingVersion({...input,mode:'automatic'})).toBe(readingVersion({...single,mode:'automatic'}));
 });
