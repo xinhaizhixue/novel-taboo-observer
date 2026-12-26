@@ -20,7 +20,7 @@ export interface PendingText {
   readonly noteId?: string;
 }
 
-/** One per open work. Keep author input and single-chapter limits, never a permission, passage, task, generated preset or public query. */
+/** One per open work. Preserve explicit input, not permission, selection, tasks, automatic presets or public queries. */
 export class UnsentText {
   readonly retention?: UnsentRetention;
   constructor(io?: UnsentIO, scope?: ViewScope) {
@@ -55,6 +55,16 @@ export class UnsentText {
   }
   drop(item: PendingText) {
     this.publish(this.entries.filter((row) => row !== item));
+  }
+  // Explicit handoff from the discussion. The packet is plain, editable text.
+  // Recovering it must never resubmit the discussion or consume a bookmark again.
+  fromDiscussion(path: string, text: string) {
+    if (!text.trim() || text.length > 200000) throw Error('请填写写作要求，并将连同讨论的总长度控制在 20 万字符内。');
+    const same = this.entries.find(row => row.path === path && row.kind === 'intent' &&
+      row.role === 'writer' && row.mode === 'continue' && row.text === text);
+    if (same) return same;
+    if (this.entries.length >= 24) throw Error('已有 24 份未发送的文字。请先到写作页处理一份，再带过去。');
+    return this.edit(undefined, {path, kind: 'intent', role: 'writer', mode: 'continue', text})!;
   }
   // Only a successful rebuild promotes typed text to a material. Preserve subsequent edits on late replies.
   stage(item: PendingText, id: string) {

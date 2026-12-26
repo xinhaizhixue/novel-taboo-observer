@@ -484,15 +484,17 @@ export default function App() {
     return here;
   };
 
-  const startWriting = async (note?:string, target?:string) => {
+  const startWriting = async (note?:string, target?:string, discussionPacket?:string) => {
     const point=homeDestination(target);
     if(!project || !point)return;
     const { chapter, fresh: opening } = point;
     if (!chapter) { createFile('manuscript'); return; }
     if (!await openHomeChapter(chapter)) return;
     const idea = project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'');
-    openAgent('writer', note || (opening ? '从这句灵感试写开头，先写出一场有变化的戏。' + (idea || '') : ''), undefined,
-      { writePaths: [chapter], mode: 'continue' });
+    const transferred = discussionPacket === undefined ? undefined
+      : unsent.fromDiscussion(chapter, writingRequest(note || '', discussionPacket));
+    openAgent('writer', transferred?.text || note || (opening ? '从这句灵感试写开头，先写出一场有变化的戏。' + (idea || '') : ''), undefined,
+      { writePaths: [chapter], mode: 'continue', pendingTextToken: transferred?.token });
     return true;
   };
 
@@ -1037,7 +1039,7 @@ export default function App() {
         }}
         onPrepare={async(intent,packet)=>{
           if(!homeDestination(discussion.chapter)?.chapter) throw Error('先选“我先自己写”建立一章，再回来准备材料。');
-          return !!await startWriting(writingRequest(intent,packet.text),discussion.chapter);
+          return !!await startWriting(intent,discussion.chapter,packet.text);
         }}/>}
       {projectHub && <ProjectHubModal mode={projectHub} project={project} onMode={setProjectHub} onCreate={createBook} onOpen={async root => { setProjectHub(null); await chooseAndOpen(root); }} onReveal={() => void api.revealProjectFolder(viewScope(project)).catch(error=>setNotice({kind:'error',text:errorMessage(error)}))} onRestore={async (entry:TrashSummary) => {
         const next=await changeProject(()=>api.restoreTrash(entry.id,viewScope(project)),false,{});

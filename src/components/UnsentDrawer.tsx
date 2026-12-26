@@ -17,7 +17,7 @@ function RetentionChoice({ policy, count }: { policy: UnsentRetention; count: nu
       </button>
       {error && <p role="alert">{error}</p>}
       <div id={id} hidden={!expanded}>
-        <p>只保留这部作品最近 24 份手填文字，发送或丢弃后移除。联网提问、选段和权限不保存。</p>
+        <p>只保留这部作品最近 24 份输入，含从讨论页带来的要求和讨论文字。发送或丢弃后移除。联网提问、选段和权限不保存。</p>
         <p>开启后写入本机的叙舟数据目录（未加密）。关闭会清除本机副本，当前窗口保留文字。</p>
         <button type="button" disabled={busy} onClick={() => void policy.setLocal(!local)}>
           {local ? '关闭并清除本机副本' : '开启本机暂存'}

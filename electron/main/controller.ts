@@ -247,7 +247,7 @@ export class WorkbenchController {
     const {response}=await dialog.showMessageBox({
       title:'未发送的文字',type:'question',
       message:exiting?'退出前，保留未发送的创作意图和补充吗？':'离开前，保留未发送的创作意图和补充吗？',
-      detail:'开启后，这部作品最近 24 份手填文字会暂存在这台电脑的叙舟数据目录，使用本地文件（未加密）。发送或丢弃后清除。不会自动交给助手，不保存选段、授权和联网提问。可在写作助手中关闭。',
+      detail:'开启后，这部作品最近 24 份输入（含从讨论页带来的文字）会暂存在这台电脑的叙舟数据目录，使用本地文件（未加密）。发送或丢弃后清除。不会自动交给助手，不保存选段、授权和联网提问。可在写作助手中关闭。',
       buttons:['开启本机暂存','返回作品',exiting?'不保留并退出':'不保留并离开'],
       defaultId:1,cancelId:1,noLink:true,
     });

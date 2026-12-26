@@ -222,7 +222,7 @@ export function IdeaRoom(props: Props) {
         {packet && <>
           <details><summary>预览会送出的材料</summary><p>{packet.text||'只用本次的写作要求。'}</p></details>
           {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
-          <p>现在只准备材料，不调用助手。{study?'每条要求会单独保留。':'到写作页再核对章节、修改范围和发送内容。随任务保存的要求可能进入作品记录。'}</p>
+          <p>现在只准备材料，不调用助手。{study?'每条要求会单独保留。':'要求和选中的讨论会放到本章的“未发送的文字”。打开本机暂存后可跨重启找回。发送前请核对范围，随任务保存的要求可能进入作品记录。'}</p>
           <div className="idea-row">
             <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
             {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}

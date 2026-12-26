@@ -1,8 +1,34 @@
 import { it, expect } from 'vitest';
 import { UnsentText } from '../src/lib/unsent-text';
+import { writingRequest } from '../src/shared/ideas';
 import type { ContextPack, ProjectFile } from '../src/shared/types';
 
 const path = 'manuscript/a.md';
+it('从讨论带到写作页后可以用原章身份找回整份原话，重复带入不复制，实际发送才清理', () => {
+  const book = new UnsentText(), reopen = new UnsentText(), moved = 'manuscript/b.md';
+  const text = writingRequest('不急着开门', '这一次保留那句话。');
+  book.retain([{path} as ProjectFile], { [path]: 'one' });
+  const row = book.fromDiscussion(path, text);
+  expect(book.fromDiscussion(path, text)).toBe(row);
+  expect(book.savedRows()).toEqual([{target:'one', text, role:'writer', mode:'continue', kind:'intent'}]);
+  reopen.retain([{path:moved} as ProjectFile], { [moved]: 'one' });
+  reopen.recover(book.savedRows());
+  const found = reopen.snapshot()[0];
+  expect(found).toMatchObject({path:moved, text});
+  reopen.onSubmission(path, 'writer', found)();
+  expect(reopen.snapshot()).toEqual([found]);
+  reopen.onSubmission(moved, 'writer', found)();
+  expect(reopen.snapshot()).toEqual([]);
+});
+it('带入讨论不静默挤掉已有的手填文字，超长时不带入', () => {
+  const book = new UnsentText();
+  expect(()=>book.fromDiscussion(path,'字'.repeat(200001))).toThrow(/20 万/);
+  for (let i=0; i<24; i++) book.fromDiscussion(path, '第'+i+'场');
+  const before = book.snapshot();
+  expect(()=>book.fromDiscussion(path,'另一场')).toThrow(/24/);
+  expect(book.snapshot()).toBe(before);
+  expect(book.fromDiscussion(path,'第0场')).toBe(before[23]);
+});
 const ask = { path, kind: 'intent', text: '帮我收短', role: 'writer', mode: 'compress' } as const;
 const note = { path, kind: 'note', text: ' 保留这句。 ', role: 'writer' } as const;
 const items = [{ id: 'n1', kind: 'author-note', content: '保留这句。', included: true }];
