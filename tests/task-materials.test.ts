@@ -1,4 +1,6 @@
 import { referencePreferences } from '../src/lib/agent-followup.js';
+import { decideStory } from '../electron/main/story.js';
+import { setContextItemIncluded } from '../src/lib/context-pack.js';
 import { writingBasis } from '../electron/main/agents/writing-basis';
 import { deliveryInstructions } from '../electron/main/agents/delivery';
 import { previewFor } from '../electron/main/agents/invocation';
@@ -43,6 +45,51 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+it('续写能指定一处没有提名的旧声音，正文和说明由原书重建，来源变化阻止旧稿交付', async () => {
+  const prior='manuscript/第一章.md';
+  const sample='可是我没带纸呀。';
+  const explanation='话到嘴边才忽然想起来。';
+  const current='屋里的钟响了。';
+  const saved=await project.readFile(prior);
+  const first=await project.writeFile(prior,sample,saved.hash);
+  await project.writeFile('manuscript/第二章.md','前一页的内容。');
+  await project.writeFile(filePath,current);
+  await decideStory(project,{action:'add',projectRoot:root,workId:project.activeManifest.activeWorkId,
+    draft:{filePath:prior,quote:sample,sourceHash:first.hash,category:'style-sample',subject:'老街',statement:explanation}});
+  const input:ContextRequest={role:'writer',mode:'continue',task:'再走一步',filePath,content:current,writePaths:[filePath]};
+  const pack=await context.build(input);
+  expect(pack.voiceChoices).toHaveLength(1);
+  expect(pack.selectedVoice).toBeUndefined();
+  const writer:AgentRunRequest={role:'writer',adapterId:'codex',mode:'continue',objective:input.task,scope:[filePath],writePaths:[filePath]};
+  expect(taskPrompt({...writer,contextPack:pack})).not.toContain(explanation);
+  const selectedVoice=pack.voiceChoices![0];
+  const pinned=await context.build(input,{...pack,selectedVoice,voiceChoices:[]});
+  expect(pinned.selectedVoice).toEqual(selectedVoice);
+  expect(pinned.readingBasis).toEqual({[prior]:first.hash});
+  expect(pinned.storyChoices).toEqual([{id:selectedVoice.id,subject:'老街',statement:explanation}]);
+  const prompt=taskPrompt({...writer,contextPack:pinned});
+  expect(prompt).toContain(sample);
+  expect(prompt).toContain(explanation);
+  expect(prompt).not.toContain(selectedVoice.id);
+  expect(prompt).not.toContain(selectedVoice.hash);
+  const group=pinned.items.find(i=>i.kind==='workbench-state')!;
+  expect(setContextItemIncluded(pinned,group.id,false).pack.selectedVoice).toBeUndefined();
+  const no=await context.build(input,{...pinned,omittedFactIds:[selectedVoice.id]});
+  expect(no.selectedVoice).toBeUndefined();
+  expect(taskPrompt({...writer,contextPack:no})).not.toContain(explanation);
+  expect((await context.build({...input,task:'换一个问题'},pinned)).selectedVoice).toBeUndefined();
+  expect((await context.build({...input,mode:'baseline'},pinned)).voiceChoices).toBeUndefined();
+  expect((await context.build(request,pinned)).voiceChoices).toBeUndefined();
+  expect((await context.build({...input,filePath:prior,content:sample,writePaths:[prior]})).voiceChoices).toBeUndefined();
+  await expect(context.build(input,{...pinned,selectedVoice:{...selectedVoice,id:'not-a-fact'}})).rejects.toThrow('范例');
+  await expect(context.build(input,{...pinned,selectedVoice:{...selectedVoice,hash:'other'}})).rejects.toThrow('范例');
+  const basis=writingBasis(project,{...writer,contextPack:pinned},()=>undefined)!;
+  await basis.verify();
+  await project.writeFile(prior,'这一页改了。',first.hash);
+  await expect(basis.verify()).rejects.toThrow('参考文件');
+  await expect(context.build(input,pinned)).rejects.toThrow('范例');
+  expect((await context.build(input)).voiceChoices).toBeUndefined();
+});
 it('长章选段只带相邻语境，保留全稿版本，不带无关文档与工作记录', async () => {
   await project.writeFile('manuscript/第二章.md', '这里是与本段无关的一段旧稿。');
   await project.writeFile('research/历史材料.md', '过往资料。');

@@ -8,7 +8,8 @@ import { reviewCost, previewSettingsChanged } from '../shared/review-policy';
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronRight, CircleAlert } from 'lucide-react';
 import { previewMaterial, decisionLabel } from '../shared/context-preview';
-import type { ContextPack, ContextItem, Settings } from '../shared/types';
+import type { ContextPack, ContextItem, Settings, StoryFact } from '../shared/types';
+import { usableFact } from '../shared/story';
 import { addAuthorContextNote, setContextItemIncluded } from '../lib/context-pack';
 import { chapterQuery } from '../shared/natural-sort';
 import { errorMessage, providers, efforts } from '../lib/format';
@@ -116,6 +117,7 @@ function materialTitle(row: ContextItem, chapterLabel: PathLabel) {
   return row.title.replace(/\.(?:md|markdown|txt)$/i, '');
 }
 type Props = {
+  facts?: StoryFact[];
   changedSource?: string;
   settings?: Settings;
   unsent?: UnsentText;
@@ -224,6 +226,42 @@ function MaterialRow({
     </div>
   );
 }
+function VoiceReference({ pack, facts, busy, update }: {
+  pack: ContextPack;
+  facts?: StoryFact[];
+  busy: boolean;
+  update(next: ContextPack): void;
+}) {
+  const name=useId();
+  const {chapterLabel}=useFileNames();
+  if (!pack.voiceChoices?.length && !pack.selectedVoice) return null;
+  const available=new Map(pack.voiceChoices?.map(row=>[row.id,row]));
+  const rows=(facts??[]).filter(f=>available.has(f.id) && f.category==='style-sample' && usableFact(f)
+    && f.evidence.length===1 && !f.evidence[0].turn && !f.evidence[0].sourceRemoved);
+  const chosen=pack.selectedVoice;
+  const active=rows.find(f=>f.id===chosen?.id);
+  const muted=pack.items.some(i=>i.kind==='workbench-state' && i.manual && !i.included);
+  if (!rows.length && !chosen) return null;
+  return <Disclosure className="context-card context-facts" label={chosen
+    ? '本次指定的声音 · '+(active?.subject??'请重选')
+    : '参考以前的声音 · '+rows.length+' 处'}>
+    {muted ? <p>本轮已排除故事记录。需要范例时，请先在材料列表里恢复这组记录。</p> : <>
+      <p>只在这次续写优先带上一处。其他记录仍会按本章需要选取。可在故事资料里把以前的原句记为“声音与文风”。</p>
+      <label>
+        <input type="radio" name={name} checked={!chosen} disabled={busy}
+          onChange={()=>update({...pack,selectedVoice:undefined})}/>
+        <span>不指定，按本章内容挑选</span>
+      </label>
+      {rows.map(f=><label key={f.id}>
+        <input type="radio" name={name} checked={chosen?.id===f.id} disabled={busy}
+          onChange={()=>update({...pack,selectedVoice:available.get(f.id)})}/>
+        <span><strong>{f.subject}</strong> · {chapterLabel(f.evidence[0].filePath)}
+          <br/><q>{f.evidence[0].quote}</q><br/>{f.statement}</span>
+      </label>)}
+    </>}
+  </Disclosure>;
+}
+
 function StoryChoices({
   pack,
   busy,
@@ -286,6 +324,7 @@ function StoryChoices({
 
 function Selection({
   pack,
+  facts,
   changedSource,
   settings,
   sending,
@@ -416,6 +455,7 @@ function Selection({
         </p>
       )}
       <Methods pack={pack} />
+      <VoiceReference pack={pack} facts={facts} busy={busy} update={next=>void build({pack:next})} />
       <StoryChoices pack={pack} busy={busy} update={(next) => void build({ pack: next })} />
       <Disclosure className="context-card context-task" keepMounted
         label={'本次任务与说明 · 另有 ' + pack.task.length.toLocaleString() + ' 字符'}>

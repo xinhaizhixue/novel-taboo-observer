@@ -1,6 +1,7 @@
 import type { ContextPack, ContextRequest, Passage, StoryFact } from '../../src/shared/types.js';
 import { factScope, readingEvidence, storyAt, placement } from '../../src/shared/story-range.js';
 import { factBasis } from './fact-basis.js';
+import { hashText } from './utils.js';
 import type { catalogMaterials } from './material-catalogue.js';
 import { openThread, usableFact } from '../../src/shared/story.js';
 
@@ -101,7 +102,7 @@ interface SelectionInput {
   input: ContextRequest;
   catalog: Pick<
     Awaited<ReturnType<typeof catalogMaterials>>,
-    'manuscriptOrder' | 'future' | 'futureReferences' | 'excluded'
+    'manuscriptFiles' | 'manuscriptOrder' | 'future' | 'futureReferences' | 'excluded'
   >;
   factRank: (fact: StoryFact) => Match;
   firstOccurrence: boolean;
@@ -168,7 +169,34 @@ export function storyMaterials({
     omitted.size && reusable?.previewed && reusable.storyChoices?.length
       ? new Set(reusable.storyChoices.map((row) => row.id))
       : undefined;
-  const choices = previous ? recommended.filter(({ fact }) => previous.has(fact.id)) : recommended;
+  // An author may point to one older, verified voice even if its speaker
+  // isn't named in this scene. Keep it out of short excerpts, future scenes,
+  // linked reviews and other books. Only ids and digests travel with the menu.
+  const cutoff = input.filePath ? manuscriptOrder.get(input.filePath) : undefined;
+  const available = input.role === 'writer' && input.mode === 'continue' && !input.passage &&
+    cutoff !== undefined && input.writePaths?.length === 1 && input.writePaths[0] === input.filePath
+    ? eligibleFacts.flatMap(row => {
+        const {fact} = row;
+        if (fact.category !== 'style-sample' || !usableFact(fact) || fact.evidence.length !== 1 ||
+            omitted.has(fact.id) || fact.evidence[0].turn) return [];
+        const citation = fact.evidence[0];
+        const index = manuscriptOrder.get(citation.filePath);
+        if (index === undefined || index >= cutoff || !citation.hash || citation.sourceRemoved) return [];
+        const file = catalog.manuscriptFiles[index];
+        if (file.unreadable || file.hash !== citation.hash) return [];
+        const hash = hashText(factBasis(fact, manuscriptOrder, input.filePath) + citation.hash);
+        return [{ row, citation, ref:{ id:fact.id, hash } }];
+      })
+    : [];
+  const wanted = reusable?.selectedVoice;
+  const muted = reusable?.items.some(i => i.kind === 'workbench-state' && i.manual && !i.included);
+  const asked = wanted && !muted && !omitted.has(wanted.id);
+  const chosen = asked ? available.find(x => x.ref.id === wanted.id && x.ref.hash === wanted.hash) : undefined;
+  if (asked && !chosen) throw Error('选定的声音范例或出处已变化。请取消指定，重新核对本轮材料。');
+  const automatic = previous ? recommended.filter(({ fact }) => previous.has(fact.id)) : recommended;
+  const choices = chosen
+    ? [chosen.row, ...automatic.filter(x=>x.fact.id!==chosen.ref.id)].slice(0,limit)
+    : automatic;
   const rankedFacts = choices.filter(({ fact }) => !omitted.has(fact.id));
   const relevantFacts = rankedFacts.map(({ fact }) => ({
     category: fact.category,
@@ -184,7 +212,7 @@ export function storyMaterials({
       (factScope(fact, manuscriptOrder, input.filePath, input.passage) ?? ''),
     evidence: readingEvidence(fact),
   }));
-  const reason =
+  const reason = chosen ? '这次指定的声音范例优先，其余记录按本章需要选取。' :
     matches > rankedFacts.length
       ? '匹配 ' +
         matches +
@@ -196,6 +224,8 @@ export function storyMaterials({
     const presented = new Set(
       rankedFacts.filter((_, index) => offeredFacts.includes(relevantFacts[index])).map(({ fact }) => fact.id)
     );
+    if (chosen && (!usedState || !presented.has(chosen.ref.id)))
+      throw Error('放不下指定的声音范例，请先减少本轮材料。');
     const storyChoices = choices
       .filter(({ fact }) => omitted.has(fact.id) || presented.has(fact.id))
       .map(({ fact }) => ({ id: fact.id, subject: fact.subject, statement: fact.statement }));
@@ -208,10 +238,13 @@ export function storyMaterials({
           )
         : [];
     return {
+      voiceChoices: available.length ? available.map(x=>x.ref) : undefined,
+      selectedVoice: chosen?.ref,
       storyChoices: storyChoices.length ? storyChoices : undefined,
       omittedFactIds: omitted.size ? Array.from(omitted) : undefined,
       factBasis: pins.length ? pins : undefined,
     };
   }
-  return { relevantFacts, reason, hasChoices: !!choices.length, metadata };
+  const voiceBasis = chosen && { [chosen.citation.filePath]: chosen.citation.hash! };
+  return { relevantFacts, reason, hasChoices: !!choices.length, metadata, voiceBasis };
 }

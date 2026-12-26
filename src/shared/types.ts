@@ -595,6 +595,10 @@ export interface ContextPack {
   readingBasis?: Record<string,string>;
   /** Local selection labels. Never include them in a model prompt or a task record. */
   storyChoices?:Array<{id:string; subject:string; statement:string}>;
+  /** Earlier voice references offered locally. Only the selected, rebuilt
+   * record can enter the story context. Neither field grants file access. */
+  voiceChoices?:MaterialBasis[];
+  selectedVoice?:MaterialBasis;
   omittedFactIds?:string[];
   factBasis?:MaterialBasis[];
   goalBasis?:MaterialBasis[];

@@ -1009,7 +1009,7 @@ export default function App() {
           onReview={() => selectNavigation('review')} onRoutes={() => selectNavigation('journey',true)} onStyle={()=>selectNavigation('style',true)} onStory={id=>selectNavigation('story',true,id)}
           onCompare={setComparison} onOpen={openFile} project={project} agents={agents} events={agentEvents} buffer={buffer} contextPack={contextPack} preset={agentPreset} onContext={setContextPack} preparingMaterials={!!contextPack&&contextPack.id===buildingPack}
           onSending={setSendingPack} onSent={id=>setContextPack(current=>current?.id===id?null:current)} onShowContext={() => setRightTab('context')} onRefresh={refresh} onReloadAgents={detectAgents} />),
-          context: (<ContextPanel changedSource={changedSource} settings={settings} unsent={unsent} draftPath={buffer?.path} key={buffer?.path} pack={contextPack}
+          context: (<ContextPanel changedSource={changedSource} settings={settings} unsent={unsent} draftPath={buffer?.path} key={buffer?.path} pack={contextPack} facts={project.facts}
           sending={!!contextPack&&sendingPack===contextPack.id} onBuild={rebuildPack} onBack={()=>setRightTab('agents')}/>)
         }}
       />

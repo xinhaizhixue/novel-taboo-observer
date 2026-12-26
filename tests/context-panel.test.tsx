@@ -5,7 +5,7 @@ import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { UnsentText } from '../src/lib/unsent-text';
 import { watchPreview } from '../src/lib/context-pack';
 import { ContextPanel } from '../src/components/ContextPanel';
-import type { ContextPack } from '../src/shared/types';
+import type { ContextPack, StoryFact } from '../src/shared/types';
 
 let root: Root, host: HTMLDivElement;
 function materials(): ContextPack {
@@ -45,6 +45,32 @@ function type(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, text);
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
+
+it('旧声音从本部资料取原话和理由，点选只提交对应引用，材料页可以撤回',async()=>{
+  const onBuild=vi.fn(async (_pack: ContextPack)=>{});
+  const ref={id:'a',hash:'revision'};
+  const fact:StoryFact={id:'a',subject:'窗下',status:'author-confirmed',statement:'读到最后才停一口气。',category:'style-sample',
+    evidence:[{filePath:'manuscript/第一章.md',quote:'一句话的出处。',hash:'h'}],updatedAt:'now'};
+  const facts=[fact,{...fact,id:'secret',subject:'不该展示的'}];
+  const pack={...materials(),mode:'continue' as const,items:[],voiceChoices:[ref]};
+  const show=async(p:ContextPack)=>act(async()=>root.render(<ContextPanel pack={p} facts={facts} onBuild={onBuild}/>));
+  await show(pack);
+  await act(async()=>host.querySelector<HTMLButtonElement>('.context-facts button')!.click());
+  expect(host.textContent).toContain(fact.statement);
+  expect(host.textContent).toContain(fact.evidence[0].quote);
+  expect(host.textContent).not.toContain('不该展示的');
+  const choose=async(index:number)=>act(async()=>host.querySelectorAll<HTMLInputElement>('.context-facts input')[index].click());
+  await choose(1);
+  const next=onBuild.mock.calls[0][0];
+  expect(next.selectedVoice).toEqual(ref);
+  expect(JSON.stringify(next)).not.toContain(fact.statement);
+  await show({...next,id:'again'});
+  expect(host.textContent).toContain('本次指定的声音 · 窗下');
+  await choose(0);
+  expect(onBuild.mock.calls[1][0].selectedVoice).toBeUndefined();
+  const stale=watchPreview({...next,readingBasis:{'manuscript/第一章.md':'old'}},[]);
+  expect(stale?.(null)).toBe('manuscript/第一章.md');
+});
 
 it('长列表先列已选，折叠时不挂载内容。按卷章定位勾选并等待后端刷新', async () => {
   const onBuild = vi.fn(async (_pack: ContextPack) => {});

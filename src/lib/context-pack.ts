@@ -25,6 +25,8 @@ export function setContextItemIncluded(
   );
   if (next.characters > next.budget)
     return { pack, error: `加入后将超过上下文预算 ${next.budget.toLocaleString()} 字符。请先排除其他内容。` };
+  if (!included && pack.selectedVoice && (target.kind === 'workbench-state' ||
+      (target.kind === 'manuscript' && pack.readingBasis?.[target.source]))) next.selectedVoice = undefined;
   return { pack: next };
 }
 
@@ -111,6 +113,10 @@ export function watchPreview(
   const moved = movedSource(pack.sourceKeys, identities);
   if (moved) return () => moved;
   const byName = new Map(files.map((file) => [file.path, file]));
+  for (const [name, hash] of Object.entries(pack.readingBasis ?? {})) {
+    const cited = byName.get(name);
+    if (!cited || cited.unreadable || (cited.hash && cited.hash !== hash)) return () => name;
+  }
   let active: ContextPack['items'][number] | undefined;
   for (const row of pack.items) {
     if (!row.included || !row.hash || !row.source.startsWith('manuscript/')) continue;

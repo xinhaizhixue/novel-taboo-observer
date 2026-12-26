@@ -370,6 +370,10 @@ export class ContextAssembler {
       else if (item.included && item.truncated && item.kind !== 'author-feedback')
         gaps.push(item.source + ' 只提供了节选。');
     }
+    const readingBasis = suggestion?.item.included ? suggestion.basis : undefined;
+    if (story.voiceBasis && readingBasis && Object.entries(story.voiceBasis)
+      .some(([path, hash])=>readingBasis[path] && readingBasis[path]!==hash))
+      throw Error('读稿建议和声音范例来自不同版本，请按现稿重新核对。');
     const inputHash = hashText(
       JSON.stringify([
         projectId,
@@ -384,6 +388,7 @@ export class ContextAssembler {
         [...writes],
         [...reads],
         gaps,
+        ...(story.voiceBasis ? [story.voiceBasis] : []),
         candidates
           .filter((item) => item.included)
           .map((item) => [
@@ -428,7 +433,7 @@ export class ContextAssembler {
           ? directions.goals.map(goalBasis)
           : undefined,
       stage: state.continueCard.stage,
-      readingBasis: suggestion?.item.included ? suggestion.basis : undefined,
+      readingBasis: story.voiceBasis ? { ...readingBasis, ...story.voiceBasis } : readingBasis,
       passage: input.passage,
       readPaths: [...reads],
       role: input.role,
