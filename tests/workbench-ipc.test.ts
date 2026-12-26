@@ -105,12 +105,15 @@ it('讨论只接受当前窗口与副本，三个接口逐项对应，拒绝普�
     pages:[{path:pathFromOtherWork,hash:'1'.repeat(64)}]};
   await expect(ideas.change(scope,book.revision,ask)).rejects.toThrow('当前作品');
   expect(bridge.invoke).toHaveBeenLastCalledWith('ideas:change',scope,book.revision,ask);
+  const other={...ask,pages:undefined,direction:{proposalId:'old',routeId:'a',text:'这不是当前部的走法'}};
+  await expect(ideas.change(scope,book.revision,other)).rejects.toThrow('走法已经变化');
   await expect(ideas.stop(scope,'stale')).rejects.toThrow('没有');
   expect(bridge.invoke).toHaveBeenLastCalledWith('ideas:stop',scope,'stale');
   expect((await ideas.read(scope)).turns).toEqual([]);
   registerIdeaChannels(desk,controller.project,()=>appWindow,true,true);
   const read=vi.spyOn(controller.project,'readFile');
   await expect(ideas.change({study:'trial'},'',ask)).rejects.toThrow('当前作品');
+  await expect(ideas.change({study:'trial'},'',other)).rejects.toThrow('走法已经变化');
   expect(read).not.toHaveBeenCalled();
 });
 

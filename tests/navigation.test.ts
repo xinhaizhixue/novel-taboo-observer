@@ -46,7 +46,7 @@ describe('navigation route decisions', () => {
 });
 
 import { readDirections, parseObject } from '../electron/main/agents/structured-result.js';
-import { directionMemo, nextScene } from '../src/shared/direction-notes.js';
+import { directionMemo, nextScene, directionExcerpt } from '../src/shared/direction-notes.js';
 import { authorInstruction } from '../src/shared/task-progress.js';
 import type { CreativeTask, NavigationProposal, AgentRunRequest } from '../src/shared/types.js';
 
@@ -98,7 +98,9 @@ it('作者组合时不默认强行写第一条开场，转大纲或续写也保�
     description: picked.pitch,
     authorDecision: plan.authorConstraints![0],
   } as CreativeTask;
-  for (const text of [directionMemo(book, picked), nextScene(book, picked), authorInstruction(old, book)]) {
+  expect(directionExcerpt(plan,'a')).toBeUndefined();
+  expect(directionExcerpt({...plan,status:'rejected'},'new')).toBeUndefined();
+  for (const text of [directionMemo(book, picked), nextScene(book, picked), authorInstruction(old, book), directionExcerpt(plan,'new')!.text]) {
     expect(text).toContain('只保留误导，不去码头。');
     expect(text).toContain('不要揭晓谁改了邮戳。');
     expect(text).not.toMatch(/抵达码头|追踪|知情同伴/);

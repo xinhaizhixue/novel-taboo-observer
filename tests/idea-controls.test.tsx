@@ -117,6 +117,22 @@ it.each([defaultScene,'留着这个结局。中间她为什么不走？'])('全�
   expect(props.onPrepare).not.toHaveBeenCalled();
   expect(api.change).toHaveBeenCalledTimes(1);
 });
+it('选一条走法可先读、再改问法，只发一次，后续不替作者携带或采用',async()=>{
+  const {props,api}=fixture();
+  const direction={proposalId:'p',routeId:'a',text:'还没选的走法 · 甲\n下一场甲'};
+  const scope={projectRoot:'/base',projectId:'x',workId:'m'};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope} seed="原始灵感" direction={direction}/>));
+  expect(value()).toContain('中间');
+  expect(document.body.textContent).toContain('下一场甲');
+  expect(api.change).not.toHaveBeenCalled();
+  await put(room,'这件事过后呢？');
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(scope,'',expect.objectContaining({author:'这件事过后呢？',direction,angle:'middle'}));
+  expect(document.body.textContent).not.toContain('下一场甲');
+  await put(room,'还有呢？');
+  await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[1][2]).not.toHaveProperty('direction');
+});
 it('新书无名也可先聊，建书只预填，不发送',async()=>{
   const {api}=fixture();
   vi.stubGlobal('ideas',api);

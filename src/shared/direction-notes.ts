@@ -8,6 +8,30 @@ export function mergedDirection(proposal?: NavigationProposal) {
   return (proposal?.selectedRouteIds?.length ?? 0) > 1;
 }
 
+export interface DirectionExcerpt { proposalId:string; routeId:string; text:string }
+export const directionRoom = 8000;
+
+/** The same excerpt appears in the discussion preview and on the wire. Never
+ * include unselected alternatives, or discarded hooks from a combination. */
+export function directionExcerpt(plan: NavigationProposal, routeId: string): DirectionExcerpt | undefined {
+  const route = plan.routes.find(r=>r.id===routeId);
+  if (!route || plan.status==='rejected' || (plan.status==='confirmed' && plan.selectedRouteId!==routeId)) return;
+  const merged = plan.status==='confirmed' && mergedDirection(plan);
+  const text = [
+    (plan.status==='confirmed' ? '目前选的方向' : '还没选的走法') + (merged ? ' · 作者的组合取舍' : ' · ' + route.title),
+    route.pitch,
+    ...(!merged ? [
+      route.firstChapterGoal && '眼下这场 · ' + route.firstChapterGoal,
+      ...futureBeats(route),
+      route.followUpImpact && '再往后 · ' + route.followUpImpact,
+      route.tradeoffs.length && '取舍 · ' + route.tradeoffs.join('、'),
+      route.risks.length && '疑处 · ' + route.risks.join('、'),
+    ] : []),
+    plan.authorConstraints?.length && '推演时提过的要求 · ' + plan.authorConstraints.join('　'),
+  ].filter(Boolean).join('\n');
+  return {proposalId:plan.id,routeId,text};
+}
+
 function futureBeats(route: StoryRoute) {
   return [
     route.causalChain.length ? '可选推进 · ' + route.causalChain.join(' → ') : '',

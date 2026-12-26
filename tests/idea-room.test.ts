@@ -12,6 +12,8 @@ import {
 import { parseBriefs } from '../src/shared/writing-study';
 import { ideaPrompt } from '../electron/main/agents/idea-partner';
 import { discussionWindow } from '../src/shared/discussion-window';
+import { directionExcerpt } from '../src/shared/direction-notes';
+import type { NavigationProposal } from '../src/shared/types';
 import { randomUUID } from 'node:crypto';
 import { Notebooks } from '../electron/main/study/notebooks';
 import { WritingWorkshop } from '../electron/main/study/workshop';
@@ -87,6 +89,29 @@ function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
 
+it('只拿眼前一条走法试中段，逐字核对再发送，旧方案不会在下次谈话或写作时当成作者的话', async()=>{
+  const {store,calls,file}=await fixture();
+  const r={id:'a',title:'尝试一',pitch:'候选甲',firstChapterGoal:'近期甲',tradeoffs:[],requiredSetup:[],risks:['风险甲'],causalChain:['起因甲','后果甲'],followUpImpact:'以后甲'};
+  const plan={id:'p',status:'pending',routes:[r,{...r,id:'b',title:'尝试二',pitch:'候选乙'}]} as NavigationProposal;
+  const get=async()=>[plan];
+  const direction=directionExcerpt(plan,r.id)!;
+  const task={...ask,angle:'middle',direction};
+  await expect(store.change(one,'',task)).rejects.toThrow('走法已经变化');
+  await expect(store.change(one,'',task,undefined,async()=>[{...plan,status:'confirmed',selectedRouteId:'a'}])).rejects.toThrow('走法已经变化');
+  await expect(store.change(one,'',{...task,direction:{...direction,text:'改了'}},undefined,get)).rejects.toThrow('走法已经变化');
+  expect(calls).toHaveLength(0);
+  const book=await store.change(one,'',task,undefined,get);
+  expect(calls[0].prompt).toContain(direction.text);
+  expect(calls[0].prompt).toContain('待检验的设想');
+  expect(calls[0].prompt).not.toContain('候选乙');
+  expect(book.turns[0]).toMatchObject({author:ask.author,direction:{hash:hashText(direction.text)},receipt:{promptVersion:'story-route-1'}});
+  const packed=ideaPacket(await store.read(one),'traces',true);
+  expect(packed.text).toContain('推演不代表作者决定');
+  expect(packed.text).not.toContain('候选甲');
+  expect(await readFile(file,'utf8')).not.toContain('候选甲');
+  await store.change(one,book.revision,ask);
+  expect(calls[1].prompt).not.toContain('候选甲');
+});
 it('连续讨论核对每个输入，摘记仅用于首章，真人和模型读者只看双方共同要求和各自前文',async()=>{
   const read={follow:'sample',edit:'touch',fatigue:'some'};
   const ballot=JSON.stringify({readOn:{left:'stop',right:'next'},assessment:{left:read,right:read},

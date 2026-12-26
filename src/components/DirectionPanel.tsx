@@ -1,5 +1,5 @@
 import { useNavigationNames } from '../lib/file-names';
-import { mergedDirection } from '../shared/direction-notes';
+import { directionExcerpt, directionRoom, mergedDirection, type DirectionExcerpt } from '../shared/direction-notes';
 import { viewScope } from '../shared/work-scope';
 import { useState } from 'react';
 import { Compass, Lightbulb, LoaderCircle } from 'lucide-react';
@@ -15,7 +15,7 @@ interface Props {
   onOpenPlan(route?: StoryRoute): void;
   onInspect(): void;
   onPlan(): void;
-  onTalk?():void;
+  onTalk?(route?: DirectionExcerpt):void;
   onNext(): void;
   onStuck(): void;
   onFollow(route: StoryRoute, chapter?: string): void;
@@ -49,6 +49,13 @@ function Proposal({ proposal, actions }: { proposal: NavigationProposal; actions
   const task = project.tasks.find((item) => item.id === proposal.resultTaskId);
   const [compareOthers, toggleComparison] = useState(false);
   const shown = selected && !compareOthers ? [selected] : proposal.routes;
+  function explore(route: StoryRoute) {
+    if (!actions.onTalk) return;
+    const excerpt = directionExcerpt(proposal,route.id);
+    if (!excerpt) return;
+    return excerpt.text.length > directionRoom ? <small>这条走法较长。可以摘一处带去讨论。</small> :
+      <button disabled={busy} onClick={()=>actions.onTalk?.(excerpt)}>拿这条路试想中段</button>;
+  }
   const decide = async (data: Omit<Decision, 'proposalId'>) => {
     if (busy) return;
     setBusy(true);
@@ -157,8 +164,9 @@ function Proposal({ proposal, actions }: { proposal: NavigationProposal; actions
                 )}
               </dl>
             </details>
-            {active && (
+            {active ? (
               <div className="route-choice">
+                {explore(route)}
                 <button disabled={busy} onClick={() => void decide({ decision: 'confirm', routeId: route.id })}>
                   采用这个方向
                 </button>
@@ -177,7 +185,7 @@ function Proposal({ proposal, actions }: { proposal: NavigationProposal; actions
                   </label>
                 )}
               </div>
-            )}
+            ) : selected===route && actions.onTalk ? <div className="route-choice">{explore(route)}</div> : null}
           </section>
         ))}
       </div>
@@ -287,7 +295,7 @@ export function DirectionPanel(props: Props) {
         </div>
       ) : (
         <div className="direction-actions">
-          {props.onTalk && <button onClick={props.onTalk}>接着聊想法</button>}
+          {props.onTalk && <button onClick={()=>props.onTalk?.()}>接着聊想法</button>}
           <button onClick={props.onNext}>
             <Compass size={16} />
             下一步写什么

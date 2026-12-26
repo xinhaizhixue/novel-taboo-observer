@@ -23,7 +23,7 @@ import { IdeaRoom } from './components/IdeaRoom';
 import { writingRequest } from './shared/ideas';
 import { manuscriptBody } from './shared/manuscript';
 import { TasksPanel } from './components/TasksPanel';
-import { directionMemo, nextScene } from './shared/direction-notes';
+import { directionMemo, nextScene, type DirectionExcerpt } from './shared/direction-notes';
 import { prepareTaskAction } from './lib/agent-task';
 import { CommentsPanel, type CommentActions } from './components/CommentsPanel';
 import { pinRecheck,revisionPlan } from './shared/recheck';
@@ -143,7 +143,7 @@ export default function App() {
   const [fileMove, setFileMove] = useState<(ProjectFile & {hash:string}) | null>(null);
   const [newWork, setNewWork] = useState<{ title: string; error: string; submitting: boolean } | null>(null);
   const [looseDraft,setLooseDraft]=useState<ImportPreview>();
-  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string}>();
+  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt}>();
   const opening=useRef(false);
   const [projectHub, setProjectHub] = useState<'home' | StartMode | null>(null);
 
@@ -903,7 +903,7 @@ export default function App() {
           onReview={()=>selectNavigation('review')} onTasks={()=>selectNavigation('tasks')} onAssist={()=>selectNavigation('agents')} onCompare={setComparison}
           onRetry={record=>void continueRun(record,true)}/>}
         {view==='journey' && <DirectionPanel project={project} onInspect={()=>selectNavigation('agents')} onPlan={planWithAgent} onOpenPlan={openStoryPlan}
-          onTalk={window.ideas ? ()=>talk({owner:bookKey}) : undefined}
+          onTalk={window.ideas ? direction=>talk({owner:bookKey,direction}) : undefined}
           onRefresh={refresh} onPrepare={prepareTask} onNext={()=>openAgent('navigator','考虑停笔处和未完成的事，给我下一个可以立刻动笔的选择。')}
           onStuck={()=>openAgent('architect','找出现在最难往下写的原因，比较几个能推进剧情的选择，说明各自的代价。')}
           onFollow={async(route,chapter)=>{
@@ -1025,6 +1025,7 @@ export default function App() {
       {importDraft}
       {window.ideas && discussion?.owner===bookKey && <IdeaRoom key={bookKey} scope={viewScope(project)}
         api={window.ideas} name={project.manifest.title}
+        direction={discussion.direction}
         seed={discussion.seed || project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'')}
         model={settings.agents.codexWriterModel}
         effort={['high','xhigh'].includes(settings.agents.writerReasoning)?'high':'medium'}

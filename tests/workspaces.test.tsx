@@ -378,8 +378,14 @@ it('首页能回到待选开篇，方向页直接看取舍，详细风险按需�
     [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('比较 2 种走法'))!.click()
   );
   expect(onRoutes).toHaveBeenCalledOnce();
-  await act(async () => root.render(createElement(DirectionPanel, { project: book } as never)));
+  const onTalk=vi.fn();
+  await act(async () => root.render(createElement(DirectionPanel, { project: book, onTalk } as never)));
   expect(host.querySelectorAll('.directions>section')).toHaveLength(2);
+  const explore=[...host.querySelectorAll('.directions button')].find(b=>b.textContent==='拿这条路试想中段') as HTMLButtonElement;
+  await act(async()=>explore.click());
+  expect(onTalk).toHaveBeenCalledWith({proposalId:'one',routeId:'a',text:expect.stringContaining('他把船票让给别人。')});
+  expect(onTalk.mock.calls[0][0].text).not.toContain('上岸');
+  expect(choice.status).toBe('pending');
   expect(host.textContent).toContain('要多等一天。可能误事。');
   expect(host.textContent).toContain('让他多等一天');
   expect(host.querySelector('.directions details:not([open])')?.textContent).toContain('错过');

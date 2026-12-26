@@ -3,6 +3,7 @@ import { ArrowRight, MessageCircle, SendHorizonal } from 'lucide-react';
 import { Modal } from './Modal';
 import { IdeaPages, type DiscussionShelf } from './IdeaPages';
 import type { IdeaPage } from '../shared/idea-pages';
+import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { errorMessage } from '../lib/format';
 import {
@@ -22,6 +23,7 @@ type Props = {
   api: IdeasApi;
   name: string;
   seed?: string;
+  direction?: DirectionExcerpt;
   model: string;
   effort: 'high' | 'medium';
   outline?: Outline;
@@ -46,6 +48,7 @@ function preview(book: IdeaState, mode: IdeaMode, intent: string) {
 }
 type Page = 'talk' | 'notes' | 'write';
 const tabs = { talk:'讨论', notes:'标记和线索', write:'准备动笔' };
+const tryMiddle='开头这件事过去以后，谁还会去做什么？试给我看中间最值得写的一场。要是写不长，也直说。';
 
 export function IdeaRoom(props: Props) {
   const { api, scope, onClose, model, effort, outline } = props;
@@ -53,10 +56,11 @@ export function IdeaRoom(props: Props) {
   const key = pendingKey(scope);
   const [page, view] = useState<Page>('talk');
   const [book,set] = useState<IdeaState>();
-  const [input,type] = useState(()=>savedText(key));
+  const [direction,selectDirection] = useState(()=>study ? undefined : props.direction);
+  const [input,type] = useState(()=>savedText(key) || (direction ? tryMiddle : ''));
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
   const [mode,selectMode] = useState<IdeaMode>('traces');
-  const [angle,focus] = useState<IdeaAngle>('talk');
+  const [angle,focus] = useState<IdeaAngle>(direction ? 'middle' : 'talk');
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
@@ -97,7 +101,7 @@ export function IdeaRoom(props: Props) {
       if(dead)return;
       set(b);
       fail('');
-      if(!b.turns.length && props.seed && !savedText(key)) type(props.seed);
+      if(!b.turns.length && props.seed && !props.direction && !savedText(key)) type(props.seed);
     }).catch(e=>{if(!dead)fail(errorMessage(e));});
     return ()=>{dead=true;};
   },[reload]);
@@ -125,7 +129,10 @@ export function IdeaRoom(props: Props) {
     try {
       const next=await api.change(scope,book.revision,action);
       set(next);
-      if(ask){draft('');selectPages([]);}
+      if(ask){
+        draft('');selectPages([]);
+        if(direction){selectDirection(undefined);focus('talk');}
+      }
       return true;
     } catch(e){
       fail(errorMessage(e));
@@ -194,6 +201,14 @@ export function IdeaRoom(props: Props) {
         <fieldset className="idea-compose" disabled={active}>
           {nextLine && <button onClick={()=>draft(nextLine)} disabled={!!input}>填入提纲第 {book.turns.filter(t=>t.answer).length+1} 句</button>}
           {!matches && <p role="alert">实际讨论与选入的提纲有差异，请先核对。</p>}
+          {direction && <div className="idea-page">
+            <details><summary>{direction.text.split('\n')[0]} · 仅本轮，不改变选择</summary><p>{direction.text}</p></details>
+            <button onClick={()=>{
+              selectDirection(undefined);
+              if(input===tryMiddle)draft('');
+              if(angle==='middle')focus('talk');
+            }}>移除这条走法</button>
+          </div>}
           {!study && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
             <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load}/>}
           {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
@@ -205,12 +220,13 @@ export function IdeaRoom(props: Props) {
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上眼前这段</button>}
             <button className="primary" disabled={stale || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
+              ...(direction ? {direction} : {}),
               ...(pages.length ? {pages:pages.map(({path,hash})=>({path,hash}))} : {}),
             })}>
               <SendHorizonal size={16}/> 发给搭档
             </button>
           </div>
-          <small>一次发送用一次 Codex 请求，带上未停用的讨论和标记{pages.length ? '及这次选读的正文' : ''}。不会自行查书或修改正文。</small>
+          <small>一次发送用一次 Codex 请求，带上未停用的讨论和标记{direction ? '、这条走法' : ''}{pages.length ? '及这次选读的正文' : ''}。不会自行查书或修改正文。</small>
           <details><summary>这次会带上什么</summary>
             <small>Codex CLI · {model || '默认模型'} · {effort==='high'?'深入':'适中'}</small>
             <p>{previewDiscussion(book,input.trim())}</p>

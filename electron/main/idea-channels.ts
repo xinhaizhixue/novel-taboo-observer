@@ -3,6 +3,8 @@ import type { IdeaScope } from '../../src/shared/ideas.js';
 import type { IdeaStore } from './ideas.js';
 import type { ProjectService } from './project.js';
 import { hashText } from './utils.js';
+import { scopedJournal } from './relocation.js';
+import { reduceEvents } from './project-journal.js';
 
 export function registerIdeaChannels(
   desk: IdeaStore,
@@ -42,8 +44,17 @@ export function registerIdeaChannels(
         ownerOf(scope);
         return page;
       };
+      const plans = 'study' in scope ? undefined : async () => {
+        ownerOf(scope);
+        // Resolve the visible proposal without collecting other manuscripts.
+        const store=project.eventStore;
+        const events=await store.view();
+        ownerOf(scope);
+        if(store!==project.eventStore)throw Error('作品已切换，请重新选择走法。');
+        return reduceEvents(scopedJournal(events,project.activeManifest).rows).proposals;
+      };
       const result = method === 'read' ? await desk.read(owner) :
-        await desk.change(owner, args[0] as string, args[1], chapter);
+        await desk.change(owner, args[0] as string, args[1], chapter, plans);
       ownerOf(scope);
       return result;
     });

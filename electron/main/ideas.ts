@@ -4,6 +4,8 @@ import {
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
 import { manuscriptPath, pageCount, pageRoom, resolvePages, type IdeaFileReader } from '../../src/shared/idea-pages.js';
+import { directionExcerpt, directionRoom } from '../../src/shared/direction-notes.js';
+import type { NavigationProposal } from '../../src/shared/types.js';
 import { answerFormat, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer } from './agents/idea-partner.js';
 import { independentTurn } from './agents/isolated-turn.js';
 import type { AgentAdapter } from './agents/adapter.js';
@@ -20,6 +22,8 @@ const markId = z.string().regex(/^pin-[a-f0-9-]{36}$/);
 const turnId = z.string().regex(/^talk-[a-f0-9-]{36}$/);
 const author = z.string().trim().min(1).max(6000);
 const page = z.object({ path: z.string().refine(manuscriptPath), hash: key }).strict();
+const routeIds = { proposalId:z.string().min(1).max(128), routeId:z.string().min(1).max(128) };
+const direction = z.object({...routeIds, text:z.string().min(1).max(directionRoom)}).strict();
 const pin = z.object({
   id: z.union([markId, z.literal('')]), turn: turnId,
   source: z.enum(['author','reply','clue']), quote: z.string().trim().min(1).max(2000),
@@ -30,6 +34,7 @@ const action = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(angles)),
     pages: z.array(page).min(1).max(pageCount).optional(),
+    direction:direction.optional(),
     model: z.string().trim().max(200).regex(/^(?:[\w][\w.:/+-]*)?$/), effort: z.enum(['medium','high']),
   }).strict(),
   z.object({ type: z.literal('mark'), pin }).strict(),
@@ -40,6 +45,7 @@ const action = z.discriminatedUnion('type', [
 const turn = z.object({
   id: turnId, at: z.string(), author, angle: z.enum(keys(angles)), answer: answerFormat.optional(),
   pages: z.array(page.extend({ characters: z.number().int().positive().max(pageRoom) })).min(1).max(pageCount).optional(),
+  direction:z.object({...routeIds, title:z.string().max(160), hash:key}).strict().optional(),
   hidden: z.boolean().optional(), problem: z.string().optional(),
   receipt: z.object({
     id: z.string(), state: z.enum(['running', 'failed', 'completed', 'interrupted', 'cancelled']),
@@ -113,7 +119,8 @@ export class IdeaStore {
     if (!turnId || this.active?.owner !== owner || this.active.turn !== turnId) throw Error('没有这轮正在进行的讨论。');
     this.active.controller.abort();
   }
-  async change(owner: string, revision: string, input: unknown, read?: IdeaFileReader): Promise<IdeaState> {
+  async change(owner: string, revision: string, input: unknown, read?: IdeaFileReader,
+    plans?:()=>Promise<NavigationProposal[]>): Promise<IdeaState> {
     if (this.active) throw Error('还有一轮讨论没有结束。');
     const parsed = action.safeParse(input);
     if (!parsed.success) throw Error('请检查文字长度、引用和标记的适用范围。');
@@ -149,8 +156,18 @@ export class IdeaStore {
           break;
         case 'ask': {
           const pages = await resolvePages(a.pages ?? [], read);
-          const prompt = ideaPrompt(book, a.author, a.angle, pages);
+          if (a.direction) {
+            const {proposalId,routeId,text}=a.direction;
+            const proposal=(await plans?.())?.find(p=>p.id===proposalId);
+            if (!proposal || directionExcerpt(proposal,routeId)?.text!==text)
+              throw Error('这条走法已经变化，请回到故事方向核对后再聊。');
+          }
+          const prompt = ideaPrompt(book, a.author, a.angle, pages, a.direction?.text);
           const t: IdeaTurn = { id: uid('talk'), at: now(), author: a.author, angle: a.angle };
+          if (a.direction) {
+            const {proposalId,routeId,text}=a.direction;
+            t.direction={proposalId,routeId,title:text.split('\n')[0].slice(0,160),hash:hashText(text)};
+          }
           if (pages.length) t.pages = pages.map(({path,hash,text}) => ({path,hash,characters:text.length}));
           this.active.turn = t.id;
           book.turns.push(t);
@@ -160,7 +177,7 @@ export class IdeaStore {
               {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: 'architect', model: a.model, effort: a.effort,
-                stage: angles[a.angle], version: pages.length ? 'story-talk-pages-2' : ideaVersion, schema: ideaSchema, prompt,
+                stage: angles[a.angle], version: a.direction ? 'story-route-1' : pages.length ? 'story-talk-pages-2' : ideaVersion, schema: ideaSchema, prompt,
               },
               raw => { t.answer = readIdeaAnswer(raw); },
               async r => {
