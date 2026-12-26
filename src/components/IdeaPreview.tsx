@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** Keep newlines and selections exact. Some native text readers expose just
  * the start of a long static text node, even if the screen shows the end. */
@@ -7,8 +7,9 @@ export function ReadableWords({ text }: { text: string }) {
   return <>{text.match(/[^\n]{1,240}\n?|\n/gu)?.map((line,i)=><span key={i}>{line}</span>)}</>;
 }
 
-export function IdeaPreview({ text, empty, title, hint, omitted, shortened }: {
+export function IdeaPreview({ text, empty, title, hint, omitted, shortened, missing }: {
   text: string;
+  missing?(term: string): ReactNode;
   empty?: string;
   title: string;
   hint?: string;
@@ -19,12 +20,13 @@ export function IdeaPreview({ text, empty, title, hint, omitted, shortened }: {
     <summary>{title}</summary>
     {hint && <small>{hint}</small>}
     {omitted !== undefined && <small>旧讨论省略 {omitted} 轮，只带你的话 {shortened} 轮。</small>}
-    <FindWords text={text} empty={empty}/>
+    <FindWords text={text} empty={empty} missing={missing}/>
   </details>;
 }
 
-export function FindWords({ text, empty, manuscript = false }: {
+export function FindWords({ text, empty, manuscript = false, missing }: {
   text: string;
+  missing?(term: string): ReactNode;
   empty?: string;
   manuscript?: boolean;
 }) {
@@ -61,6 +63,7 @@ export function FindWords({ text, empty, manuscript = false }: {
         <button type="button" onClick={()=>next(1)}>往后找</button>
       </>}
     </div>
+    {term && !count && missing?.(term)}
     <p tabIndex={0} aria-label={manuscript ? '选来对照的保存稿' : '带上的讨论和标记'}>{start === undefined
       ? <ReadableWords text={text || empty || ''}/>
       : <><ReadableWords text={text.slice(0,start)}/><mark ref={place}>{term}</mark><ReadableWords text={text.slice(start+term.length)}/></>}</p>

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { IdeaRoom } from '../src/components/IdeaRoom';
 import { IdeaPreview } from '../src/components/IdeaPreview';
+import { places } from '../src/components/KeepWords';
 import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
 import { StartBook } from '../src/components/Welcome';
 import type { IdeaState, IdeasApi } from '../src/shared/ideas';
@@ -94,6 +95,62 @@ function fixture(){
   };
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
+it('讨论摘记漏掉喜欢的原话时，查到和确定留下是两次操作，换书不沿用选法',async()=>{
+  const {props,api}=fixture();
+  const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1',localCopyId:'this'};
+  const open=async(workId:string,key:string)=>{
+    await act(async()=>root.render(<IdeaRoom {...props} key={key} scope={{...scope,workId}}/>));
+    await click('准备动笔');
+  };
+  const preview=()=>document.querySelector('.idea-write details p')!.textContent;
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope}/>));
+  await put(room,'先聊第一句');
+  await click('发给搭档');
+  await click('准备动笔');
+  await click('带上我的话和搭档摘记');
+  await open('work-1','reopen');
+  expect(preview()).toContain('先聊第一句');
+  expect(preview()).not.toContain('还可以');
+  expect(document.body.textContent).toContain('有 1 轮搭档没留摘记');
+  const field=document.querySelector('.idea-preview input')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'还可以');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await click('回本书讨论找原话');
+  expect(document.querySelector('.idea-recall')?.textContent).toContain('还可以再想想。');
+  await click('挑一句留下');
+  expect(api.change).toHaveBeenCalledTimes(1);
+  expect(preview()).not.toContain('还可以');
+  await put('.idea-quote textarea','还可以再');
+  await click('保存标记');
+  expect(preview()).toContain('喜欢，未定');
+  expect(preview()).toContain('还可以再');
+  expect(preview()).not.toContain('还可以再想想');
+  expect(document.querySelector('.idea-recall')).toBeNull();
+  await click('只带我的标记');
+  await open('work-1','again');
+  expect(preview()).not.toContain('先聊第一句');
+  const text=preview();
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith(defaultScene,expect.objectContaining({text}),'chosen');
+  await open('work-2','other');
+  expect(preview()).toContain('还可以再想想。');
+});
+
+it('从原话找回时排除隐藏轮、停用原句和跨过停用处拼接的词，保留真正的出处',()=>{
+  const live={id:'a',at:'x',angle:'talk' as const,author:'旧话',answer:{
+    reply:'旧话没有了后半段',clues:[{kind:'scene' as const,text:'换个办法'}],
+  }};
+  const b:IdeaState={revision:'x',turns:[live,{...live,id:'b',hidden:true},{...live,id:'c',answer:undefined}],
+    pins:[{id:'p',turn:'a',source:'reply',quote:'没有了',reason:'',scope:'once',kind:'love',paused:true,person:''}]};
+  expect(places(b,'没有了')).toEqual([]);
+  expect(places(b,'话后')).toEqual([]);
+  expect(places(b,'旧话').map(x=>x.source)).toEqual(['reply','author']);
+  expect(places(b,'后半段')[0].left).toBe('');
+  expect(places(b,'办法')[0]).toMatchObject({turn:'a',source:'clue',left:'换个'});
+});
+
 it('单独试一条标记，预览先于发送，不夹带或清空常规输入',async()=>{
   const {props,api}=fixture();
   const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1'};

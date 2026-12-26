@@ -8,6 +8,7 @@ import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
 import { ReadBesideIdea } from './ReadBesideIdea';
 import { IdeaPreview } from './IdeaPreview';
+import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
   angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
@@ -62,7 +63,7 @@ export function IdeaRoom(props: Props) {
   const [direction,selectDirection] = useState(()=>study ? undefined : props.direction);
   const [input,type] = useState(()=>savedText(key) || (direction ? tryMiddle : ''));
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
-  const [mode,selectMode] = useState<IdeaMode>('traces');
+  const [mode,selectMode] = useState<IdeaMode>(()=> study ? 'traces' : rememberMode(savedText(key+'.mode')));
   const [angle,focus] = useState<IdeaAngle>(direction ? 'middle' : 'talk');
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
@@ -265,7 +266,8 @@ export function IdeaRoom(props: Props) {
         </label>
         {study && <small>多章请用单独一行 --- 分隔，先封存，之后再选择写法和审阅。</small>}
         <div className="idea-row">
-          <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
+          {study ? <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
+            : <CarryDiscussion book={book} mode={mode} set={v=>{selectMode(v);save(key+'.mode',v);}}/>}
           {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</small>}
           {packet && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
             <small>长谈优先保留你的原话和这次提到的内容。请核对“就这么写”之类的回应还指不指得清，重要的话可以先标记。</small>}
@@ -273,6 +275,7 @@ export function IdeaRoom(props: Props) {
         {error && <p role="alert">{error}</p>}
         {packet && <>
           <IdeaPreview title="预览会送出的材料" text={packet.text} empty="只用本次的写作要求。"
+            missing={study ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision])} term={term} book={book} mark={mark}/>}
             hint="这里只列出将随要求一起带过去的讨论和标记。"/>
           {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
           {props.onPlan && packet.text && <small>{packet.oneTime.length ?
