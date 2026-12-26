@@ -909,6 +909,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 :is(.review-report,.comment-sources) .evidence-file {display: block; margin-bottom: 4px; }
 :is(.review-report,.comment-sources) blockquote button { overflow-wrap: anywhere; text-align:left; max-width:100%; display: block; color: var(--accent-2); background: transparent; border:0; padding:4px 0; font-weight:500; cursor:pointer; text-decoration:underline; text-underline-offset:3px; margin-bottom: 4px; }
 .scene-chapter {padding:12px 4px 6px;overflow-wrap:anywhere}
+.review-questions article {padding:0 4px 10px;overflow-wrap:anywhere}
+.review-questions article + article {border-top:1px solid var(--line)}
+.review-questions article p {margin:6px 0;color:var(--detail)}
+.review-questions article b {color:var(--ink)}
+.review-questions article > .disclosure > .disclosure-trigger {font-size:13px}
 .scene-chapter + .scene-chapter {border-top:1px solid var(--line);margin-top:8px}
 .scene-chapter > p {margin:5px 0 12px;color:var(--detail)}
 .reading-scene {padding:10px 0;container-type:inline-size}

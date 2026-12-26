@@ -5,7 +5,8 @@ import { expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { ReviewPanel } from '../src/components/ReviewPanel';
 import { DEFAULT_SETTINGS } from '../src/shared/constants';
 import type { ObserverComment, ProjectState } from '../src/shared/types';
-import { evidenceBack, type ReviewVisit } from '../src/lib/evidence-navigation';
+import { evidenceBack, restoreEvidenceFocus, type ReviewVisit } from '../src/lib/evidence-navigation';
+import { readingQuestions } from '../src/lib/reading-questions';
 import { pinRecheck } from '../src/shared/recheck';
 import { readingFixture } from './reading-fixture';
 import { ReviewEvidence } from '../src/components/ReviewEvidence';
@@ -462,4 +463,78 @@ it('初读中有依据和读者设想分开显示，旧报告不冒称已区分�
   scene.readerInference = '';
   await render();
   expect(group.textContent).not.toContain('读时推想');
+});
+
+it('按同章同句对看初读和复核，保留正文、复核和旁证的原始返回位置', async () => {
+  const report = readingFixture([first, second]);
+  const quote = '往哪儿去？';
+  for (const page of report.coldReading!.readings) {
+    page.frictions.push({ quote, difficulty: '谁在问', suggestion: '添个称呼' });
+  }
+  report.coldResolutions = [
+    { filePath: second, quote, decision: 'dismiss', reason: '前面提了名字', evidence: [{ filePath: first, quote: '她先招呼了。' }] },
+    { filePath: first, quote, decision: 'retain', reason: '两人都在场' },
+  ];
+  await act(async () => root.render(<ReviewEvidence report={report} onOpen={vi.fn()} onTrace={trace} />));
+  const list = container.querySelector<HTMLElement>('.review-questions')!;
+  const cards = list.querySelectorAll('article');
+  expect(list.querySelector('button')!.textContent).toContain('初读的 2 处疑问与复核');
+  expect(cards[0].textContent).toContain('保留意见');
+  expect(cards[0].textContent).toContain('两人都在场');
+  expect(cards[0].textContent).not.toContain('前面提了名字');
+  expect(cards[1].textContent).toContain('复核 · 已排除');
+  expect(cards[1].querySelector('[data-evidence="friction-1-0"]')!.textContent).toContain('前面提了名字');
+  expect(cards[1].querySelectorAll('blockquote')).toHaveLength(2);
+  expect(cards[1].querySelector('[data-evidence="decision-0"]')).toBeTruthy();
+  await act(async () => restoreEvidenceFocus(container, 'counter-0-0'));
+  const counter = cards[1].querySelector<HTMLButtonElement>('[data-evidence="counter-0-0"] button')!;
+  expect(document.activeElement).toBe(counter);
+  expect(counter.closest('[hidden]')).toBeNull();
+  expect(cards[1].querySelector('.disclosure:last-child [data-reveal-panel]')?.hasAttribute('hidden')).toBe(true);
+  await act(async () => counter.click());
+  expect(trace).toHaveBeenCalledWith(expect.objectContaining({ filePath: first, hash: 'current', point: 'counter-0-0' }));
+  await act(async () => restoreEvidenceFocus(container, 'decision-1'));
+  expect(document.activeElement).toBe(cards[0].querySelector('[data-evidence="decision-1"]'));
+  await act(async () => cards[1].querySelector<HTMLButtonElement>('blockquote button')!.click());
+  expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({ filePath: second, point: 'friction-1-0', quote }));
+});
+
+it('同章同句多处、只重合部分和缺复核的疑点不配对，原记录各出现一次', async () => {
+  const report = readingFixture([first]);
+  const page = report.coldReading!.readings[0];
+  page.frictions = ['等等。', '等等。', '走。', '好。', '嗯。'].map((quote, i) => ({
+    quote, difficulty: '第一遍' + i, suggestion: '',
+  }));
+  report.coldResolutions = ['等等。', '走。', '走。', '那就好。'].map((quote, i) => ({
+    filePath: first, quote, decision: 'dismiss', reason: '第二遍' + i,
+  }));
+  report.status = 'incomplete';
+  const {pairs, separate} = readingQuestions(report);
+  expect(pairs.every(row => !row.decision)).toBe(true);
+  expect(separate).toHaveLength(4);
+  await act(async () => root.render(<ReviewEvidence report={report} onOpen={vi.fn()} />));
+  const list = container.querySelector('.review-questions')!;
+  expect(list.querySelectorAll('article')).toHaveLength(9);
+  expect(list.textContent?.match(/无法单独对应/g)).toHaveLength(5);
+  expect(list.textContent).toContain('单列的复核原句');
+  expect(list.textContent).not.toContain('已排除');
+  expect(list.textContent?.match(/待核对/g)).toHaveLength(4);
+  expect(new Set(Array.from(list.querySelectorAll('[data-evidence]'), row => row.getAttribute('data-evidence'))).size).toBe(9);
+});
+
+it('复核有缺项不替作者确认，旧报告缺初读仍可读复核原句', async () => {
+  const report = readingFixture([first]);
+  const quote = '听见啦。';
+  report.coldReading!.readings[0].frictions = [{ quote, difficulty: '听见谁', suggestion: '不改' }];
+  report.coldResolutions = [{ filePath: first, quote, decision: 'author-choice', reason: '留白',
+    choice: { commentId: 'x', messageId: 'y', evidenceIndex: 0, hash: 'abc' } }];
+  report.status = 'incomplete';
+  const render = () => act(async () => root.render(<ReviewEvidence report={report} onOpen={vi.fn()} />));
+  await render();
+  expect(container.querySelector('.review-questions')?.textContent).toContain('复核 · 待核对');
+  expect(container.textContent).not.toContain('尊重作者取舍');
+  delete report.coldReading;
+  await render();
+  expect(container.querySelector('.review-questions')?.textContent).toContain('复核时引用的原句');
+  expect(container.querySelector('[data-evidence="decision-0"]')?.textContent).toContain('留白');
 });

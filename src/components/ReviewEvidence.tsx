@@ -1,7 +1,8 @@
 import { useFileNames, type PathLabel } from '../lib/file-names';
 import type { SpeechReference } from '../shared/dialogue';
 import { Disclosure } from './Disclosure';
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { readingQuestions } from '../lib/reading-questions';
 import type { ReviewEvidence as Evidence, ReviewReport } from '../shared/types';
 import { REVIEW_DIMENSIONS } from '../shared/constants';
 import { evidenceTarget, type TraceEvidence } from '../lib/evidence-navigation';
@@ -63,6 +64,32 @@ export function ReviewEvidence({
       {children}
     </Reference>
   );
+  const { pairs, separate } = readingQuestions(report);
+  const finished = report.status === 'findings' || report.status === 'clear';
+  const conclusion = (row: (typeof separate)[number]) => {
+    const decided = finished && row.decision === 'author-choice' && row.choice;
+    const label = !finished ? '待核对' : decided ? '尊重作者取舍' : row.decision === 'retain'
+      ? '保留意见' : row.decision === 'dismiss' ? '已排除' : '待核对';
+    return (
+      <p>
+        <b>复核 · {label}</b>　{row.reason}
+        {decided && (
+          <small className="reading-choice">
+            当时的决定　
+            {comments
+              ?.find((note) => note.id === decided.commentId)
+              ?.messages.find((m) => m.id === decided.messageId && m.source === 'author')
+              ?.body ?? '原记录暂不可用'}
+          </small>
+        )}
+      </p>
+    );
+  };
+  const basis = (row: (typeof separate)[number]) => row.evidence?.length ? (
+    <Disclosure keepMounted label={'看复核用的 ' + row.evidence.length + ' 处原文'}>
+      {row.evidence.map((item, j) => ref('counter-' + row.index + '-' + j, item))}
+    </Disclosure>
+  ) : null;
   return (
     <div className="review-detail">
       {report.writingRequirements && (
@@ -126,8 +153,43 @@ export function ReviewEvidence({
           ))}
         </Disclosure>
       )}
+      {(pairs.length > 0 || separate.length > 0) && (
+        <Disclosure keepMounted className="review-questions"
+          label={pairs.length ? '初读的 ' + pairs.length + ' 处疑问' + (report.coldResolutions?.length ? '与复核' : '') : '复核时引用的原句'}>
+          {pairs.map(({ question, decision }) => {
+            const point = 'friction-' + question.chapter + '-' + question.index;
+            return (
+              <article key={point}>
+                {ref(point, question, <>
+                  <p><b>初读</b>　{question.difficulty}</p>
+                  {decision ? (
+                    <div tabIndex={-1} data-evidence={'decision-' + decision.index}>
+                      {conclusion(decision)}
+                    </div>
+                  ) : (
+                    <small>这处引句无法单独对应复核结果{separate.length ? '，可看下方单列的原句' : ''}。</small>
+                  )}
+                </>)}
+                {decision && basis(decision)}
+                {question.suggestion && (
+                  <Disclosure keepMounted label="初读时想到的改法">
+                    <p>{question.suggestion}</p>
+                  </Disclosure>
+                )}
+              </article>
+            );
+          })}
+          {pairs.length > 0 && separate.length > 0 && <b>单列的复核原句</b>}
+          {separate.map((row) => (
+            <article key={'decision-' + row.index}>
+              {ref('decision-' + row.index, row, conclusion(row))}
+              {basis(row)}
+            </article>
+          ))}
+        </Disclosure>
+      )}
       {!!report.coldReading?.readings.length && (
-        <Disclosure keepMounted className="review-scene-map" label={<>第一遍盲读 · 场景与疑点</>}>
+        <Disclosure keepMounted className="review-scene-map" label={<>第一遍盲读 · 场景与对白</>}>
           {report.coldReading.readings.map((reading, c) => (
             <div className="scene-chapter" key={reading.filePath}>
               <b>{fileTitle(reading.filePath)}</b>
@@ -175,51 +237,7 @@ export function ReviewEvidence({
                   { turns, index: i }
                 )
               )}
-              {reading.frictions.map((item, i) =>
-                ref(
-                  'friction-' + c + '-' + i,
-                  { filePath: reading.filePath, quote: item.quote },
-                  <>
-                    <p>{item.difficulty}</p>
-                    <p>{item.suggestion}</p>
-                  </>
-                )
-              )}
             </div>
-          ))}
-          {report.coldResolutions?.map((row, i) => (
-            <Fragment key={'decision-' + i}>
-              {ref(
-                'decision-' + i,
-                row,
-                <p>
-                  <b>
-                    {row.decision === 'author-choice' &&
-                    row.choice &&
-                    ['findings', 'clear'].includes(report.status)
-                      ? '尊重作者取舍'
-                      : row.decision === 'retain'
-                      ? '保留意见'
-                      : row.decision === 'dismiss' && ['findings', 'clear'].includes(report.status)
-                      ? '已排除'
-                      : '待核对'}
-                  </b>
-                  　{row.reason}
-                  {row.choice &&
-                    row.decision === 'author-choice' &&
-                    ['findings', 'clear'].includes(report.status) && (
-                      <small className="reading-choice">
-                        当时的决定　
-                        {comments
-                          ?.find((note) => note.id === row.choice!.commentId)
-                          ?.messages.find((m) => m.id === row.choice!.messageId && m.source === 'author')
-                          ?.body ?? '原记录暂不可用'}
-                      </small>
-                    )}
-                </p>
-              )}
-              {row.evidence?.map((item, j) => ref('counter-' + i + '-' + j, item))}
-            </Fragment>
           ))}
         </Disclosure>
       )}
