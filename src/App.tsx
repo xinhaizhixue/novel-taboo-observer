@@ -1097,7 +1097,7 @@ export default function App() {
       {submissionOpen && <SubmissionDialog project={project} refresh={refresh}
         onOpen={file=>void openFile(file)} onClose={()=>setSubmissionOpen(false)}
         onReview={()=>selectNavigation('review')} onStory={()=>selectNavigation('story',true)}/>}
-      {buffer && !buffer.conflict && recoveryOpen && <RecoveryDialog key={buffer.projectRoot + buffer.path}
+      {buffer && !buffer.conflict && recoveryOpen && <RecoveryDialog key={bookKey + buffer.path} records={project.agentTasks}
         preselect={typeof recoveryOpen==='object'?recoveryOpen:undefined}
         buffer={buffer} locked={writerOwnsCurrentBuffer} onClose={() => setRecoveryOpen(false)}
         onRestore={async (baseline, content) => {

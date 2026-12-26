@@ -252,7 +252,7 @@ export function RunCard({
             {writer && record.state === 'kept' && trial?.stored && !trial.adopt && !record.retiredScope &&
               !record.removedFiles?.length && trialPath && trialPath.startsWith('manuscript/') &&
               trialPath === options.buffer?.path && options.onCompareTrial && (
-                <button onClick={() => options.onCompareTrial?.({path: trialPath,
+                <button onClick={() => options.onCompareTrial?.({path: trialPath, runId: record.id,
                   originalHash: trial.originalHash, candidateHash: trial.candidateHash})}>
                   对照另存的试改
                 </button>

@@ -1,5 +1,7 @@
 import { isDraftReason } from '../shared/backup.js';
-import type { BackupEntry, BackupRef, ProjectFile, FileReadResult } from '../shared/types';
+import type { AgentTaskRecord, BackupEntry, BackupRef, ProjectFile, FileReadResult } from '../shared/types';
+import type { BufferState } from './document-session';
+import { visibleQuote } from '../shared/manuscript';
 
 const labels: Record<string, string> = {
   'periodic-dirty-buffer': '编辑时自动备份',
@@ -66,14 +68,43 @@ export function matchingBackup(first: BackupRef, second: BackupRef) {
 }
 
 export interface TrialRef {
+  runId?: string;
   path: string;
   candidateHash: string;
   originalHash: string;
 }
 
-export function matchesTrial(entry: BackupEntry, ref: TrialRef) {
+export function matchesTrial(entry: BackupEntry, ref: Pick<TrialRef, 'path' | 'candidateHash'>) {
   return entry.reason === 'revision-candidate' && !entry.legacy && !entry.detached &&
     entry.path === ref.path && !!ref.candidateHash && entry.contentHash === ref.candidateHash;
+}
+
+export type TrialReading = NonNullable<AgentTaskRecord['revisionVerdict']> | 'stale' | undefined;
+
+/** Resolve in the active book only. A single backup can be the result of
+ * several runs. A task link names the run; the general history may not guess. */
+export function trialReading(
+  records: AgentTaskRecord[], entry: BackupEntry, buffer: BufferState, candidate: string, link?: TrialRef
+): TrialReading {
+  if (!entry.path.startsWith('manuscript/') || entry.path !== buffer.path ||
+      !matchesTrial(entry, { path: buffer.path, candidateHash: entry.contentHash })) return;
+  const source = link && matchesTrial(entry, link) ? link : undefined;
+  const eligible = records.filter(r =>
+    r.workId === buffer.workId && r.role === 'writer' && r.state === 'kept' &&
+    !r.retiredScope && !r.removedFiles?.length && r.writePaths?.length === 1 && r.writePaths[0] === entry.path &&
+    r.revisionVerdict?.stored && !r.revisionVerdict.adopt && r.revisionVerdict.candidateHash === entry.contentHash &&
+    r.startHashes[entry.path] === r.revisionVerdict.originalHash &&
+    (!source || ((!source.runId || source.runId === r.id) && source.originalHash === r.revisionVerdict.originalHash))
+  );
+  const original = source?.originalHash ?? (eligible.length === 1 ? eligible[0].revisionVerdict?.originalHash : undefined);
+  if (!original) return;
+  if (original !== buffer.diskHash || buffer.state !== 'saved' || buffer.composing || buffer.unverifiedBase ||
+      buffer.savedContent !== buffer.content) return 'stale';
+  if (eligible.length !== 1) return;
+  const row = eligible[0].revisionVerdict!;
+  const left = row.contender === 'left';
+  if (visibleQuote(buffer.content, left ? row.rightQuote : row.leftQuote) &&
+      visibleQuote(candidate, left ? row.leftQuote : row.rightQuote)) return row;
 }
 
 /** One actionable notice per readable chapter or story file, ignoring generated

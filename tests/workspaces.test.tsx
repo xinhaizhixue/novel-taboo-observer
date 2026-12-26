@@ -302,6 +302,75 @@ async function compareCandidate(base: string, trial: string, options = {}) {
   return {props,button,click,select};
 }
 
+function keptTrial(): ProjectState['agentTasks'][number] {
+  return {
+    ...project().agentTasks[1], state: 'kept', writePaths: [filePath], changedFiles: [],
+    startHashes: { [filePath]: 'new' },
+    revisionVerdict: {
+      originalHash: 'new', candidateHash: 'old', requestHash: 'request', stored: true,
+      choice: 'right', contender: 'right', adopt: false, leftQuote: '他把灯挪近了。', rightQuote: '他挪灯。',
+      reason: '短一句好。', risk: '两稿都提到“蓝布”，请核对“挪近”时的位置。'
+    }
+  };
+}
+
+it('挑改时对照两稿里留下的疑问，随勾选核对第三份，批注不作命中', async () => {
+  const same = '\n<!-- 蓝布是留给自己的批注 -->\n蓝布还摊着。\n';
+  const {props,click,select}=await compareCandidate('他把灯挪近了。'+same+'他回来。','他挪灯。'+same+'他出门。');
+  const records = [keptTrial()];
+  await act(async () => root.render(<RecoveryDialog {...props} records={records} />));
+  expect(modal().textContent).toContain('两稿都提到');
+  await click('当时的选择');
+  expect(modal().textContent).toContain('试改（右稿 R）　他挪灯。');
+  expect(modal().textContent).toContain('短一句好。');
+  await click('从试改里挑几处');
+  await click('回两稿找这处疑问');
+  const hits = () => modal().querySelector('.trial-hits')!;
+  expect(hits().querySelectorAll('mark')).toHaveLength(3);
+  expect(hits().textContent).not.toContain('自己的批注');
+  await click('找“挪近”');
+  expect(hits().textContent).toContain('原稿 · 1 处');
+  expect(hits().textContent).toContain('试改 · 没找到');
+  expect(hits().textContent).toContain('按当前勾选 · 1 处');
+  await select(0);
+  expect(hits().textContent).toContain('按当前勾选 · 没找到');
+  await click('预览合并');
+  expect(hits().textContent).toContain('按当前勾选 · 没找到');
+  const input = modal().querySelector<HTMLInputElement>('.trial-lookup input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '回来');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(hits().textContent).toContain('按当前勾选 · 1 处');
+  await act(async () => root.render(<RecoveryDialog {...props} records={records} buffer={{...props.buffer,version:2}} />));
+  expect(modal().textContent).not.toContain('两稿都提到');
+  expect(modal().textContent).toContain('原稿后来改动过');
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
+
+it('不能把别的书、别章、另一轮或仅在批注里的判断当作本次比较', async () => {
+  const {props}=await compareCandidate('他把灯挪近了。\n<!--夜色-->','他挪灯。');
+  const run = keptTrial();
+  for (const change of [
+    { workId:'other' }, { writePaths: ['manuscript/二.md'] }, { retiredScope:{scope:[filePath]} }, { state:'interrupted' as const },
+    { startHashes: { [filePath]:'earlier' } }, { removedFiles:[filePath] },
+    { revisionVerdict:{...run.revisionVerdict!, leftQuote:'夜色'} },
+    { revisionVerdict:{...run.revisionVerdict!, candidateHash:'unrelated'} },
+  ]) {
+    await act(async () => root.render(<RecoveryDialog {...props} records={[{...run,...change}]} />));
+    expect(modal().textContent).not.toContain('两稿都提到');
+  }
+  const records = [run, {...run,id:'another'}];
+  await act(async () => root.render(<RecoveryDialog {...props} records={records} />));
+  expect(modal().textContent).not.toContain('两稿都提到');
+  const preselect = {runId:run.id,path:filePath,originalHash:'new',candidateHash:'old'};
+  await act(async () => root.render(<RecoveryDialog {...props} records={records} preselect={preselect} />));
+  expect(modal().textContent).toContain('两稿都提到');
+  await act(async () => root.render(<RecoveryDialog {...props} records={records} preselect={{...preselect,runId:'missing'}} />));
+  expect(modal().textContent).not.toContain('两稿都提到');
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
+
 it('可以从另存试改中挑选，全文确认后只交付选中的文字，先后两次选择不串',async()=>{
   const {props,button,click,select}=await compareCandidate('# 题名\r\n甲\r\n\r\n乙\r\n\r\n丙\r\n','# 题名\r\n一\r\n\r\n乙\r\n\r\n三\r\n');
   await click('从试改里挑几处');
@@ -369,7 +438,7 @@ it('保留原稿的写作卡片只对本章试改打开比较，不替作者恢�
   const trial=()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('对照另存的试改'));
   expect(trial()).toBeTruthy();
   await act(async()=>trial()!.click());
-  expect(onCompareTrial).toHaveBeenCalledExactlyOnceWith({...ref,path:filePath});
+  expect(onCompareTrial).toHaveBeenCalledExactlyOnceWith({...ref,path:filePath,runId:run.id});
   await render('manuscript/二.md');
   expect(trial()).toBeUndefined();
   run.revisionVerdict.stored=false;

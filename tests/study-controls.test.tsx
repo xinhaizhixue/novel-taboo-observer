@@ -465,7 +465,7 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
         comparison: {
           original: 'old', candidate: 'new', adopt, contender: 'left',
           vote: { choice: 'left', leftQuote: '候选原句', rightQuote: '初稿原句',
-            reason: '指代更清楚', risk: adopt ? '' : '时间仍待核实' },
+            reason: '指代更清楚', risk: adopt ? '' : '时间仍待核实，“原句”要看。' },
         },
         explanation: '旧版合并说明',
       },
@@ -486,7 +486,13 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   expect(section?.textContent).not.toContain('旧版合并说明');
   expect(section?.querySelectorAll('blockquote')[0].textContent).toContain('原稿（右稿 R）　初稿原句');
   expect(section?.querySelectorAll('blockquote')[1].textContent).toContain('试改（左稿 L）　候选原句');
+  expect(section?.textContent?.includes('回两稿找这处疑问')).toBe(!adopt);
+  if (!adopt) {
+    await click('回两稿找这处疑问');
+    expect(section?.querySelectorAll('.trial-hits mark')).toHaveLength(2);
+  }
   await render({ ...attempt, state: 'interrupted' });
+  expect(holder.textContent).not.toContain('回两稿找这处疑问');
   expect(holder.textContent).toContain('存稿待核对');
   expect(holder.textContent).not.toContain('采用试改');
   await render({ ...attempt, finalHash: 'stale' });

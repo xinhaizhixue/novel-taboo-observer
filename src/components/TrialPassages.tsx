@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { hasDraftedChapter, sameAuthorNotes, withoutAuthorNotes } from '../shared/manuscript';
 import { readingContext, type RoundPiece } from '../shared/round-diff';
+import type { TrialReading } from '../lib/recovery';
+import { TrialReadingNote } from './TrialReadingNote';
 
 function headings(content: string) {
   return withoutAuthorNotes(content).match(/^[\t \u3000\ufeff]*#{1,6}(?:[\t \u3000]+[^\r\n]*)?[\t \u3000]*\r?$/gm) ?? [];
@@ -32,8 +34,10 @@ function Paragraph({ pieces, index, side }: {
 
 /** State belongs to one inspected snapshot. Never materialize a new draft
  * on disk until the author has read the assembled text and chosen to save. */
-export function TrialPassages({ original, pieces, stale, locked, busy, back, save }: {
+export function TrialPassages({ original, candidate, reading, pieces, stale, locked, busy, back, save }: {
   original: string;
+  candidate: string;
+  reading: TrialReading;
   pieces: RoundPiece[];
   stale: boolean;
   locked: boolean;
@@ -58,6 +62,7 @@ export function TrialPassages({ original, pieces, stale, locked, busy, back, sav
         <b>从试改里挑几处</b>
       </div>
       <p role="status">选了 {chosen.size} / {indexes.length} 处。没选的地方沿用当前稿。</p>
+      <TrialReadingNote reading={reading} original={original} candidate={candidate} assembled={result} />
       {full ? (
         <textarea readOnly aria-label="合并后全文预览" value={result} />
       ) : (

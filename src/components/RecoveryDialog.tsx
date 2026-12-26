@@ -3,12 +3,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { documentScope, type BufferState } from '../lib/document-session';
 import { characters, errorMessage } from '../lib/format';
 import { roundDiff } from '../shared/round-diff';
-import { backupRef, recoveryLabel as label, matchingBackup, recoveryList, matchesTrial, type TrialRef } from '../lib/recovery';
-import type { BackupRef, WorkbenchApi } from '../shared/types';
+import { backupRef, recoveryLabel as label, matchingBackup, recoveryList, matchesTrial, trialReading, type TrialRef } from '../lib/recovery';
+import type { AgentTaskRecord, BackupRef, WorkbenchApi } from '../shared/types';
 import { Modal } from './Modal';
 import { manuscriptBody } from '../shared/manuscript';
 import { HistoryReading } from './blind/HistoryReading';
 import { TrialPassages } from './TrialPassages';
+import { TrialReadingNote } from './TrialReadingNote';
 
 type Entry = Awaited<ReturnType<WorkbenchApi['listRecovery']>>[number];
 type Preview = { entry: Entry; baseline: BufferState; content: string };
@@ -23,7 +24,9 @@ export function RecoveryDialog({
   onClose,
   onRestore,
   preselect,
+  records = [],
 }: {
+  records?: AgentTaskRecord[];
   preselect?: BackupRef | TrialRef;
   buffer: BufferState;
   locked: boolean;
@@ -107,6 +110,12 @@ export function RecoveryDialog({
     [preview, blind]
   );
   const changes = pieces.filter((item) => item.changed);
+  const reading = useMemo(() => {
+    if (!preview || blind) return;
+    const info = trialReading(records, preview.entry, preview.baseline, preview.content,
+      preselect && 'candidateHash' in preselect ? preselect : undefined);
+    return info && preview.baseline !== buffer ? 'stale' : info;
+  }, [preview, blind, records, buffer, preselect]);
   const mayPick = !!preview && preview.entry.reason === 'revision-candidate' &&
     !preview.entry.legacy && !preview.entry.detached && preview.entry.path === buffer.path &&
     buffer.path.startsWith('manuscript/') && changes.length > 1;
@@ -149,6 +158,7 @@ export function RecoveryDialog({
         )
       ) : preview && picking && mayPick ? (
         <TrialPassages key={preview.entry.id} original={preview.baseline.content} pieces={pieces}
+          candidate={preview.content} reading={reading}
           stale={preview.baseline !== buffer || buffer.state !== 'saved'} locked={locked} busy={busy}
           back={() => { setPicking(false); setError(''); }} save={text => void restore(text)} />
       ) : preview ? (
@@ -184,9 +194,7 @@ export function RecoveryDialog({
             {characters(preview.content).toLocaleString()} 字 ·{' '}
             {changes.length ? changes.length + ' 处变化' : '与当前内容相同'}
           </p>
-          {preselect && 'candidateHash' in preselect && matchesTrial(preview.entry, preselect) &&
-            (preselect.originalHash !== preview.baseline.diskHash || preview.baseline.state !== 'saved') &&
-            <p className="warning-copy">原稿后来改动过。下方与当前稿比较，先前的读者意见只对应当时的两稿。</p>}
+          <TrialReadingNote reading={reading} original={preview.baseline.content} candidate={preview.content} />
           {full ? (
             <textarea readOnly aria-label="备份全文" value={preview.content} />
           ) : (
