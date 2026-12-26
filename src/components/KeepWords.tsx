@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { visibleParts, isLetter, isPractice, pinsForWriting, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
+import { ReadableWords } from './IdeaPreview';
 
 export function rememberMode(value: string): IdeaMode {
   return value === 'chosen' || value === 'map' ? value : 'traces';
@@ -80,6 +81,46 @@ export function places(book: IdeaBook, term: string, outgoing = '') {
   return result.reverse().sort((a,b) => priority(b) - priority(a));
 }
 
+// An author can remember their own reaction without remembering a single
+// word of the proposal. Adjacency doesn't establish agreement or causality.
+export function previousReply(book: IdeaBook, hit: Pick<Place, 'turn' | 'source'>) {
+  if (hit.source !== 'author') return;
+  const round = book.turns.findIndex(t => t.id === hit.turn);
+  if (round < 1) return;
+  const current = book.turns[round], prev = book.turns[round-1];
+  if (!prev.answer || prev.hidden || pinsForWriting(prev) ||
+      !current.answer || current.hidden || pinsForWriting(current)) return;
+  const visible = visibleParts(book,prev.id,true)(prev.answer.reply);
+  const parts = visible.map(s=>s.trim()).filter(Boolean);
+  if (parts.length) return { turn:prev.id, round, parts, masked:visible.length > 1 };
+}
+
+function EarlierWords({ turn, text, mark }: {
+  turn:string; text:string; mark(pin: Bookmark):void;
+}) {
+  const passage = useRef<HTMLDivElement>(null);
+  const [problem, warn] = useState('');
+  function choose() {
+    const selection = window.getSelection();
+    const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
+    let quote = text;
+    if (passage.current && range?.intersectsNode(passage.current)) {
+      quote = range.toString().trim();
+      if (!passage.current.contains(range.commonAncestorContainer) || !quote || !text.includes(quote)) {
+        warn('请在同一段里选一句。');
+        return;
+      }
+    }
+    warn('');
+    mark({id:'', turn, source:'reply', quote, kind:'later', scope:'book', reason:'', person:'', paused:false});
+  }
+  return <>
+    <div tabIndex={0} ref={passage} className="idea-earlier"><ReadableWords text={text}/></div>
+    <button type="button" onMouseDown={e=>e.preventDefault()} onClick={choose}>从上轮回答挑一句</button>
+    {problem && <small role="alert">{problem}</small>}
+  </>;
+}
+
 export function KeepWords({ book, term, outgoing, mark }: {
   book: IdeaBook; term: string; outgoing: string; mark(pin: Bookmark): void;
 }) {
@@ -90,6 +131,7 @@ export function KeepWords({ book, term, outgoing, mark }: {
   const hit = list[at] ?? list[0];
   if (!hit) return <small role="status">启用的讨论里也没找到，可以少输几个字再试。</small>;
   const excerpt = hit.left + term + hit.right;
+  const previous = previousReply(book,hit);
   return <section aria-label="从旧讨论找回的原话" className="idea-recall">
     <small role="status">{hit.who} · {hit.included ? '下方已带上这整段原话' : '下方没有带全这段原话'}</small>
     <div>{hit.left}<strong>{term}</strong>{hit.right}</div>
@@ -97,6 +139,11 @@ export function KeepWords({ book, term, outgoing, mark }: {
       <small>下一轮我也提到过 · 只供对照</small>
       <div className="idea-response">{hit.reaction}</div>
     </>}
+    {previous && <details key={at}>
+      <summary>看我这句话之前的回答 · 第 {previous.round} 轮</summary>
+      <small>只供回看。可先选中原句，再决定留不留。{previous.masked && '已跳过停用的原话。'}</small>
+      {previous.parts.map((text,i)=><EarlierWords key={i} turn={previous.turn} text={text} mark={mark}/>)}
+    </details>}
     <div className="idea-row">
       <button type="button" onClick={()=>mark({
         id:'', turn:hit.turn, source:hit.source, quote:excerpt, kind:hit.reaction ? 'later' : 'love',

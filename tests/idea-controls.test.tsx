@@ -6,7 +6,7 @@ import { IdeaRoom } from '../src/components/IdeaRoom';
 import { Pins, QuoteEditor } from '../src/components/IdeaNotes';
 import { IdeaOnReturn, homeIdea, setHomeIdea, visibleIdea } from '../src/components/IdeaOnReturn';
 import { IdeaPreview } from '../src/components/IdeaPreview';
-import { places } from '../src/components/KeepWords';
+import { places, previousReply } from '../src/components/KeepWords';
 import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
 import { StartBook } from '../src/components/Welcome';
 import type { IdeaState, IdeasApi } from '../src/shared/ideas';
@@ -393,6 +393,104 @@ it('从原话找回时排除隐藏轮、停用原句和跨过停用处拼接的�
   expect(places(b,'旧话').map(x=>x.source)).toEqual(['reply','author']);
   expect(places(b,'后半段')[0].left).toBe('');
   expect(places(b,'办法')[0]).toMatchObject({turn:'a',source:'clue',left:'换个'});
+});
+
+it('只记得自己怎么回的，可对照上轮搭档的原话，再挑选其中一句。回看不改变要发的材料',async()=>{
+  const {api,props}=fixture();
+  const book=remembered();
+  book.turns[0].answer!.reply='开头的一句。'+'河'.repeat(450)+'\n她把凳子留在路边。\n她走了。';
+  book.turns[1].author='这个我想了半天。';
+  book.pins=[];
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  await click('带上我的话和搭档摘记');
+  const preview=()=>document.querySelector('.idea-preview > p')!.textContent;
+  const before=preview();
+  expect(before).not.toContain('凳子');
+  const field=document.querySelector('.idea-preview input')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'想了半天');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await click('回本书讨论找原话');
+  const node=document.querySelector('.idea-recall details')!;
+  expect(node.querySelector('summary')!.textContent).toContain('第 1 轮');
+  await act(async()=>node.querySelector('summary')!.click());
+  const lines=node.querySelector('.idea-earlier')!;
+  expect(lines.textContent).toBe(book.turns[0].answer!.reply);
+  const target=Array.from(lines.querySelectorAll('span')).find(s=>s.textContent!.includes('凳子'))!;
+  const range=document.createRange();
+  range.selectNodeContents(target);
+  const selection=window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  await click('从上轮回答挑一句');
+  selection.removeAllRanges();
+  expect(preview()).toBe(before);
+  expect(api.change).not.toHaveBeenCalled();
+  expect(document.querySelector<HTMLTextAreaElement>('.idea-quote textarea')!.value).toBe('她把凳子留在路边。');
+  expect(document.querySelector('.idea-quote')!.textContent).toContain('留个可能');
+  await click('保存标记');
+  expect(api.change).toHaveBeenCalledWith(homeScope,'rev1',expect.objectContaining({
+    type:'mark',pin:expect.objectContaining({source:'reply',turn:'t0',quote:'她把凳子留在路边。',kind:'later'}),
+  }));
+  expect(props.onPrepare).not.toHaveBeenCalled();
+});
+
+it('回看时不能跨过一处停用的原话选字，也不自动改选整段',async()=>{
+  const {api,props}=fixture(), book=remembered();
+  book.turns[1].answer!.reply='开门。可选的原话1关门。';
+  book.pins[0].paused=true;
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  const field=document.querySelector('.idea-preview input')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'讨论2');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await click('回本书讨论找原话');
+  const details=document.querySelector('.idea-recall details')!;
+  await act(async()=>details.querySelector('summary')!.click());
+  const [a,b]=Array.from(details.querySelectorAll('.idea-earlier'));
+  expect(details.textContent).not.toContain('可选的原话1');
+  const range=document.createRange();
+  range.setStart(a,0);range.setEnd(b,1);
+  const selection=window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  await click('从上轮回答挑一句');
+  selection.removeAllRanges();
+  expect(details.textContent).toContain('请在同一段里选一句');
+  expect(document.querySelector('.idea-quote')).toBeNull();
+  expect(api.change).not.toHaveBeenCalled();
+});
+
+it('从回应回看只认相邻的普通讨论。掩掉停用的片段，不能连读，也不能跳过失败或另读的那一轮',()=>{
+  const book=remembered();
+  const reply=()=>previousReply(book,{turn:'t2',source:'author'});
+  book.turns[1].answer!.reply='前一句。可选的原话1后一句。';
+  book.pins[0].paused=true;
+  expect(reply()).toEqual({turn:'t1',round:2,parts:['前一句。','后一句。'],masked:true});
+  book.pins[0].turn='t3';
+  book.pins[0].alsoPaused=['t1'];
+  expect(reply()?.parts).toEqual(['前一句。','后一句。']);
+  book.turns[1].answer!.reply='可选的原话1';
+  expect(reply()).toBeUndefined();
+  book.pins=[];
+  expect(reply()).toBeDefined();
+  expect(previousReply(book,{turn:'t2',source:'reply'})).toBeUndefined();
+  expect(previousReply(book,{turn:'t0',source:'author'})).toBeUndefined();
+  for (const index of [1,2]) {
+    const saved=book.turns[index];
+    for (const special of [{hidden:true},{answer:undefined},{receipt:{promptVersion:'reader-letter-1'}},
+      {receipt:{promptVersion:'story-practice-1'}},{excerpts:[]},{aside:{pinId:'p',turnId:'t0',hash:'x'}}]){
+      book.turns[index]={...saved,...special} as typeof saved;
+      expect(reply()).toBeUndefined();
+    }
+    book.turns[index]=saved;
+  }
 });
 
 it('单独试一条标记，预览先于发送，不夹带或清空常规输入',async()=>{
