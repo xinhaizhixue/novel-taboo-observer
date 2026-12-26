@@ -17,6 +17,8 @@ export const batchTitles = {
   enhanced: '助手初稿、审改',
   developer: '通用深写、助手初稿、审改、关技法、原交付、先构思',
   memory: '助手初稿、关偏好、关原句记录',
+  fourContexts: '四种材料 · 偏好与原句记录都用、各用一项、都不用',
+  contextReading: '盲读 · 在有无另一项时分别比较偏好和原句记录',
   common: '仅生成共同前史，不另查前文',
   primary: '盲读 · 定稿换序两读、初稿、审改前后',
   followup: '盲读 · 定稿及上轮初稿换序两读、初稿、审改前后',
@@ -52,6 +54,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   selfEdit: ['freeEdit'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
+  fourContexts: ['D', 'noPreference', 'noMemory', 'noNotes'],
   common: ['noLookup'],
   editExperiment: ['B', 'D', 'E', 'freeEdit'],
   skillTrial: ['D', 'noSkills', 'sceneOnly'],
@@ -68,6 +71,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   native: ['native', 'nativeInitial'],
   technique: ['craft', 'format', 'routes'],
   knowledge: ['preference', 'memory'],
+  contextReading: ['preference', 'memory', 'preferenceAlone', 'memoryAlone'],
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
   skillReadings: ['craft', 'scene', 'narrow'],
   afterwardReading: ['aftermath', 'aftermathBare'],
@@ -173,12 +177,13 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         maximum++;
       }
     }
-    if (name === 'memory' && (!brief.preference || !brief.memories?.length))
+    if (['memory','fourContexts','contextReading'].includes(name) && (!brief.preference || !brief.memories?.length))
       throw Error('写法和原句记录需同时提供。');
     const methods = writings[name] ?? [];
     // Counterbalance which side writes first. The edit still follows its own draft.
     const ordered: Method[] =
       name === 'skillTrial' ? skillOrders[i % skillOrders.length]
+        : name === 'fourContexts' ? contextOrders[i % contextOrders.length]
         : name === 'traceTrial' ? lookupOrders[i % lookupOrders.length]
         : name === 'explore' ? openingOrders[i % openingOrders.length]
         : i % 2 === 0 || !methods.includes('B') ? methods
@@ -243,6 +248,16 @@ const openingOrders: Method[][] = [
   ['rehearsal', 'duet', 'B', 'improvise'],
   ['duet', 'improvise', 'rehearsal', 'B'],
   ['improvise', 'B', 'duet', 'rehearsal'],
+];
+
+// Over four stories each condition occurs once in each position and
+// immediately follows every other condition once. Old memory batches keep
+// their original execution order, call limit and single-pass ballots.
+const contextOrders: Method[][] = [
+  ['D', 'noPreference', 'noNotes', 'noMemory'],
+  ['noMemory', 'noNotes', 'noPreference', 'D'],
+  ['noPreference', 'noMemory', 'D', 'noNotes'],
+  ['noNotes', 'D', 'noMemory', 'noPreference'],
 ];
 
 const lookupOrders: Method[][] = [

@@ -931,6 +931,76 @@ it('新原生对照两次换序，旧版仍按一次验原件。缺少第二次�
   checkJudgments(row);
   expect(judgeOutcome(pair)).toBe('win');
 });
+it('四种材料只切换作者偏好和原句提示，保留相同前文与关系，四种比较各只变一项', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { pairings } = await import('../src/shared/study-reading');
+  const source = '【试写】M 书\n【要求】跟着叙述人，写两个人见一面\n【资料】二人是校友。\n【前文】我把表停了。\n' +
+    '【本书偏好】喜欢说话含糊些。\n【原句记录】1｜声音与文风｜叙述人\n我把表停了。\n留心收尾的语气。';
+  const { service, id, calls } = await fixture((n,prompt) => n > 4 ? decision(prompt) :
+    JSON.stringify({ action:'write', text:n % 2 ? '改句。' : '另文。' }),source);
+  const book = (await service.state(id)).book!;
+  const many = { ...book, items: Array.from({ length:4 }, () => book.items[0]) };
+  const matrix = batchPlan(many, 'fourContexts', 'mock', 'medium');
+  expect(matrix.maximum).toBe(16);
+  const sequence = matrix.manifest.map(x=>x.split('/').at(-1));
+  const adj = new Set<string>();
+  for (let i = 0; i < 4; i++) {
+    expect(new Set(sequence.filter((_, j) => j % 4 === i)).size).toBe(4);
+    const order = sequence.slice(i*4,i*4+4);
+    expect(new Set(order).size).toBe(4);
+    for(let j = 1; j < 4; j++) adj.add(order[j-1]+' / '+order[j]);
+  }
+  expect(adj.size).toBe(12);
+  expect(batchPlan(book,'memory','mock','medium').maximum).toBe(3);
+  for (const name of ['fourContexts','contextReading'] as const) {
+    const {manifest, maximum} = batchPlan((await service.state(id)).book!,name,'mock','medium');
+    expect(maximum).toBe(4);
+    await service.combine({id,name,manifest,maximum,model:'mock',effort:'medium',observer:true});
+    await service.idle();
+  }
+  const {attempts,judgments} = (await service.state(id)).book!.items[0];
+  const conditions = new Map(attempts.map(({method},i) => {
+    const {prompt} = calls[i];
+    expect(prompt).toContain('二人是校友。');
+    expect(prompt).toContain('我把表停了。');
+    return [method, [prompt.includes('喜欢说话含糊些'),prompt.includes('留心收尾的语气')]];
+  }));
+  expect(Object.fromEntries(conditions)).toEqual({
+    D:[true,true],noPreference:[false,true],noNotes:[false,false],noMemory:[true,false],
+  });
+  expect(judgments).toHaveLength(4);
+  for(const r of judgments!) {
+    expect(r.state).toBe('completed');
+    expect(r.readings).toHaveLength(1);
+    const [x,y] = pairings[r.pairing].map(k => conditions.get(k as import('../src/shared/writing-study').Method)!);
+    expect(y.map((v,i)=>Number(v)-Number(x[i]))).toEqual(r.pairing.startsWith('preference')?[1,0]:[0,1]);
+  }
+  for(const c of calls.slice(4)) {
+    expect(c.prompt).toContain('留心收尾的语气');
+    expect(c.prompt).toContain('喜欢说话含糊些');
+    expect(c.prompt).not.toContain('noNotes');
+  }
+},20000);
+
+it('原题缺少一项时不允许把它记作关闭两项的实验', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const {service,id,launch,calls} = await fixture(()=>'','【试写】X 书\n【要求】接着写\n【本书偏好】短些。');
+  const book = (await service.state(id)).book!;
+  expect(()=>batchPlan(book,'fourContexts','mock','medium')).toThrow('同时提供');
+  await expect(launch('noNotes')).rejects.toThrow('没有这类记忆');
+  expect(calls).toHaveLength(0);
+});
+
+it('写手实际没拿到指定原句时，保留缺项，不能耗用请求或视为有效对照', async () => {
+  const source = '【试写】X 书\n【要求】让两个人见一面\n【资料】二人是校友。\n【前文】我把表停了。\n' +
+    '【本书偏好】喜欢说话含糊些。\n【原句记录】1｜声音与文风｜叙述人\n我把表停了。\n留心收尾的语气。';
+  const {launch,calls} = await fixture(()=>'',source);
+  const failed = await launch('D');
+  expect(failed.state).toBe('failed');
+  expect(failed.problem).toContain('实际选中的原句记录');
+  expect(calls).toHaveLength(0);
+});
+
 it('三种技法轮换全部顺序，独立试写，按实发差异和新旧版本核对票数', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const { readingPasses } = await import('../src/shared/study-reading');

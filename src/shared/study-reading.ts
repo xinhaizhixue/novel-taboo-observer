@@ -74,6 +74,8 @@ export const pairings = {
   traceNative: ['N0', 'traceLookup'],
   preference: ['noPreference', 'D'],
   memory: ['noMemory', 'D'],
+  preferenceAlone: ['noNotes', 'noMemory'],
+  memoryAlone: ['noNotes', 'noPreference'],
   trial: ['E0', 'trial'],
   controlTrial: ['B0', 'Btrial'],
   editPath: ['E', 'freeEdit'],

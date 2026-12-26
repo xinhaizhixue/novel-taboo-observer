@@ -157,6 +157,7 @@ export const studyMethods = [
   'traceLookup',
   'noPreference',
   'noMemory',
+  'noNotes',
   'mapDraft',
 ] as const;
 export type Method = (typeof studyMethods)[number];
@@ -182,6 +183,7 @@ export const methodLabels: Record<Method, string> = {
   traceLookup: '试验 · 追查前后变化',
   noPreference: '试验 · 不用本书偏好',
   noMemory: '试验 · 不用原句记录',
+  noNotes: '试验 · 同时不用偏好和原句记录',
   mapDraft: '试验 · 讨论摘记初稿',
 };
 export interface StudyStep {

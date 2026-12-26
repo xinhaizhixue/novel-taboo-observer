@@ -76,6 +76,7 @@ export const availableMethods: Method[] = [
   'traceLookup',
   'noPreference',
   'noMemory',
+  'noNotes',
   'freeEdit',
   'revisit',
   'mapDraft',
@@ -178,8 +179,8 @@ export class WritingWorkshop implements StudyApi {
         if (order.method === 'freeEdit' || (order.method === 'E' && reuseDraft(row.brief)))
           sourceDraft(row, order.model, order.effort);
         if (
-          (order.method === 'noPreference' && !row.brief.preference) ||
-          (order.method === 'noMemory' && !row.brief.memories?.length)
+          ((order.method === 'noPreference' || order.method === 'noNotes') && !row.brief.preference) ||
+          ((order.method === 'noMemory' || order.method === 'noNotes') && !row.brief.memories?.length)
         )
           throw Error('本题没有这类记忆，不能当作关闭后的试验。');
         const prior = row.attempts.filter((attempt) => attempt.method === order.method);

@@ -110,19 +110,21 @@ export async function runStudioWriter(ctx: StudyContext) {
     signal,
   } = ctx;
   const { project, readPaths, target, passage } = await studyCopy(base, brief);
-  if (brief.preference && attempt.method !== 'noPreference')
+  const usePreference = !!brief.preference && attempt.method !== 'noPreference' && attempt.method !== 'noNotes';
+  const notes = attempt.method === 'noMemory' || attempt.method === 'noNotes'
+    ? [] : memoryNotes(brief.memories, brief.history);
+  if (brief.preference && usePreference)
     await new AuthorProfileStore(base, project).upsert({ text: brief.preference, status: 'confirmed' });
-  if (attempt.method !== 'noMemory')
-    for (const { chapter, ...note } of memoryNotes(brief.memories, brief.history)) {
-      const filePath = readPaths[chapter - 1];
-      const source = await project.readFile(filePath);
-      await decideStory(project, {
-        action: 'add',
-        projectRoot: project.activeRoot,
-        workId: project.activeManifest.activeWorkId,
-        draft: { ...note, filePath, sourceHash: source.hash },
-      });
-    }
+  for (const { chapter, ...note } of notes) {
+    const filePath = readPaths[chapter - 1];
+    const source = await project.readFile(filePath);
+    await decideStory(project, {
+      action: 'add',
+      projectRoot: project.activeRoot,
+      workId: project.activeManifest.activeWorkId,
+      draft: { ...note, filePath, sourceHash: source.hash },
+    });
+  }
   const plan = studyReading(brief);
   const pages =
     plan.ask && attempt.method !== 'noLookup' ? earlierFiles((await project.state()).files, target.path) : [];
@@ -153,7 +155,7 @@ export async function runStudioWriter(ctx: StudyContext) {
     completionCriteria: ['保留作者明确指定的情节、语气和留白', '只修改本次授权的文字'],
   };
   try {
-    if (plan.budget > 28_000) {
+    if (plan.budget > 28_000 || brief.memories?.length) {
       input.contextPack = await new ContextAssembler(project).build({
         role: 'writer',
         mode: brief.mode,
@@ -165,6 +167,21 @@ export async function runStudioWriter(ctx: StudyContext) {
         writePaths: input.writePaths,
         budget: plan.budget,
       });
+      if (brief.memories?.length) {
+        // Registering a citation does not guarantee the normal writer will
+        // receive it. Check the actual selection, then require AgentHub to
+        // reproduce that preview before launching even the first call.
+        const pack = input.contextPack;
+        const included = pack.items.filter(x=>x.included);
+        const profile = included.find(x=>x.kind==='author-profile');
+        const selected = included.some(x=>x.kind==='workbench-state') ? pack.storyChoices ?? [] : [];
+        if (!!profile!==usePreference || profile?.truncated)
+          throw Error('本书偏好与要比较的条件不符，未发送。请核对本次材料。');
+        if (selected.length!==notes.length ||
+            notes.some(n=>!selected.some(s=>s.subject===n.subject && s.statement===n.statement)))
+          throw Error('实际选中的原句记录与试写条件不符，未发送。请在要求里点明相关人物或对象，核对篇目和材料长度。');
+        pack.previewed = true;
+      }
     }
     await ctx.update(pages.length ? 'Writer · 按需查找前文后写作' : 'Writer · 写作中');
     signal.throwIfAborted();
