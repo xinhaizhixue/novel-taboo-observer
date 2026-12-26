@@ -15,6 +15,18 @@ import { JudgeControls,ModelReadings,SingleReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
 import './workshop.css';
 
+function lastWriting(status: StudyStatus) {
+  const rows = status.book?.items.flatMap(item => item.attempts.map(a=>({
+    number: item.brief.number, method:a.method, started:a.started, model:a.model, effort:a.effort,
+  }))) ?? [];
+  const latest = rows.filter(a => Number.isFinite(Date.parse(a.started)))
+    .sort((a,b) => Date.parse(b.started)-Date.parse(a.started))[0];
+  if (!latest) return;
+  const uniform = /^[\w.][\w.-]{0,79}$/.test(latest.model) &&
+    rows.every(a=>a.model===latest.model && a.effort===latest.effort);
+  return { ...latest, uniform };
+}
+
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
   const [pages, setPages] = useState<{ book: ReadingBook; quick: boolean }>();
   const [regular, setRegular] = useState(false);
@@ -29,6 +41,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const [number, setNumber] = useState('');
   const [exitAfter, setExitAfter] = useState<string>();
   const [method, setMethod] = useState<Method>();
+  const [previous, showPrevious] = useState<ReturnType<typeof lastWriting>>();
+  const opened = useRef('');
   const stamp = useRef(0);
   const receive = useCallback(async (read: () => Promise<StudyStatus>, monitor = false) => {
     const ticket = ++stamp.current;
@@ -36,6 +50,19 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
     try {
       const next = await read();
       if (ticket !== stamp.current) return;
+      if (next.book && opened.current !== next.book.id) {
+        opened.current = next.book.id;
+        const last = lastWriting(next);
+        showPrevious(last);
+        setNumber(last?.number ?? '');
+        setMethod(last && next.available.includes(last.method) ? last.method : undefined);
+        // Restore the location, never the activation or a pending request.
+        if (last?.uniform) {
+          setModel(last.model);
+          setEffort(last.effort);
+        }
+        setObserver(false);
+      }
       setData(next);
       setProblem('');
       if (!monitor) setEditing(!next.book);
@@ -138,7 +165,6 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 value={book.id}
                 onChange={(e) => {
                   const id = e.target.value;
-                  setNumber('');
                   void receive(() => api.state(id));
                 }}
               >
@@ -152,6 +178,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                 {book.items.length} 篇 · {methodLabels[chosen]}已完成{' '}
                 {book.items.filter((x) => has(x.brief.number).some((a) => a.state === 'completed')).length} 篇
               </p>
+              {previous && !work && !observer && <p><small>
+                打开时定位到 {previous.number} · {methodLabels[previous.method]}。{previous.uniform ?
+                  '已填入本集原有的模型和力度。' : '本集条件不一致，没有自动填入。'}请核对后开启审阅。
+              </small></p>}
               {book.frozen && <p>已保留原版初稿和审改定稿。<br/>
                 <small>原件摘要 {book.frozen.digest.slice(0,12)}</small></p>}
               {prior && <details key={book.id + '-freeze'}>
@@ -393,6 +423,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
         defaultModel={model} defaultEffort={effort} close={()=>discuss(false)}
         onDone={(next,m,e)=>{
           ++stamp.current;
+          opened.current=next.book?.id ?? '';
+          showPrevious(undefined);setObserver(false);
           setModel(m);setEffort(e);setData(next);setNumber('');setProblem('');setEditing(false);
         }}/>}
     </main>

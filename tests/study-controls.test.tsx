@@ -57,6 +57,31 @@ it('单章来信单列正文版本，展开前不展示判断，失败不计入�
   expect(holder.textContent).toContain('这次未核实');
   expect(holder.textContent).toContain('到这里已满足 · 再试几章 · 有些疲劳');
 });
+it.each([true,false])('重开定位到最近一次试写，不自动重发或展开正文，仅在条件统一时填模型 %s',async uniform=>{
+  const book=single();
+  book.items=parseBriefs('【连载】分线'+Array.from({length:4},(_,i)=>
+    '\n【试写】t'+(i+1)+' 本章\n【要求】下一章').join('')).map((brief,i)=>({
+      brief,hash:brief.number,attempts:i>=3?[]:[{
+        id:brief.number,method:'B',model:!uniform&&i===0?'first':'book-writer',effort:'high',
+        state:i===1?'interrupted':'completed',briefHash:brief.number,stage:'初稿',
+        started:new Date([1000,3000,2000][i]).toISOString(),
+        steps:[{stage:'初稿',task:{id:'k',role:'writer',state:'completed',startedAt:'x'},text:'这一句在未展开前看不见。'}],
+      }],
+    }));
+  const data:StudyStatus={books:[book],book,available:['D','B']};
+  const api:StudyApi={state:async()=>data,start:vi.fn(),register:vi.fn(),stop:vi.fn(),
+    judge:vi.fn(),combine:vi.fn(),attach:vi.fn()};
+  await act(async()=>root.render(<Workshop api={api} workspace={null}/>));
+  expect(holder.querySelector('[aria-current=true]')?.textContent).toContain('t2');
+  expect(holder.textContent).toContain('通用深写已完成 2 篇');
+  expect(holder.querySelector<HTMLInputElement>('input[aria-label="试写模型"]')?.value).toBe(uniform?'book-writer':'gpt-6-astra');
+  expect(holder.querySelector('[aria-label="推理力度"]')?.textContent).toContain(uniform?'深入':'适中');
+  expect(holder.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
+  expect(holder.querySelector<HTMLButtonElement>('.study-main')?.disabled).toBe(true);
+  expect(holder.textContent).not.toContain('这一句在未展开前看不见');
+  expect(api.start).not.toHaveBeenCalled();
+  expect(api.combine).not.toHaveBeenCalled();
+});
 it('同条件首稿未交时，单篇和整批均在发送前说明缺的稿件', async () => {
   const book = single();
   const s: StudyStatus = { books: [book], book, available: ['E'] };
