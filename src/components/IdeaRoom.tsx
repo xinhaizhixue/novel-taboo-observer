@@ -6,7 +6,7 @@ import type { IdeaPage } from '../shared/idea-pages';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { errorMessage } from '../lib/format';
 import {
-  angles, ways, ideaPacket, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  angles, ways, ideaPacket, defaultScene, planningRequest, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
   type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
@@ -54,7 +54,7 @@ export function IdeaRoom(props: Props) {
   const [page, view] = useState<Page>('talk');
   const [book,set] = useState<IdeaState>();
   const [input,type] = useState(()=>savedText(key));
-  const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || '按我们聊下来的方向写下一场戏。没定的先留着。');
+  const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
   const [mode,selectMode] = useState<IdeaMode>('traces');
   const [angle,focus] = useState<IdeaAngle>('talk');
   const [problem,fail] = useState('');
@@ -148,7 +148,7 @@ export function IdeaRoom(props: Props) {
     try {
       const current=await api.read(scope);
       if(current.working || current.revision!==book.revision)throw Error('讨论已变动。请先重新打开，核对要带的内容。');
-      const ok=plan ? await props.onPlan?.(packet.text) : await props.onPrepare(intent.trim(), packet, mode);
+      const ok=plan ? await props.onPlan?.(planningRequest(intent,packet.text)) : await props.onPrepare(intent.trim(), packet, mode);
       if(!ok){fail('准备没有完成，内容仍在这里。请检查当前章节和未保存的修改。');return;}
       transferred=true;
       if(!plan) save(key+'.write','');
@@ -236,6 +236,9 @@ export function IdeaRoom(props: Props) {
         {packet && <>
           <details><summary>预览会送出的材料</summary><p>{packet.text||'只用本次的写作要求。'}</p></details>
           {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
+          {props.onPlan && packet.text && <small>{packet.oneTime.length ?
+            '单次标记只用于写作。想先推演全书，请先暂停这类标记。' :
+            '推演全书也会带上你填的要求和这里的材料。到下一页核对后再发送。'}</small>}
           <p>现在只准备材料，不调用助手。{study?'每条要求会单独保留。':'要求和选中的讨论会放到本章的“未发送的文字”。打开本机暂存后可跨重启找回。发送前请核对范围，随任务保存的要求可能进入作品记录。'}</p>
           <div className="idea-row">
             <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>

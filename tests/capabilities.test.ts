@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { selectSkills } from '../electron/main/agents/capabilities.js';
+import { planningRequest, currentWritingIntent, defaultScene } from '../src/shared/ideas.js';
 import { withVariant } from '../electron/main/agents/writer-variant.js';
 import { navigationSchema, taskPrompt } from '../electron/main/agents/prompts.js';
 import { deliveryInstructions } from '../electron/main/agents/delivery.js';
@@ -119,6 +120,20 @@ it('准备写稿只保留意图中的完整原话，舍弃模型添写、截掉�
   expect(navigationSchema('navigator').required).toContain('authorConstraints');
 });
 
+it('推演保留眼前要求和末尾补充，不能把旧对话、模型建议或模板变成作者要求', async () => {
+  const { authorConstraints } = await import('../electron/main/navigation.js');
+  const old = '作者说　先试试。试两种开头。先改标题。\n搭档说　换个想法。下次就改成他辞职。';
+  const now = '不要辞职。让她先走。';
+  const task = planningRequest(now,old)+'\n\n先不告别。';
+  const excerpts = ['不要辞职。','先改标题。','辞职。','下次就改成他辞职。','先不告别。','让她先走。','推演全书方向。'];
+  expect(currentWritingIntent(task)).toBe(now+'\n先不告别。');
+  expect(authorConstraints(task,excerpts)).toEqual(['不要辞职。','先不告别。','让她先走。']);
+  expect(authorConstraints(task.slice(0,task.indexOf('本次以开头')),excerpts)).toEqual(['不要辞职。','让她先走。']);
+  expect(authorConstraints(planningRequest(defaultScene,old),[defaultScene,...excerpts])).toEqual([]);
+  const instructions=(objective:string)=>selectSkills({...input,role:'architect',objective,navigationScope:'work'}).map(x=>x.text).join('\n');
+  expect(instructions(task)).not.toContain('每条路线的 pitch 直接试写');
+  expect(instructions(planningRequest('试两种开头。',old))).toContain('每条路线的 pitch 直接试写');
+});
 it('只根据作者本轮意图、生效约定和已确认规则选题材，不依赖原文、评论引用和历史证据', () => {
   const items = [
     { kind: 'current-buffer', source: 'manuscript/第一章.md', content: '“我是来借悬疑推理的。”' },

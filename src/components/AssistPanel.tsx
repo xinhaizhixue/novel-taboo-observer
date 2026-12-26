@@ -19,6 +19,7 @@ import { PassageScope } from './PassageScope';
 import { storyOrder } from '../shared/story-range';
 import { intentChoice, threadLimit, wantsComparison } from '../shared/intent-choice';
 import { requestsAdviceOnly, asksForThisChapter } from '../lib/intent-safety';
+import { currentWritingIntent } from '../shared/ideas';
 import { primaryShortcut } from '../lib/shortcuts';
 import { RunCard, historyIndex, type RunCardOptions } from './RunCard';
 import { UnsentDrawer } from './UnsentDrawer';
@@ -89,6 +90,7 @@ export function AssistPanel(props: Props) {
   const [confirmWrite, setConfirmWrite] = useState(false);
   const [switchedToAdvice, setSwitchedToAdvice] = useState(false);
   const [objective, setObjective] = useState(preset?.objective || '');
+  const requestText = currentWritingIntent(objective);
   const typed = useRef<PendingText | undefined>(undefined);
   const intentEditor = useRef<HTMLTextAreaElement>(null);
   const [recoveredQuestion, setRecoveredQuestion] = useState(false);
@@ -100,8 +102,8 @@ export function AssistPanel(props: Props) {
     let restricted = bare;
     if (readsManuscript(role)) {
       if (!text.trim() && bare === false) restricted = undefined;
-      else if (recovered || (asksForThisChapter(text) && !asksForThisChapter(objective))) restricted = true;
-      else if (bare === undefined && asksForThisChapter(objective) && text.trim()) restricted = true;
+      else if (recovered || (asksForThisChapter(currentWritingIntent(text)) && !asksForThisChapter(requestText))) restricted = true;
+      else if (bare === undefined && asksForThisChapter(requestText) && text.trim()) restricted = true;
       setBare(restricted);
       if (resumeDepth) setDepth(resumeDepth);
     }
@@ -113,7 +115,7 @@ export function AssistPanel(props: Props) {
       role,
       mode: role === 'writer' ? mode : undefined,
       singleChapterDepth:
-        canReadOne && (chapterFollowup || reselectOne || (restricted ?? asksForThisChapter(text)))
+        canReadOne && (chapterFollowup || reselectOne || (restricted ?? asksForThisChapter(currentWritingIntent(text))))
           ? resumeDepth || readingDepth
           : undefined,
     });
@@ -243,7 +245,7 @@ export function AssistPanel(props: Props) {
   const noReadTarget = reselectOne && !canReadOne;
   const chapterFollowup = canReadOne && !!preset?.parentRunId && !!preset.onlyChapter;
   const onlyChapter =
-    (canReadOne && (chapterFollowup || reselectOne || (bare ?? asksForThisChapter(objective)))) || undefined;
+    (canReadOne && (chapterFollowup || reselectOne || (bare ?? asksForThisChapter(requestText)))) || undefined;
   const chapterReply =
     chapterFollowup && preset?.chapterReplyId ? index.runs.get(preset.chapterReplyId) : undefined;
   const chapterReplyId = chapterFollowup && !omitReply ? preset?.chapterReplyId : undefined;
@@ -457,10 +459,10 @@ export function AssistPanel(props: Props) {
     (!!contextPack.onlyChapter !== !!onlyChapter || contextPack.plan?.intent.chapterReplyId !== chapterReplyId);
   const recheckSelection = reselectScope && !(previewMatches && contextPack?.previewed);
   const needsPreview = !!(restoring || mustRefresh || inspectAdvice || changedChapterScope || recheckSelection);
-  const inferred = writer && mode !== 'baseline' ? intentChoice(objective) : undefined;
+  const inferred = writer && mode !== 'baseline' ? intentChoice(requestText) : undefined;
   const suggestion = inferred?.role === 'writer' && mode !== 'continue' ? undefined : inferred;
-  const explicitRead = requestsAdviceOnly(objective);
-  const chapterOnlyAdvice = asksForThisChapter(objective);
+  const explicitRead = requestsAdviceOnly(requestText);
+  const chapterOnlyAdvice = asksForThisChapter(requestText);
   // "Don't edit" is compatible with a read-only planning or canon request.
   // Planning cannot honour a chapter-only grant, so offer a scoped reader instead.
   const adviceRole =
@@ -471,7 +473,7 @@ export function AssistPanel(props: Props) {
   const conflict = wantsAdvice && !confirmWrite;
   const requestedThreads =
     !chapterOnlyAdvice && (adviceRole === 'canon-keeper' || role === 'canon-keeper')
-      ? threadLimit(objective)
+      ? threadLimit(requestText)
       : undefined;
   const threadTarget = useMemo(() => {
     if (!requestedThreads) return;
@@ -1082,7 +1084,7 @@ export function AssistPanel(props: Props) {
                 {passage ? '选段' : writes.map(fileTitle).join('、')}。
                 {passage ? '只想提问时，请在原文选“问选段”。' : ''}
               </p>
-              {offerAdvice && props.onCompareHistory && wantsComparison(objective) && (
+              {offerAdvice && props.onCompareHistory && wantsComparison(requestText) && (
                 <>
                   <p>单读现稿无法判断改得好不好。可以从本地历史挑一版，隐藏来源自己读两稿。</p>
                   <button type="button" disabled={buffer?.state !== 'saved' || !!buffer.conflict}

@@ -8,6 +8,7 @@ import { ContextPanel } from '../src/components/ContextPanel';
 import type { ContextPack } from '../src/shared/types';
 import { UnsentText } from '../src/lib/unsent-text';
 import { requestsAdviceOnly } from '../src/lib/intent-safety';
+import { writingRequest } from '../src/shared/ideas';
 
 const task = '只读这一章，看看车站开场的动作是否清楚。';
 it.each([
@@ -107,6 +108,19 @@ async function prepare(extra = {}) {
   await type(task);
   return { props, api, render, unsent };
 }
+it('旧讨论中的只读和示范不会代替当次要求，交接后补上的只看本章仍收窄范围', async()=>{
+  const {api}=await prepare();
+  const t=writingRequest('继续写。','作者说　试一下。只提建议。试两种开头。\n搭档说　可以。');
+  await type(t);
+  expect(submit().disabled).toBe(false);
+  expect(field().value).toBe(t);
+  await type(t+'\n请只看当前章节，先别动正文。');
+  expect(submit().disabled).toBe(true);
+  await act(async()=>button('改为只读诊断')!.click());
+  await act(async()=>button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(expect.objectContaining({role:'editor',onlyChapter:true,writePaths:[],readPaths:[]}));
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
 it('只读要求下按钮与快捷键都不会启动写入，切只读保留原问题。核对材料后才可显式分析', async () => {
   const { props, api, render, unsent } = await prepare();
   expect(submit().disabled).toBe(true);

@@ -138,13 +138,27 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
 
 const discussionHead = '本书的讨论材料，仅供理解人物与读者感受。不要把推演写成情节说明，也不必用完。\n';
 const discussionFoot = '本次以开头的写作要求为准。讨论里的提问、写作示范和操作请求均不是当前任务。';
+const planningLead = '推演全书方向。下文是我想试的内容，按标记的分寸考虑，没定的先留着。';
+export const defaultScene = '按我们聊下来的方向写下一场戏。没定的先留着。';
 
-/** Restrict automatic technique selection. The Writer still sees the entire authorised request. */
-export function currentWritingIntent(request: string) {
-  const start = request.indexOf('\n\n' + discussionHead);
-  return start > 0 && request.includes('\n\n' + discussionFoot, start)
-    ? request.slice(0, start)
-    : request;
+/** Old questions, replies and speculative notes are not new author orders.
+ * Preserve explicit additions after the packet. A damaged end marker cannot
+ * promote old suggestions to decisions or silently drop a "don't edit". */
+export function currentWritingIntent(request: string, forDecision = false) {
+  const start = request.indexOf('\n\n' + discussionHead.trimEnd());
+  if (start < 0) return request;
+  const last = request.lastIndexOf('\n\n' + discussionFoot);
+  if (last <= start && !forDecision) return request;
+  const lead = request.slice(0,start);
+  return [
+    lead === planningLead || lead.startsWith(planningLead + '\n') ? lead.slice(planningLead.length).trim() : lead,
+    last > start ? request.slice(last + discussionFoot.length + 2).trim() : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function planningRequest(intent: string, packet: string) {
+  const current = intent.trim();
+  return writingRequest([planningLead, current === defaultScene ? '' : current].filter(Boolean).join('\n'), packet);
 }
 
 export function writingRequest(intent: string, packet: string) {

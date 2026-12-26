@@ -1,5 +1,6 @@
 import { readsManuscript, readingDepthFor } from '../../../src/shared/reading-ref.js';
 import { sampleOpenings } from '../../../src/shared/intent-choice.js';
+import { currentWritingIntent } from '../../../src/shared/ideas.js';
 import { variantOf } from './writer-variant.js';
 import { writingHints } from './style-context.js';
 import { carryForward, craft, hasLeadIn, sceneFocus } from './writer-craft.js';
@@ -68,7 +69,7 @@ function guidance(input: AgentRunRequest) {
     managed: '给出可连续推进的完整方案，明确把未决定的内容标成候选。',
   };
   const concise =
-    input.role==='architect'&&sampleOpenings(input.objective)
+    input.role==='architect'&&sampleOpenings(currentWritingIntent(input.objective,true))
       ? '每条路线的 pitch 直接试写一段真正的小说开头，约一百五十字，让作者读出不同的叙事声音、视角或进场时机。其余字段简短说明各自的后果和取舍。'
       : input.navigationScope === 'work'
       ? ''

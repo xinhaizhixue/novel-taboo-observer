@@ -6,6 +6,7 @@ import { IdeaRoom } from '../src/components/IdeaRoom';
 import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
 import { StartBook } from '../src/components/Welcome';
 import type { IdeaState, IdeasApi } from '../src/shared/ideas';
+import { currentWritingIntent, defaultScene } from '../src/shared/ideas';
 import { parseBriefs, type StudyApi } from '../src/shared/writing-study';
 
 let node:HTMLDivElement,root:Root;
@@ -98,6 +99,23 @@ it('准备动笔改要求时，旧提议跟着重选，实际带走与最后一�
   const text=preview();
   await click('封存到试写集');
   expect(props.onPrepare).toHaveBeenCalledWith('说说桥边店。',expect.objectContaining({text}),'traces');
+});
+it.each([defaultScene,'留着这个结局。中间她为什么不走？'])('全书推演保留填写的要求和旧讨论，去掉默认写一场的指令 %s',async intent=>{
+  const {props,api}=fixture();
+  const onPlan=vi.fn(async (_text:string)=>true);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={{projectRoot:'/base',projectId:'x',workId:'m'}} onPlan={onPlan}/>));
+  await put(room,'有个画面。');
+  await click('发给搭档');
+  await click('准备动笔');
+  await put('textarea[aria-label="这次的写作要求"]',intent);
+  await click('带去推演全书方向');
+  const task=onPlan.mock.calls[0][0];
+  expect(task).toContain('有个画面。');
+  expect(task).toContain('还可以再想想。');
+  expect(currentWritingIntent(task)).toBe(intent===defaultScene?'':intent);
+  expect(task).not.toContain(defaultScene);
+  expect(props.onPrepare).not.toHaveBeenCalled();
+  expect(api.change).toHaveBeenCalledTimes(1);
 });
 it('新书无名也可先聊，建书只预填，不发送',async()=>{
   const {api}=fixture();

@@ -1045,7 +1045,7 @@ export default function App() {
         onClose={()=>talk(undefined)} onOwn={()=>returnToChapter(discussion.chapter)}
         onPlan={async text=>{
           if(!projectSession.owns(project))return false;
-          openAgent('architect',writingRequest('按我标记的分寸推演全书方向，保留没定的可能。',text),'work');
+          openAgent('architect',text,'work');
           return true;
         }}
         onPrepare={async(intent,packet)=>{
