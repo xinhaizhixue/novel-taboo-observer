@@ -182,7 +182,7 @@ it('作者要的读感和改稿实际做到的动作分开核实，首读和无�
   expect(second).toContain('仍然');
   expect(coldReadingPrompt(delivery)).not.toContain('改顺这两句');
   expect(observerPrompt(input)).not.toContain('要求的读感');
-  expect(readingVersion(input)).toEqual('2026.12.26.28');
+  expect(readingVersion(input)).toEqual('2026.12.26.48');
   expect(readingVersion(delivery)).not.toEqual(readingVersion(input));
   expect(readingVersion({ ...delivery, mode: 'automatic' })).toEqual(
     readingVersion({ ...input, mode: 'automatic' })
@@ -224,7 +224,10 @@ it('只在多章的第二遍核实两端的交接，首读和单章不会套用�
   expect(observerPrompt(input)).toContain('正常跳时');
   expect(coldReadingPrompt(input)).not.toContain('两端原句');
   expect(observerPrompt(single)).not.toContain('两端原句');
-  expect(readingVersion(single)).toBe('2026.12.26.20');
+  expect(observerPrompt(single)).toContain('分开判断');
+  expect(observerPrompt(input)).toContain('旁证直接引出冲突的另一处');
+  expect(coldReadingPrompt(single)).not.toContain('分开判断');
+  expect(readingVersion(single)).toBe('2026.12.26.40');
   expect(readingVersion(input)).not.toBe(readingVersion(single));
   expect(readingVersion({...input,mode:'automatic'})).toBe(readingVersion({...single,mode:'automatic'}));
 });

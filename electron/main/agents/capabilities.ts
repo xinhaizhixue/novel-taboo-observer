@@ -25,14 +25,14 @@ export function readingVersion(
   if (input.mode === 'selection') return input.question ? '2026.12.16.25' : '2026.12.16.24';
   if (input.mode === 'automatic') return '2026.12.16.5';
   const feedback = input.contextPack?.items.some((item) => item.included && item.kind === 'author-feedback');
-  // Every full reading now distinguishes a reader's inferences from observed
-  // actions. Keep variants separate for rechecks, deliveries and author choices.
+  // Full editorial passes distinguish separate claims at a single anchor.
+  // Keep variants separate for rechecks, deliveries and author choices.
   const variant =
     ((input.bundle?.sources.length ?? 0) > 1 ? 8 : 0) +
     (feedback ? 4 : 0) +
     (input.writingRequirements ? 2 : 0) +
     (input.recheckTargets?.length ? 1 : 0);
-  return '2026.12.26.' + (20 + variant);
+  return '2026.12.26.' + (40 + variant);
 }
 export type Skill = { id: string; label: string; text: string };
 

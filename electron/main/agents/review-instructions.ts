@@ -1,6 +1,7 @@
 import { REVIEW_DIMENSIONS } from '../../../src/shared/constants.js';
 import type { ObserverRunRequest, ReviewDimension } from '../../../src/shared/types.js';
 import { readingText, readingWindows } from '../reading-windows.js';
+import { compareClaims } from './quick-read.js';
 
 /** The first reader never sees the brief, revision history, reference chapters
  * or author choices. Paragraph windows are a coverage check, not a scene plan. */
@@ -125,6 +126,7 @@ export function contextualReading(input: ObserverRunRequest, materials: string) 
     input.question && '作者希望重点看\n' + input.question,
     '先说读者从中得到什么，指出一处值得保留的具体写法及原因，若没有就直说。chapterReadings 每个主章一项，引用本章原句说明局面变化。assessments 每项一条判断，至少一处主章原句，缺证填 insufficient。参考章只供旁证。',
     dimensions,
+    compareClaims,
     sources.length > 1 &&
       '跨章顺读章尾和章首。有人物、物件或消息转移时，在 continuity 用两端原句交代最后所见和下次出现，区分明写、能顺推和必须补造的交接。正常跳时、换场或无关邻章不凑问题，后文不能替初读解围。',
     input.bundle?.scope === 'sequence' &&
