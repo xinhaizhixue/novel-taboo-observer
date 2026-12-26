@@ -69,7 +69,7 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo }: P
     <button onClick={() => back(!!failure)} autoFocus>{failure ? '重新查前文' : '回到前文结果'}</button>
     <h3>中间发生了什么？</h3>
     {page && <PriorHit hit={origin} here={here} onGo={onGo} />}
-    <p>从这处引句往后，查到本章选中的「{term}」之前。回忆、假设和日后打算也会出现，要读原文才能判断。</p>
+    <p>从这处引句往后，查到本章选中的「{passage.quote}」之前。回忆、假设和日后打算也会出现，要读原文才能判断。</p>
     <form className="trail-filter" onSubmit={event => {
       event.preventDefault();
       const word = cueWord(new FormData(event.currentTarget).get('word'));

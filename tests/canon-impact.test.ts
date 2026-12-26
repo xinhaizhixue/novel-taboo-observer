@@ -42,6 +42,8 @@ describe('正典变更影响分析', () => {
     const sibling={...fact,id:'two',subject:'新契书',evidence:[ref(4,'所托非人。')]};
     const service={state:async()=>({manifest:{},files,facts:[fact,sibling],tasks:[]}),indexedText:async(f:unknown)=>f};
     const result=await analyzeCanonImpact(service as never,{factId:'one',...fact});
+    expect(result.warnings.join('')).toContain('后续仍未定');
+    expect(result.warnings.join('')).not.toContain('已确认事实');
     const rows=result.affectedChapters;
     expect(rows.map(r=>r.basis)).toEqual(['direct','direct','direct','related','phrase','person','person']);
     expect(rows[1].cites).toEqual([

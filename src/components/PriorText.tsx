@@ -26,7 +26,9 @@ interface Props {
 
 export function PriorText({ project, text, passage, close, onGo }: Props) {
   const { chapterLabel } = useFileNames();
-  const term = selectedTerm(passage.quote);
+  const [term, chooseTerm] = useState(()=>selectedTerm(passage.quote));
+  const [searchId, resetFilter] = useState(0);
+  const [termError, setTermError] = useState('');
   const [filter, apply] = useState<PriorFilter>({});
   const [origin, follow] = useState<Mention>();
   const [cursors, turn] = useState<string[]>([]);
@@ -81,8 +83,26 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
   </Modal>;
   return (
     <Modal title={term ? '前文里的「' + term + '」' : '查前文'} onClose={close}>
+      {!origin && <form className="prior-word" onSubmit={event=>{
+        event.preventDefault();
+        const next = selectedTerm(String(new FormData(event.currentTarget).get('query') ?? ''));
+        if (!next) { setTermError('请填入四十字内的人名、物件或短语。'); return; }
+        setTermError('');
+        warn('');
+        show(undefined);
+        turn([]);
+        apply({});
+        resetFilter(n=>n+1);
+        chooseTerm(next);
+        const input = event.currentTarget.querySelector('input');
+        if (input) input.value = next;
+      }}>
+        <input aria-label="在选段之前找" name="query" maxLength={40} defaultValue={term} placeholder="人名、物件或短语"/>
+        <button>只查这个词</button>
+        {termError && <small role="alert">{termError}</small>}
+      </form>}
       {!term ? (
-        <p>请在同一行选中人名、物件或短语。</p>
+        <p>请在同一行选中人名、物件或短语。也可以在上面填入。</p>
       ) : origin ? (
         <PriorTrail
           scope={viewScope(project)} origin={origin} text={text} passage={passage} term={term} onGo={go}
@@ -96,8 +116,8 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
         />
       ) : (
         <div className="prior-text">
-          <p>只查本书选区之前的正文。点引句可回到原文，按 Esc 继续写。</p>
-          <details>
+          <p>只查本书选区之前的正文。换词不动原文。点引句可回到原文，按 Esc 继续写。</p>
+          <details key={searchId}>
             <summary>还记得别的叫法、附近的人或地方？</summary>
             <form className="prior-filter" onSubmit={event=>{
               event.preventDefault();

@@ -125,7 +125,11 @@ export async function analyzeCanonImpact(
     .slice(0, 20)
     .map((task) => task.id);
   const warnings: string[] = [];
-  if (fact.status === 'author-confirmed') warnings.push('这条记录属于作者已确认事实。保存后仍保留原有版本。');
+  if (fact.status === 'author-confirmed') warnings.push(
+    (fact.category === 'promise' || fact.category === 'foreshadowing') && (!fact.thread || fact.thread === 'open')
+      ? '作者确认了这条线索，后续仍未定。保存后保留原有版本。'
+      : '这条记录属于作者已确认事实。保存后仍保留原有版本。'
+  );
   if (fact.evidence.some(entry=>entry.sourceRemoved || !sources.has(entry.filePath) || !affectedPaths.has(entry.filePath)))
     warnings.push('有原来的出处已移走或不在本次查阅范围，请另行核对。');
   if (!fact.evidence.length) warnings.push('原事实没有正文证据，建议先补充来源再扩大影响范围。');

@@ -1405,6 +1405,32 @@ it('复盘把本章读法、原句和作者确认的事分开，点原句在交�
 });
 
 import {PriorText} from '../src/components/PriorText';
+it('前文查询允许换词，起点仍用原选区，旧过滤条件和选段后的原文不进入新结果',async()=>{
+ const book=project(),term='那年',text='风筝。天亮了。那年秋天。风筝后来丢了。',start=text.indexOf(term);
+ const api={previousMentions:vi.fn().mockResolvedValue({hits:[],more:false,skipped:0})};
+ window.workbench=api as unknown as WorkbenchApi;
+ const props={project:book,text,passage:{filePath,start,end:start+2,hash:'draft',quote:term},close:vi.fn(),onGo:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const input=(name:string)=>modal().querySelector<HTMLInputElement>('[name='+name+']')!;
+ const click=async(label:string)=>act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+ expect(document.activeElement).toBe(input('query'));
+ input('query').value='！！！';
+ await click('只查这个词');
+ expect(api.previousMentions).toHaveBeenCalledTimes(1);
+ input('alias').value='旧年';
+ await click('重新查前文');
+ input('query').value='「风筝」';
+ await click('只查这个词');
+ expect(api.previousMentions).toHaveBeenLastCalledWith({path:filePath,term:'风筝'},expect.objectContaining({workId:'one'}));
+ expect(input('alias').value).toBe('');
+ expect(input('query').value).toBe('风筝');
+ expect(modal().textContent).not.toContain('后来丢了');
+ await click('从这里往后看');
+ expect(modal().textContent).toContain('选中的「那年」之前');
+ expect(modal().textContent).toContain('天亮');
+ expect(props.onGo).not.toHaveBeenCalled();
+ expect(api.previousMentions).toHaveBeenCalledTimes(3);
+});
 it('查两处之间先看天色与过夜，回到原条件再查。未存稿和锚点周围文字不发给主进程',async()=>{
  const book=project(),term='小方',text='天亮后说定。白纸。小方。秘密。',start=text.indexOf(term);
  const old={path:'manuscript/序.md',quote:'老方',start:2,end:4,hash:'old',before:'那日',after:'答应。'};
