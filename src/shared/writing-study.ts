@@ -295,7 +295,9 @@ export interface StudyStatus {
   books: { id: string; title: string; created: string }[];
   book?: StudyNotebook;
   available: Method[];
-  work?: { id: string; remaining: number; stopping: boolean; judging?: string; method?: Method };
+  work?: { id: string; batchId?: string; remaining: number; stopping: boolean; judging?: string; method?: Method };
+  /** Session-only receipt, issued after the last successful notebook write. */
+  finishedBatch?: string;
   warning?: string;
 }
 export interface StudyOrder {

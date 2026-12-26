@@ -49,6 +49,7 @@ it('关闭、重复点击与额度不足不会继续发出请求', async () => {
   await service.idle();
   const result = await service.state();
   expect(result.book?.items[0].attempts[0].state).toBe('failed');
+  expect(result.finishedBatch).toBeUndefined();
   expect(result.book?.items[1].attempts).toHaveLength(0);
   await expect(service.start(order)).rejects.toThrow();
   await expect(service.start({ ...order, retry: true, numbers: ['01'], model: 'another' })).rejects.toThrow();
@@ -63,16 +64,20 @@ it('本篇后停，完成稿不可重抽，未开始的题可继续', async () =
     await wait;
     deliver(ctx);
   });
-  await service.start(order);
+  const first = await service.start(order);
   await expect(service.prepareClose()).rejects.toThrow();
   await expect(service.start(order)).rejects.toThrow();
   await service.stop(true);
   proceed();
   await service.idle();
+  expect((await service.state()).finishedBatch).toBeUndefined();
   expect((await service.state()).book?.items[0].attempts[0].state).toBe('completed');
   await expect(service.start({ ...order, retry: true, numbers: ['01'] })).rejects.toThrow();
-  await service.start({ ...order, numbers: ['02'] });
+  const next = await service.start({ ...order, numbers: ['02'] });
+  expect(next.work?.batchId).toBeTruthy();
+  expect(next.work?.batchId).not.toBe(first.work?.batchId);
   await service.idle();
+  expect((await service.state()).finishedBatch).toBe(next.work?.batchId);
   await service.prepareClose();
 });
 

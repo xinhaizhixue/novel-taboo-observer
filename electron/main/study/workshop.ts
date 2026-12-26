@@ -34,6 +34,7 @@ import { attachSources } from './native-source.js';
 import { Notebooks } from './notebooks.js';
 
 interface Batch {
+  batchId: string;
   book: StudyNotebook;
   abort: AbortController;
   queue: Assignment[];
@@ -95,6 +96,7 @@ async function perform(context: StudyContext) {
 export class WritingWorkshop implements StudyApi {
   private readonly actions = new SerialQueue();
   private active?: Batch;
+  private finished?: { batchId: string; book: string };
   private warning?: string;
   private pending?: Promise<void>;
   private catalog?: Pick<StudyStatus, 'books'> & { invalid: number };
@@ -119,11 +121,13 @@ export class WritingWorkshop implements StudyApi {
       available: availableMethods,
       work: batch && {
         id: batch.book.id,
+        batchId: batch.batchId,
         remaining: batch.queue.length,
         stopping: batch.stopping,
         judging: batch.judging,
         method: batch.method,
       },
+      finishedBatch: !batch && book && this.finished?.book === book.id ? this.finished.batchId : undefined,
       warning: this.warning || (invalid ? invalid + ' 份记录无法核实，已保留原件。' : undefined),
     });
   }
@@ -233,10 +237,15 @@ export class WritingWorkshop implements StudyApi {
 
   private launch(book: StudyNotebook, rows: Assignment[], order: Pick<StudyOrder, 'model' | 'effort'>) {
     if (this.closing) throw new Error('窗口正在关闭。');
-    const batch: Batch = { book, abort: new AbortController(), queue: rows, stopping: false };
+    const batch: Batch = { batchId: uid('batch'), book, abort: new AbortController(), queue: rows, stopping: false };
     this.active = batch;
+    this.finished = undefined;
     this.warning = undefined;
     this.pending = this.run(batch, order)
+      .then(() => {
+        if (!batch.stopping && !batch.queue.length && !this.warning)
+          this.finished = { batchId: batch.batchId, book: book.id };
+      })
       .catch(() => {
         this.warning = '记录保存失败。已停止后续调用，请核对本机副本。';
       })

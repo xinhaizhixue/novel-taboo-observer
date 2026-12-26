@@ -66,6 +66,7 @@ it('连载作者指定本批收笔处后，只发到该章，先显示包含查�
     judge: vi.fn(), combine: vi.fn(), attach: vi.fn() };
   await act(async () => root.render(<Workshop api={api} workspace={null} />));
   expect(holder.textContent).toContain('t1 至 t24 · 最多 119 次请求');
+  expect(holder.textContent).toContain('默认最多 24 章，可选到 30 章');
   await click('写到第 24 章');
   await click('写到第 30 章');
   expect(holder.textContent).toContain('t1 至 t30 · 最多 149 次请求');
@@ -80,6 +81,40 @@ it('连载作者指定本批收笔处后，只发到该章，先显示包含查�
   await click('从第 1 章起连写 3 章');
   expect(start).toHaveBeenCalledWith(expect.objectContaining({ numbers: ['t1', 't2', 't3'], observer: true, method: 'E' }));
 });
+it.each(['完成', '未选择', '取消勾选', '换批', '警告', '暂停', '停止', '读取失败'])(
+  '退出试写版只认勾选的这一批全部存妥 · %s', async mode => {
+    vi.useFakeTimers();
+    const close = vi.spyOn(window, 'close').mockImplementation(() => {});
+    try {
+      const book = single();
+      const state: StudyStatus = { books: [book], book, available: ['D'] };
+      const status = vi.fn(async () => state);
+      const api: StudyApi = {
+        state: status, stop: vi.fn(), start: vi.fn(), register: vi.fn(),
+        attach: vi.fn(), judge: vi.fn(), combine: vi.fn(),
+      };
+      status.mockResolvedValueOnce({ ...state, work: { id:book.id, batchId:'one', remaining:0, stopping:false } });
+      await act(async () => root.render(<Workshop api={api} workspace={null} />));
+      const check = holder.querySelector<HTMLInputElement>('[role=status] input[type=checkbox]')!;
+      expect(check.checked).toBe(false);
+      if (mode !== '未选择') await act(async () => check.click());
+      if (mode === '取消勾选') await act(async () => check.click());
+      expect(close).not.toHaveBeenCalled();
+      state.finishedBatch = mode === '换批' ? 'two' : 'one';
+      if (mode === '警告') state.warning = '未能保存';
+      if (mode === '读取失败') status.mockRejectedValueOnce(Error('未能读取'));
+      if (mode === '暂停' || mode === '停止') await click(mode === '暂停' ? '本项后暂停' : '立即停止');
+      await act(async () => vi.advanceTimersByTimeAsync(2300));
+      if (mode === '读取失败') await click('重读记录');
+      expect(close).toHaveBeenCalledTimes(Number(mode === '完成'));
+      expect(api.start).not.toHaveBeenCalled();
+      expect(api.stop).toHaveBeenCalledTimes(Number(mode === '暂停' || mode === '停止'));
+    } finally {
+      close.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+);
 it('试写委托在本机解码并预览，拒绝损坏和超限输入，不能覆盖已填内容或自动封存', async () => {
   const register = vi.fn();
   await act(async () => root.render(<BriefEditor creating={false} onRegister={register} />));

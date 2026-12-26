@@ -9,7 +9,7 @@ import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
 import { SerialRun } from './SerialRun';
-import { draftMissing } from '../../shared/study-batches';
+import { defaultSerialLength, draftMissing, maxSerialLength } from '../../shared/study-batches';
 import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, Inbox, readingQuestions, stateLabel } from './StudyPages';
@@ -27,6 +27,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const [model, setModel] = useState('gpt-6-astra');
   const [effort, setEffort] = useState<'medium' | 'high'>('medium');
   const [number, setNumber] = useState('');
+  const [exitAfter, setExitAfter] = useState<string>();
   const [method, setMethod] = useState<Method>();
   const stamp = useRef(0);
   const receive = useCallback(async (read: () => Promise<StudyStatus>, monitor = false) => {
@@ -49,6 +50,19 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   }, [api, receive]);
   const { book, work, available = [] } = data ?? {};
   const prior = book && api.freeze && !work && baselineManifest(book);
+  // Only the batch the operator is looking at may close this test window.
+  // Electron still performs the normal busy check and safe shutdown.
+  useEffect(() => {
+    if (!exitAfter) return;
+    if (problem || data?.warning || work?.stopping || regular || editing || discussing || pages ||
+        (work && work.batchId !== exitAfter)) {
+      setExitAfter(undefined);
+      return;
+    }
+    if (work || busy) return;
+    setExitAfter(undefined);
+    if (book && data?.finishedBatch === exitAfter) window.close();
+  }, [exitAfter, work, busy, data, problem, regular, editing, discussing, pages, book]);
   useEffect(() => {
     if (!work || busy || regular) return;
     const timer = window.setTimeout(() => void receive(() => api.state(book?.id), true), 2200);
@@ -85,11 +99,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
       api.start({ id: book.id, method: chosen, numbers, model, effort, observer, retry: again })
     );
   };
-  const stop = (after: boolean) =>
+  const stop = (after: boolean) => {
+    setExitAfter(undefined);
     void receive(async () => {
       await api.stop(after);
       return api.state(book?.id);
     });
+  };
   const current = book?.items.find((x) => x.attempts.some((a) => a.state === 'running'));
   const disabled = !!work || busy;
   return (
@@ -206,7 +222,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
             book && (
               <>
                 <section className="study-settings">
-                  {item.brief.series && <p>连载第 {item.brief.series.chapter} 章 · {item.brief.series.common ? '共同前史 '+item.brief.series.common+' 章用「不另查前文」生成，随后各自续写。' : '只沿用本组前文，审改组独立写初稿。'} 单一方法每批至多二十四章。多组对照按下面的请求预算执行。</p>}
+                  {item.brief.series && <p>连载第 {item.brief.series.chapter} 章 · {item.brief.series.common ? '共同前史 '+item.brief.series.common+' 章用「不另查前文」生成，随后各自续写。' : '只沿用本组前文，审改组独立写初稿。'} 单一方法默认最多 {defaultSerialLength} 章，可选到 {maxSerialLength} 章。多组对照按下面的请求预算执行。</p>}
                   <div className="study-row">
                     <strong>Codex CLI</strong>
                     <input
@@ -258,6 +274,12 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                         {work.stopping ? '正在收尾' : '本项后暂停'}
                       </button>
                       <button onClick={() => stop(false)}>立即停止</button>
+                      {work.batchId && !work.stopping && !problem && !data?.warning && <label
+                        title="仅本批，全部保存后退出。暂停、中断或记录异常时保留窗口。">
+                        <input type="checkbox" disabled={busy} checked={exitAfter === work.batchId}
+                          onChange={e => setExitAfter(e.target.checked ? work.batchId : undefined)} />
+                        本批完成后退出试写版
+                      </label>}
                     </div>
                   ) : (
                     <>
