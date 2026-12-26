@@ -14,6 +14,7 @@ import {
   type StudyStatus,
 } from '../src/shared/writing-study';
 import { batchTitles } from '../src/shared/study-batches';
+import { lenses, type Answer, type Judgment } from '../src/shared/study-reading';
 
 let holder: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -105,6 +106,37 @@ it('模型阅读记录只在主动展开后挂载判断，刷新时保留展开�
   await view();
   expect(holder.textContent).not.toContain('核验没有通过');
   expect(holder.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+});
+
+it.each([
+  ['right', 'right', '换序后有分歧'],
+  ['left', 'left', '换序后有分歧'],
+  ['mixed', 'tie', '换序后有分歧'],
+  ['left', 'mixed', '换序后有分歧'],
+  ['mixed', 'mixed', '各有所长'],
+  ['left', 'right', '后者胜'],
+  ['right', 'left', '前者胜'],
+  ['tie', 'tie', '相当'],
+  ['neither', 'neither', '均不可接受'],
+] as const)('换序摘要按同一稿件核对，两次原选项 %s 和 %s', async (first, second, expected) => {
+  const item = single().items[0];
+  const reading = (side: 'left' | 'right', choice: Answer['choice']): Judgment['readings'][number] => ({
+    side,
+    task: { id: side, state: 'completed', role: 'observer', startedAt: 'time' },
+    vote: {
+      choice, reason: '阅读理由', leftQuote: '甲', rightQuote: '乙',
+      dimensions: Object.fromEntries(Object.keys(lenses).map((k) => [k, 'unknown'])) as Answer['dimensions'],
+    },
+  });
+  item.judgments = [{
+    id: 'pair', pairing: 'main', model: 'fixture', effort: 'high', started: 'time',
+    state: 'completed', sourceHashes: ['a', 'b'], firstSide: 'left',
+    readings: [reading('left', first), reading('right', second)],
+  }];
+  await act(async () => root.render(<ModelReadings item={item} />));
+  await click('模型阅读记录');
+  expect(holder.textContent).toContain('通用深写 / 写作与审改 · ' + expected);
+  expect(holder.textContent).not.toContain('阅读理由');
 });
 
 it('换组只改窗口里的预览，点击执行后清单与预算一致', async () => {

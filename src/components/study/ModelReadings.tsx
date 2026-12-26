@@ -12,6 +12,7 @@ import {
   readingPasses,
   readOnLabels,
   resultLabels,
+  type Judgment,
   type Pairing,
   type ReadingOrder,
 } from '../../shared/study-reading';
@@ -90,6 +91,16 @@ export function JudgeControls({
     </details>
   );
 }
+function readingSummary(j: Judgment) {
+  if (j.state === 'running') return '进行中';
+  if (j.state === 'completed' && j.identical) return '同文相当';
+  const result = judgeOutcome(j);
+  // The tally groups split votes with explicit 'mixed' answers. Show what the readers actually said.
+  if (result === 'mixed' && j.readings.some((r) => r.task.state === 'completed' && r.vote && r.vote.choice !== 'mixed'))
+    return '换序后有分歧';
+  return resultLabels[result];
+}
+
 export function ModelReadings({ item }: { item: StudyItem }) {
   if (!item.judgments?.length) return null;
   const completed = item.judgments.filter((r) => r.state === 'completed').length;
@@ -103,7 +114,7 @@ export function ModelReadings({ item }: { item: StudyItem }) {
       {item.judgments.map((j) => (
         <Disclosure
           key={j.id}
-          label={`${pairingLabel(j.pairing)} · ${j.identical ? '同文相当' : j.state === 'running' ? '进行中' : resultLabels[judgeOutcome(j)]}`}
+          label={`${pairingLabel(j.pairing)} · ${readingSummary(j)}`}
         >
           {j.problem && <p className="study-bad">{j.problem}</p>}
           {j.readings.map((r, i) => (
