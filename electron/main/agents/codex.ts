@@ -37,6 +37,24 @@ function collectModelSlugs(value: unknown, result = new Set<string>()) {
   return result;
 }
 
+function temporaryFailure(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  const cause = (error.cause || error) as { killed?: boolean; code?: string };
+  return cause.killed === true || ['EAGAIN','EMFILE','ENFILE','ETIMEDOUT'].includes(String(cause.code));
+}
+
+/** Retry at most once on a slow local check. Never resend a model request,
+ * retry a login rejection or substitute another account. */
+async function probe(command: string, args: string[], timeout: number) {
+  const env=cliEnvironment(command);
+  try {
+    return await exec(command,args,undefined,timeout,env);
+  } catch(e) {
+    if(!temporaryFailure(e)) throw e;
+    return exec(command,args,undefined,20_000,env);
+  }
+}
+
 export class CodexAdapter implements AgentAdapter {
   readonly id: 'codex' | 'traex';
   private get displayName() {
@@ -67,6 +85,7 @@ export class CodexAdapter implements AgentAdapter {
   }
 
   async info(): Promise<AgentAdapterInfo> {
+    let delayed = false;
     for (const candidate of [
       ...new Set([
         this.command,
@@ -75,10 +94,10 @@ export class CodexAdapter implements AgentAdapter {
       ]),
     ]) {
       try {
-        const { stdout } = await exec(candidate, ['--version'], undefined, 5_000, cliEnvironment(candidate));
+        const { stdout } = await probe(candidate, ['--version'], 5_000);
         this.command = candidate;
         try {
-          const login = await exec(candidate, ['login', 'status'], undefined, 8_000, cliEnvironment(candidate));
+          const login = await probe(candidate, ['login', 'status'], 8_000);
           if (this.checkStateDirectory) {
             try {
               await access(this.stateDirectory, fsConstants.W_OK);
@@ -130,16 +149,18 @@ export class CodexAdapter implements AgentAdapter {
               usage: true,
             },
           };
-        } catch {
+        } catch (error) {
+          const timedOut = temporaryFailure(error);
           return {
             id: this.id,
             name: this.displayName,
             command: candidate,
             available: false,
             version: stdout.trim(),
-            authenticated: false,
+            authenticated: timedOut ? undefined : false,
             checkedAt: now(),
-            reason: `暂时无法确认 Codex 的登录状态。请在本机登录 Codex 后重新检测。`,
+            reason: timedOut ? '本机登录检查没有及时完成，未发送请求。请稍后重新检测。' :
+              '暂时无法确认 Codex 的登录状态。请在本机登录 Codex 后重新检测。',
             capabilities: {
               persistentSession: true,
               resumeSession: true,
@@ -153,7 +174,8 @@ export class CodexAdapter implements AgentAdapter {
             },
           };
         }
-      } catch {
+      } catch (error) {
+        if (temporaryFailure(error)) { delayed=true; break; }
         /* Try known macOS and package-manager locations. */
       }
     }
@@ -162,7 +184,8 @@ export class CodexAdapter implements AgentAdapter {
       name: this.displayName,
       command: this.command,
       available: false,
-      reason: `无法启动 Codex。请确认本机已安装 Codex CLI 并能正常运行，再重新检测。`,
+      reason: delayed ? '本机助手启动检查没有及时完成，未发送请求。请稍后重新检测。' :
+        '无法启动 Codex。请确认本机已安装 Codex CLI 并能正常运行，再重新检测。',
       capabilities: {
         persistentSession: false,
         resumeSession: false,
