@@ -7,6 +7,7 @@ export type Cue = { kind: 'change' | 'time' | 'promise' } | { kind: 'word'; word
 export interface Trail {
   from: Anchor;
   after?: Anchor;
+  ends?: true;
   cue: Cue;
 }
 
@@ -49,24 +50,51 @@ function snippet(text: string) {
   return text.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/gu, '').replace(/[\0\r\n]+/gu, ' ');
 }
 
-// Keep the raw UTF-16 positions used by the editor. Clip even the context
-// around a hit to the open interval. Stop only on observing one extra hit.
-function scan(page: EarlierText, re: RegExp, path: string, hash: string, visible: string, left: number, next: number) {
+function checkView({ ends, after }: Trail) {
+  if (ends !== undefined && (ends !== true || after !== undefined)) throw new Error(stale);
+}
+
+const edge = 3;
+
+// First/last is composable across chapters and the local unsaved prefix.
+// Only a gap between hits sets "more" here. Unreadable chapters stay separate.
+export function joinTrail(prior: EarlierText, local: EarlierText, ends?: true): EarlierText {
+  if (!ends && prior.more) return prior;
+  const hits = prior.hits.concat(local.hits);
+  const clipped = hits.length > (ends ? 2 * edge : limit);
+  return {
+    hits: !clipped ? hits : ends ? hits.slice(0, edge).concat(hits.slice(-edge)) : hits.slice(0, limit),
+    more: prior.more || local.more || clipped,
+    skipped: prior.skipped + local.skipped
+  };
+}
+
+// Keep raw editor offsets. Delay slicing snippets until we know which
+// positions we need, even for a single character in a very long chapter.
+function scan(re: RegExp, path: string, hash: string, visible: string, left: number, next: number, ends?: true, room = limit): EarlierText {
+  const matches: RegExpMatchArray[] = [];
+  let more = false;
   for (const match of visible.slice(next).matchAll(re)) {
-    if (page.hits.length === limit) {
-      page.more = true;
-      return;
+    if (matches.length === (ends ? 2 * edge : room)) {
+      more = true;
+      if (!ends) break;
+      matches.splice(edge, 1);
     }
+    matches.push(match);
+  }
+  const hits = matches.map(match => {
     const start = next + match.index!, quote = match[0], end = start + quote.length;
-    page.hits.push({
+    return {
       path, hash, start, end, quote,
       before: snippet(visible.slice(Math.max(left, start - 56), start)),
       after: snippet(visible.slice(end, end + 56))
-    });
-  }
+    };
+  });
+  return { hits, more, skipped: 0 };
 }
 
 export function currentTrail(text: string, passage: Passage, trail: Trail): EarlierText {
+  checkView(trail);
   const { filePath, start, hash, quote } = passage;
   if (!Number.isSafeInteger(start) || start < 0 || !quote ||
       text.slice(start, passage.end) !== quote || passage.end !== start + quote.length) throw new Error(stale);
@@ -83,9 +111,7 @@ export function currentTrail(text: string, passage: Passage, trail: Trail): Earl
     if (after.start < left) throw new Error(stale);
     next = after.end;
   }
-  const page = { hits: [], more: false, skipped: 0 };
-  scan(page, pattern(trail.cue), filePath, hash, visible, left, next);
-  return page;
+  return scan(pattern(trail.cue), filePath, hash, visible, left, next, trail.ends);
 }
 
 export async function earlierTrail(
@@ -95,12 +121,13 @@ export async function earlierTrail(
   at: number,
   read: (file: ProjectFile) => Promise<{ content: string; hash: string } | undefined>
 ): Promise<EarlierText> {
-  const { from, after, cue } = trail;
+  checkView(trail);
+  const { from, after, cue, ends } = trail;
   const first = positions.get(from?.path);
   const cursor = after === undefined ? first : positions.get(after?.path);
   if (first === undefined || cursor === undefined || first > cursor || cursor >= at) throw new Error(stale);
   const re = pattern(cue);
-  const page: EarlierText = { hits: [], more: false, skipped: 0 };
+  let page: EarlierText = { hits: [], more: false, skipped: 0 };
   for (let i = first; i < at; i++) {
     // Recheck the origin on every page, even after leaving that chapter.
     if (i !== first && i < cursor) continue;
@@ -121,8 +148,8 @@ export async function earlierTrail(
       if (after.start < left) throw new Error(stale);
       next = after.end;
     }
-    scan(page, re, file.path, source.hash, visible, left, next);
-    if (page.more) break;
+    page = joinTrail(page, scan(re, file.path, source.hash, visible, left, next, ends, limit - page.hits.length), ends);
+    if (page.more && !ends) break;
   }
   return page;
 }

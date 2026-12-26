@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { anchor, cueWord, currentTrail, type Trail } from '../src/shared/prior-trail';
+import { anchor, cueWord, currentTrail, joinTrail, type Trail } from '../src/shared/prior-trail';
 import { mentionsBefore, precedingText } from '../src/shared/prior-text';
 import type { ProjectFile } from '../src/shared/types';
 
@@ -74,4 +74,54 @@ it('原文读不到不能假装从它开始。中间缺章明确提示，不用�
   await expect(precedingText(query,hide(a),read)).rejects.toThrow('变动');
   await expect(precedingText({...query,term:'旁人'},files,read)).rejects.toThrow('引句');
   await expect(precedingText({...query,resumeAfter:c},files,read)).rejects.toThrow('引句');
+});
+
+it('先看两头跨章合并，略过缺章，保留锚点和前后文边界。拒绝混用分页断点和错误开关',async()=>{
+  const read=load({[a]:first+'天亮。'.repeat(60), [c]:'<!--入夜-->次晨。'});
+  const chapters=files.map(f=>({...f,unreadable:f.path===b}));
+  const ask=(trail:Trail)=>precedingText({path:d,term:'阿岩',trail},chapters,read);
+  const q={...time,ends:true} as const;
+  const earlier=await ask(q);
+  expect(read.mock.calls.map(([f])=>f.path)).toEqual([a,c]);
+  expect(earlier).toMatchObject({more:true,skipped:1});
+  const view=joinTrail(earlier,currentTrail(text,passage,q),true);
+  expect(view.hits.map(h=>h.quote)).toEqual(['次晨','天亮','天亮','次晨','两天后','黎明']);
+  expect(view.hits.map(h=>h.path)).toEqual([a,a,a,c,d,d]);
+  expect(view.hits.at(-1)).toMatchObject({hash:'dirty',start:text.indexOf('黎明')});
+  expect(JSON.stringify(view)).not.toMatch(/早先|入夜|保密|明天/);
+  expect(view.skipped).toBe(1);
+  for(const bad of [{...q,after:anchor(earlier.hits[0])},{...q,ends:'yes'} as unknown as Trail,{...q,from:{...from,hash:'old'}}])
+    await expect(ask(bad)).rejects.toThrow('变动');
+  expect(()=>currentTrail(text,passage,{...q,after:anchor(view.hits.at(-1)!)})).toThrow('变动');
+});
+
+it('恰好六处不省略。从上一章跨到未存稿的一组最多十八处，顺着翻不重复跳段',async()=>{
+  const local=(n:number,trail:Trail)=>{
+    const start=n*2;
+    return currentTrail('次晨'.repeat(n)+'阿岩天亮',{...passage,start,end:start+2},trail);
+  };
+  const six=local(6,{...time,ends:true});
+  expect(six.more).toBe(false);
+  expect(six.hits.map(h=>h.start)).toEqual([0,2,4,6,8,10]);
+  const seven=local(7,{...time,ends:true});
+  expect(seven.more).toBe(true);
+  expect(seven.hits.map(h=>h.start)).toEqual([0,2,4,8,10,12]);
+  for(const n of [0,1,2,3,4,6,7,17,18,19,39]){
+    const read=load({[a]:first,[b]:'天亮。'.repeat(n),[c]:'夜色'});
+    const ask=(trail:Trail)=>precedingText({path:d,term:'阿岩',trail},files,read);
+    const view=joinTrail(await ask({...time,ends:true}),six,true);
+    let after, hits=[];
+    for(;;){
+      const trail={...time,after};
+      const page=after?.path===d?local(6,trail):joinTrail(await ask(trail),local(6,trail));
+      expect(page.hits.length).toBeLessThanOrEqual(18);
+      hits.push(...page.hits);
+      if(!page.more)break;
+      expect(page.hits.length).toBe(18);
+      after=anchor(page.hits.at(-1)!);
+    }
+    expect(hits).toHaveLength(n+7);
+    expect(new Set(hits.map(h=>h.path+h.start)).size).toBe(n+7);
+    expect(view.hits).toEqual(hits.slice(0,3).concat(hits.slice(-3)));
+  }
 });

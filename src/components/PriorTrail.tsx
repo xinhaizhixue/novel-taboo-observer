@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useFileNames } from '../lib/file-names';
 import { errorMessage } from '../lib/format';
 import { visibleQuote } from '../shared/manuscript';
-import { anchor, cueWord, currentTrail, type Cue } from '../shared/prior-trail';
+import { anchor, cueWord, currentTrail, joinTrail, type Cue } from '../shared/prior-trail';
 import type { EarlierText, Mention } from '../shared/prior-text';
 import type { Passage, ViewScope } from '../shared/types';
 
@@ -29,17 +29,18 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
   const { projectRoot, projectId, workId, localCopyId } = scope;
   const [cue, setCue] = useState<Cue>({ kind: 'change' });
   const [pages, turn] = useState<Mention[]>([]);
+  const [ends, setEnds] = useState<true>();
   const [failure, fail] = useState('');
   const [warning, warn] = useState('');
   const [page, show] = useState<EarlierText>();
-  const last = pages.at(-1);
+  const last = ends ? undefined : pages.at(-1);
   const here = passage.filePath;
   useEffect(() => {
     let live = true;
     show(undefined);
     fail('');
     async function load(): Promise<EarlierText> {
-      const trail = { from: anchor(origin), cue, ...(last && { after: anchor(last) }) };
+      const trail = { from: anchor(origin), cue, ...(last && { after: anchor(last) }), ...(ends && { ends }) };
       const local = currentTrail(text, passage, trail);
       if (origin.path === here) return local;
       // Only send a reference to the earlier quote. Neither the dirty buffer
@@ -51,8 +52,7 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
         trail: inDraft ? { from: trail.from, cue } : trail
       }, { projectRoot, projectId, workId, localCopyId });
       if (inDraft) return local;
-      if (prior.more) return prior;
-      return { hits: prior.hits.concat(local.hits), more: local.more, skipped: prior.skipped };
+      return joinTrail(prior, local, ends);
     }
     void load().then(answer => {
       if (live) show(answer);
@@ -60,13 +60,14 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
       if (live) fail(errorMessage(error));
     });
     return () => { live = false; };
-  }, [projectRoot, projectId, workId, localCopyId, passage, here, origin, term, text, cue, last]);
+  }, [projectRoot, projectId, workId, localCopyId, passage, here, origin, term, text, cue, last, ends]);
   const choose = (option: Cue) => {
     warn('');
     turn([]);
+    setEnds(undefined);
     setCue(option);
   };
-  const next = page?.more && page.hits.at(-1);
+  const next = !ends && page?.more && page.hits.at(-1);
   const endpoint = passage.quote.length <= 40 && !/[\r\n]/.test(passage.quote) && visibleQuote(text, passage.quote, passage.start)
     ? '「' + passage.quote + '」' : '段落';
   return <div className="prior-text">
@@ -91,14 +92,18 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
     {warning && <p role="alert">{warning}</p>}
     {failure ? <p role="alert">{failure}</p> : !page ? <p role="status">正在读中间的章节…</p> : <>
       <p role="status" tabIndex={-1} ref={element => {
-        if (element && last && document.activeElement === document.body) element.focus();
+        if (element && (last || ends) && document.activeElement === document.body) element.focus();
       }}>
         {cue.kind === 'word' ? '「' + cue.word + '」' : cue.kind === 'promise' ? '约定与改口' : cue.kind === 'change' ? '天色与过夜' : '更多时间词'}
-        {page.hits.length ? ' · 按原文顺序 · 第 ' + (pages.length + 1) + ' 组' : ' · 没找到相关词句，可以换个说法再试。'}
+        {!page.hits.length ? ' · 没找到相关词句，可以换个说法再试。' : ends && page.more
+          ? ' · 最早三处和最近三处' : ' · 按原文顺序 · 第 ' + (ends ? 1 : pages.length + 1) + ' 组'}
         {!!page.skipped && ' 有 ' + page.skipped + ' 章无法读取，已跳过。'}
       </p>
+      {ends ? <button onClick={() => setEnds(undefined)}>回到第 {pages.length + 1} 组</button>
+        : (last || page.more || page.hits.length > 6) && <button onClick={() => setEnds(true)}>先看两头</button>}
       {last && <button onClick={() => turn(pages.slice(0, -1))}>上一组引句</button>}
-      {page.hits.map(hit => <div key={hit.path + '-' + hit.start}>
+      {page.hits.map((hit, index) => <div key={hit.path + '-' + hit.start}>
+        {ends && page.more && index === 3 && <p>中间还有原话，已略去。往下是最近三处。</p>}
         <PriorHit hit={hit} here={here} onGo={onGo} />{keep?.(hit)}
       </div>)}
       {next && <button onClick={() => turn(pages.concat(next))}>再往后看</button>}

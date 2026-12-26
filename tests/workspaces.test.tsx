@@ -1628,6 +1628,17 @@ it('全在本章时独立翻页，不经后台也不丢同一章的相邻命中�
  expect(modal().querySelectorAll('mark')).toHaveLength(2);
  await click('上一组引句');
  expect(modal().querySelectorAll('mark')).toHaveLength(19);
+ await click('先看两头');
+ expect(modal().querySelectorAll('mark')).toHaveLength(7);
+ expect(modal().textContent).toContain('中间还有原话');
+ expect(modal().textContent).not.toMatch(/上一组引句|再往后看/);
+ await click('回到第 2 组');
+ expect(modal().querySelectorAll('mark')).toHaveLength(19);
+ expect(modal().textContent).toContain('按原文顺序 · 第 2 组');
+ await click('先看两头');
+ await click('更多时间词');
+ expect(modal().textContent).toContain('按原文顺序 · 第 1 组');
+ expect(modal().textContent).not.toContain('中间还有原话');
  expect(api.previousMentions).toHaveBeenCalledOnce();
  await act(async()=>root.render(createElement(PriorText,{...props,text:text+'一'})));
  expect(modal().textContent).toContain('重新选中');
