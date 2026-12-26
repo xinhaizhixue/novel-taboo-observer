@@ -259,6 +259,9 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   const which = opened ?? Math.max(0, saved);
   const show = opened !== undefined;
   const chosen = attempt.steps[which];
+  const active = attempt.state==='running' && chosen?.task.state==='running';
+  const stepState = chosen?.task.state==='running' && !active ? '未收到终态' :
+    chosen?.task.state==='completed' ? '已交付' : chosen?.task.state==='running' ? '进行中' : chosen?.task.state;
   const questions = readingQuestions(attempt);
   return (
     <section className="study-attempt">
@@ -266,7 +269,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
         {methodLabels[attempt.method]} · {stateLabel[attempt.state]}
       </h2>
       <p>
-        {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.stage} ·{' '}
+        {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.state!=='running' && attempt.state!=='completed' && '最后记录 · '}{attempt.stage} ·{' '}
         {new Date(attempt.started).toLocaleTimeString()}
       </p>
       {attempt.priorChapters && attempt.priorChapters.length > 0 && (
@@ -317,7 +320,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
       {chosen && (
         <div key={chosen.task.id}>
           <p className="study-receipt" title="本章字数含标点，略去章题、批注和空白。汉字另计。局部改稿按选段内的实文统计。">
-            {chosen.stage} · {chosen.task.state === 'completed' ? '已交付' : chosen.task.state}{' '}
+            {chosen.stage} · {stepState}{' '}
             {chosen.text && ' · ' + savedLength(brief, chosen.text)}
             {chosen.hash && ' · ' + chosen.hash.slice(0, 12)}
           </p>
@@ -337,9 +340,10 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
                 {call.phase} · {call.promptCharacters} 字符 ·{' '}
                 {call.endedAt
                   ? ((Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000).toFixed(1) + ' 秒'
-                  : '等待中'}
+                  : active ? '等待中' : '无结束记录'}
               </p>
             ))}
+            {chosen.task.calls?.some(c=>!c.endedAt||!c.metered) && <p>下列用量只计已有计量回执的请求。</p>}
             <p>
               {chosen.task.usage
                 ? '输入 ' +

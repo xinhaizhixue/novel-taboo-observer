@@ -344,6 +344,28 @@ it('换组只改窗口里的预览，点击执行后清单与预算一致', asyn
     manifest: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'].map((k) => 'sha/write/' + k),
   });
 });
+it('等正文时可看已经发出的两次请求，旧批中断后不再说等待中',async()=>{
+  const brief=single().items[0].brief;
+  const startedAt=new Date().toISOString();
+  const a:StudyAttempt={
+    id:'writer',model:'test',effort:'high',started:startedAt,method:'D',briefHash:'sha',
+    state:'running',stage:'已查前文，正在写作',steps:[{
+      stage:'初稿',task:{id:'w',role:'writer',state:'running',startedAt,
+        calls:[{promptCharacters:90,phase:'查找前文',metered:true,startedAt,endedAt:startedAt},
+          {promptCharacters:300,phase:'写作交付',metered:false,startedAt:new Date(Date.now()+1000).toISOString()}]},
+    }],
+  };
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={a}/>));
+  expect(holder.textContent).toContain('本轮材料与用量 · 2 次请求');
+  expect(holder.textContent).toContain('写作交付 · 300 字符 · 等待中');
+  expect(holder.textContent).toContain('只计已有计量回执');
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={{...a,state:'interrupted'}}/>));
+  expect(holder.textContent).toContain('未收到终态');
+  expect(holder.textContent).toContain('最后记录 · 已查前文');
+  expect(holder.textContent).toContain('无结束记录');
+  expect(holder.textContent).not.toMatch(/等待中|进行中|已交付/);
+});
+
 it('查看冻结稿时发起其他批次，也能暂停并隐藏初稿，全文可逐段浏览', async () => {
   const book = single();
   const text = '段落甲。\n\n　段落乙。\n';

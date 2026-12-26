@@ -101,6 +101,36 @@ export interface StudyContext {
   update(stage: string): Promise<void>;
 }
 
+// A long wait for the draft can follow a very short lookup. Save both starts
+// as they happen, without allowing the first save to overwrite the second.
+async function waitForDraft(ctx: StudyContext, hub: AgentHub, task: AgentTaskRecord, step: StudyStep) {
+  const writing = () => !!task.historyReading && task.calls?.some(call=>call.phase==='写作交付');
+  const afterReading = '已查前文，正在写作';
+  const recorded = writing();
+  await ctx.update(recorded ? afterReading : step.task.calls?.[0]?.phase==='查找前文' ? '正在查找前文' : '正在写作');
+  let save: Promise<void> | undefined;
+  let failure: { cause: unknown } | undefined;
+  const capture = () => {
+    if (recorded || save || !writing() || task.state!=='running') return;
+    step.task = structuredClone(stepRecord(task));
+    save = ctx.update(afterReading).catch(async cause=>{
+      failure = { cause };
+      await hub.cancelAll().catch(()=>hub.forceStopAll());
+    });
+  };
+  const off = hub.subscribe(event=>{
+    if (event.taskId===task.id && event.type==='state') capture();
+  });
+  try {
+    capture(); // The follow-up might have started during the first save.
+    await hub.waitForTask(task.id);
+  } finally {
+    off();
+    await save;
+  }
+  if (failure) throw failure.cause;
+}
+
 export async function runStudioWriter(ctx: StudyContext) {
   const {
     base,
@@ -191,17 +221,17 @@ export async function runStudioWriter(ctx: StudyContext) {
         ? withVariant(input, method)
         : input
     );
-    const step: StudyStep = { stage: '初稿', task: stepRecord(task) };
+    const step: StudyStep = { stage: '初稿', task: structuredClone(stepRecord(task)) };
     attempt.steps.push(step);
     // An interruption should leave a task id and started calls, even before delivery.
     try {
-      await ctx.update(pages.length ? 'Writer · 按需查找前文后写作' : 'Writer · 写作中');
+      await waitForDraft(ctx,hub,task,step);
     } catch (cause) {
       await hub.cancelAll().catch(() => hub.forceStopAll());
       await hub.waitForTask(task.id);
+      step.task = stepRecord(task);
       throw cause;
     }
-    await hub.waitForTask(task.id);
     const record = await hub.record(task.id);
     if (!record) throw new Error('未找到本轮写作回执。');
     step.task = stepRecord(record);

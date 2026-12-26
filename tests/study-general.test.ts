@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { it, expect, afterEach } from 'vitest';
+import { it, expect, afterEach, vi } from 'vitest';
 import type { AgentAdapter, AdapterRunOptions } from '../electron/main/agents/adapter';
 import { revisionChoice } from '../electron/main/agents/revision-choice';
 import { WritingWorkshop } from '../electron/main/study/workshop';
@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 const intent = '【试写】X 题目\n【要求】改动文字\n【资料】外部资料甲\n【前文】前文乙\n【原稿】前缀原文后缀';
 const local = intent + '\n【选段】原文\n【写法】润色';
-async function fixture(reply: (n: number, prompt: string) => string, source = local) {
+async function fixture(reply: (n: number, prompt: string) => string | Promise<string>, source = local) {
   const base = await mkdtemp(path.join(os.tmpdir(), 'general-'));
   roots.push(base);
   const calls: AdapterRunOptions[] = [];
@@ -32,11 +32,11 @@ async function fixture(reply: (n: number, prompt: string) => string, source = lo
       const finalMessage = reply(calls.length, input.prompt);
       return {
         process: {} as never,
-        completed: Promise.resolve({
+        completed: Promise.resolve(finalMessage).then(text=>({
           exitCode: 0,
           raw: ['{"type":"turn.completed","usage":{"input_tokens":4,"output_tokens":5}}'],
-          finalMessage,
-        }),
+          finalMessage:text,
+        })),
       };
     },
   };
@@ -257,6 +257,44 @@ it.each([true, false])('随机交换后仍然只接受有明确收益且无风�
   for (const x of ['mixed', 'tie', 'neither', flip ? 'right' : 'left'])
     expect(check.parse(v(x)).adopt).toBe(false);
   expect(() => check.parse(vote('缺', '失'))).toThrow();
+});
+
+it.each([false,true])('长篇查找已结束但正文没回来时，两次启动均有存档。先等查找 %s',async delayed=>{
+  const prompt = '【试写】X 试读\n【要求】往下写\n' + Array.from({length:51},(_,i)=>
+    '【前文】'+(i===1?'提到小巷。':'今天。')+'日常'.repeat(260)).join('\n');
+  let found!:(s:string)=>void, draft!:(s:string)=>void;
+  const result='{"terms":["小巷"],"chapters":[2],"order":"first"}';
+  const lookup=new Promise<string>(resolve=>{found=resolve;});
+  const writing=new Promise<string>(resolve=>{draft=resolve;});
+  const {base,id,calls,service,launch}=await fixture(n=>n===1?(delayed?lookup:result):writing,prompt);
+  const running=launch('D');
+  const stored=async()=>JSON.parse(await readFile(path.join(base,id+'.json'),'utf8')).items[0].attempts[0];
+  try{
+    if(delayed) {
+      await vi.waitFor(async()=>expect((await stored()).stage).toBe('正在查找前文'),{timeout:3000});
+      expect(calls).toHaveLength(1);
+      expect((await stored()).steps[0].task.calls).toHaveLength(1);
+      found(result);
+    }
+    await vi.waitFor(async()=>expect((await stored()).stage).toBe('已查前文，正在写作'),{timeout:3000});
+    const step=(await stored()).steps[0];
+    expect(step.task).toMatchObject({state:'running',usage:{inputTokens:4,outputTokens:5},
+      calls:[{phase:'查找前文',metered:true},{phase:'写作交付',metered:false}],
+      historyReading:{requestHash:hashText(calls[0].prompt),terms:['小巷']}});
+    expect(step.task.promptDigest).toBe(hashText(calls[1].prompt));
+    expect(step.task.calls[1].endedAt).toBeUndefined();
+    expect(step.text).toBeUndefined();
+    expect((await service.state()).book!.items[0].attempts[0].steps[0].task).toEqual(step.task);
+  } finally {
+    found(result);
+    draft('{"action":"write","text":"测试正文。"}');
+    await running;
+  }
+  expect(calls).toHaveLength(2);
+  const done=await stored();
+  expect(done.state).toBe('completed');
+  expect(done.steps[0].task.usage).toMatchObject({inputTokens:8,outputTokens:10});
+  expect(done.steps[0].task.calls[1].metered).toBe(true);
 });
 
 it('同一长篇原件，双方都有一次点选前文的机会，并可另测关闭主动检索的初稿', async () => {

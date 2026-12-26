@@ -480,6 +480,7 @@ export class AgentHub {
         if(this.active.get(id)?.record.state!=='running')return {...first,exitCode:143};
         const writer=measuredRun(adapter,{...runOptions,prompt:secondPrompt},record,'写作交付');
         activeTask!.process=writer.process;
+        this.emit({taskId:id,type:'state',at:now(),payload:{state:'running',role:input.role,phase:'drafting'}});
         const reply=await writer.completed;
         return {...reply,raw:[...first.raw,...reply.raw]};
       }
