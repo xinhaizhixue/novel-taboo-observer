@@ -9,7 +9,7 @@ import {
 } from '../../../src/shared/writing-study.js';
 import { historyVersion, readingDesk, trailVersion } from '../agents/history-desk.js';
 import { taskText } from '../materials.js';
-import { quickRead, quickReadVersion } from '../agents/quick-read.js';
+import { quickRead } from '../agents/quick-read.js';
 import { craft } from '../agents/writer-craft.js';
 import { readLimitedText } from '../limited-text.js';
 import { checkedPath, hashText, uid } from '../utils.js';
@@ -84,7 +84,10 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
   const common = rawMaterials(brief);
   const sources = [...brief.history.slice(start), brief.references, brief.manuscript].filter(Boolean);
   const reading = task.historyReading;
-  const plain = { materials: common, sources, version: '' };
+  const chapters = brief.history.slice(start).map((original, i) => ({
+    number: start + i + 1, original, start: 0, end: original.length,
+  }));
+  const plain = { materials: common, sources, chapters, version: '' };
   const plan = studyReading(brief);
   if (!start || !plan.ask) return plain;
   const issue = '初稿补读的范围或版本无法复核，未继续审改。';
@@ -105,8 +108,8 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
     .map((lead) => readingDesk(pages, brief.intent, lead + '\n' + buffer, follow))
     .find((d) => hashText(d.prompt) === reading.requestHash);
   if (!desk) throw Error(issue);
-  const { terms, chapters, order } = reading;
-  const result = desk.resolve(JSON.stringify({ terms, chapters, order }));
+  const { terms, chapters: requested, order } = reading;
+  const result = desk.resolve(JSON.stringify({ terms, chapters: requested, order }));
   const selected = result.selected.map(({ source, hash, span }) => ({
     source,
     hash,
@@ -121,6 +124,9 @@ export function editorMaterials(brief: WritingBrief, task: StudyStep['task']) {
   return {
     materials: common + '\n\n' + result.context,
     sources: [...sources, ...missing.map((row) => row.content)],
+    chapters: [...chapters, ...missing.map(({ order, span }) => ({
+      number: order + 1, original: brief.history[order], start: span.start, end: span.end,
+    }))],
     version: '/' + (follow ? trailVersion : historyVersion),
   };
 }
@@ -149,7 +155,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
   attempt.finalHash = draft.hash;
   await ctx.update('已核对初稿与独立副本');
   const editable = permittedWindow(brief, draft).quote;
-  const { materials, sources, version } = editorMaterials(brief, step.task);
+  const { materials, sources, chapters, version } = editorMaterials(brief, step.task);
   const free = attempt.method === 'freeEdit';
   if (free) {
     const second = await studyTurn(
@@ -178,13 +184,14 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep) {
     editable,
     notes: cold ? undefined : materials,
     sources,
+    chapters,
   });
   const reading = await studyTurn(
     ctx,
     {
       role: 'observer',
       stage: cold ? '本章试读' : '编辑与前文核对',
-      version: quickReadVersion + version,
+      version: check.version + version,
       schema: check.schema,
       prompt: check.prompt,
     },

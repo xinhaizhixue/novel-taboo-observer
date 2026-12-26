@@ -3,6 +3,41 @@ import { editorQuestion, quickRead } from '../electron/main/agents/quick-read';
 
 const quote = '定位句。';
 const content = '# 第一章 标题\n\n前句。\n<!-- 隐藏句。 -->\n定位句。后句。\n重复。重复。';
+const prior = '# 第十一章 另一个标题\n\n记录在前。<!-- 不给看。 -->过了一天。又记了两笔。又记了两笔。定位句。末句在外。';
+function verifyPrior(evidence: string, kind = 'continuity') {
+  const end = prior.indexOf('末句');
+  const read = quickRead({
+    content, editable: quote, sources: [prior.slice(0, end), '末句在外。'],
+    notes: '前文 11\n' + prior.slice(0, end) + '\n资料\n末句在外。',
+    chapters: [{ number: 11, original: prior, start: 0, end }],
+  });
+  expect(read.version).toBe('quick-read-6');
+  return read.parse(JSON.stringify({
+    reading: '印象', keep: '后句。', why: '缘由',
+    issues: [{ kind, quote, evidence, impact: '影响', cause: '原因', direction: '建议' }],
+  }));
+}
+it.each(['第十一章：“记录在前。”另有“过了一天。”', '前文 11：“记录在前。”\n“过了一天。”'])(
+  '按给出的篇号核对每处旁证，保留出处 %s', (evidence) => {
+    const result = verifyPrior(evidence);
+    expect(result.accepted).toBe(1);
+    expect(result.request).toContain('旁证 · 前文 11 · 记录在前。');
+    expect(result.request).toContain('旁证 · 前文 11 · 过了一天。');
+    expect(verifyPrior(evidence, 'uncertain').accepted).toBe(0);
+  }
+);
+it.each([
+  '第十二章：“记录在前。”', '第一一十一章：“记录在前。”', '前文 11：“记录在前。”另有“记错了。”',
+  '前文 11：“记录在前。”另有“末句在外。”',
+  '前文 11：“另一个标题”', '前文 11：“不给看。”', '前文 11：“又记了两笔。”', '前文 11：“定位句。”',
+  '前文 11：“记录在前。”另有“记录在前”', '前文 11：“记录在前。”另有“过了一天。”后续猜测',
+])('不从其他资料借证，不接受重叠、不可见和不完整的具名引文 %s', (evidence) => {
+  expect(verifyPrior(evidence).request).toBe('');
+});
+it('单句也应核实出处', () => {
+  expect(verifyPrior('第 11 篇：“记录在前。”').request).toContain('旁证 · 前文 11 · 记录在前。');
+});
+
 const check = (evidence: string, changes = {}, editable = quote, sources: string[] = []) => {
   const issue = {
     kind: 'continuity',

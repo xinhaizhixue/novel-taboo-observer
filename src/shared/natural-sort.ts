@@ -108,7 +108,7 @@ export function compareNaturalPath(left: string, right: string) {
   return 0;
 }
 
-function asChinese(ordinal: number): string {
+export function asChinese(ordinal: number): string {
   if (ordinal >= 10000) return String(ordinal);
   const digits = '零一二三四五六七八九',
     units = ['', '十', '百', '千'];
