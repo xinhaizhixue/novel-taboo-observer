@@ -74,7 +74,7 @@ it('深入试写时通用组和工作台组首条回复等待相同，读稿时�
     const result = (await service.state()).book!.items[0].attempts.at(-1)!;
     expect(result.state, result.problem).toBe('completed');
   }
-  expect(calls.map((x) => x.startupTimeoutMs)).toEqual([480_000, 300_000, 480_000]);
+  expect(calls.map((x) => x.startupTimeoutMs)).toEqual([1_080_000, 300_000, 1_080_000]);
 });
 it('交付版初稿封存后只读，不能重抽或用于送改。换序两读分别保留追读意愿', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');

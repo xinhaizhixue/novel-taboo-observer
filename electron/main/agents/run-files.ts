@@ -40,7 +40,8 @@ function receipt(line: string) {
 export function initialReplyTimeout(record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort'>) {
   // A whole chapter may arrive in a single event after several minutes of
   // silent drafting. Use the same deadline in the studio and isolated trials.
-  if (record.role === 'writer' && record.reasoningEffort === 'high') return 480_000;
+  if (record.role === 'writer' && (record.reasoningEffort === 'high' || record.reasoningEffort === 'xhigh'))
+    return 18 * 60_000;
   return record.reasoningEffort === 'high' || record.role === 'writer' || record.role === 'researcher'
     ? 300_000
     : 180_000;
