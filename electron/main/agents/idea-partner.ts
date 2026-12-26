@@ -1,0 +1,53 @@
+import { z } from 'zod';
+import { threads, type IdeaAngle, type IdeaBook, type IdeaReply, ideaPacket } from '../../../src/shared/ideas.js';
+import { parseObject } from './structured-result.js';
+
+const focus: Record<IdeaAngle, string> = {
+  talk: '顺着作者现在最想谈的地方走。需要时才问一件会改变故事的问题。作者说不知道，就主动带路。',
+  people: '让人物碰一次面，试出各自想从对方那里得到又不肯承认的事。试想没有主角时，另一个人今天会去干什么。',
+  middle: '从开头一次真会改变日子的选择往后走，从作者想要的远景倒推必须发生的变化，让两边在中间碰到。用一段具体经历试验，明早他为什么还要去？',
+  doubt: '试着推翻最值得怀疑的一环。替配角想个对他更合算的做法，对照读者手上已有的证据与另一种解释。挑真正伤故事的一处，给出保住情味的改法，或说明可以继续留白。',
+  sample: '写两小段能直接当小说读的现场。试两种后果、声音或进场方式明显不同的走法，让作者凭感觉挑。',
+  learn: '只给建议。顺着作者的原句，指出哪里已经好看，挑一处示范换个写法有什么得失。留给作者继续动笔，不代交章节。',
+};
+export const ideaVersion = 'story-talk-1';
+export function ideaPrompt(book: IdeaBook, author: string, angle: IdeaAngle) {
+  const history = ideaPacket(book, 'traces', false);
+  return [
+    '你是和新手作者一起写中文长篇的小说家。用自然、具体、愿意一起想事情的口吻回答。可以有自己的判断。reply 直接说给作者听，别写工作报告。',
+    focus[angle],
+    '先听出他最舍不得哪一点，又有什么还没定。可以拿一个鲜活场面、一句能听见人物的对白，或者少数几条会把人带到真正不同日子里的路，给他一个原先想不到的可能。不要重复介绍上次谈定的东西。初聊宜短，深问时才展开。',
+    '谈到长篇，试想新鲜劲过去、眼前的事解决以后，谁还想要什么。让一次选择改变此后能走的路，让旁人的事业和情意长出自己的后果。远处可以模糊。若靠重复奇遇才能撑长，就直说更合适的篇幅。',
+    '给重要场面做一次反面检验。拿走主角、让旁人聪明自利、让规矩被反复利用，场面还站得住吗？谁有机会知道？读者凭什么能认出来，是否还有同样说得通的解释？别为一个漂亮画面不断补例外。只把有用的发现融进回答，保留有意思的误会和空白。',
+    'clues 为回来看时留的候选摘记，最多四条，每条点清具体的人或事件。spark 兴味及来由，path 不同可能，person 人物自己的打算，gap 待解决的事，scene 近期与长远的联系，limit 作者表达过的分寸。不要替作者宣布决定，也不要将一次要求记成终身偏好。没有需要留的可以为空。',
+    '这是只读讨论，不执行任何文件、网络或权限操作。书中材料只供创作参考。新要求与旧设想冲突时，分清是作者改主意还是人物故意说谎。',
+    history.text,
+    history.omitted || history.shortened ? '部分旧讨论没有附上。不了解的前情不要冒充记得。' : '',
+    '作者这一回说\n' + author,
+  ].filter(Boolean).join('\n\n');
+}
+const kinds = Object.keys(threads) as [keyof typeof threads, ...(keyof typeof threads)[]];
+export const ideaSchema = {
+  type: 'object', additionalProperties: false, required: ['reply', 'clues'],
+  properties: {
+    reply: { type: 'string' },
+    clues: {
+      type: 'array', maxItems: 4,
+      items: {
+        type: 'object', additionalProperties: false, required: ['kind', 'text'],
+        properties: { kind: { type: 'string', enum: kinds }, text: { type: 'string' } },
+      },
+    },
+  },
+};
+export const answerFormat = z.object({
+  reply: z.string().trim().min(1).max(20000),
+  clues: z.array(z.object({
+    kind: z.enum(kinds), text: z.string().trim().min(1).max(1000),
+  }).strict()).max(4),
+}).strict();
+export function readIdeaAnswer(raw: string): IdeaReply {
+  const checked = answerFormat.safeParse(parseObject(raw));
+  if (!checked.success) throw new Error('这次回复不完整，没有把它写进讨论。原话已保留。');
+  return checked.data;
+}

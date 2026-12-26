@@ -1,0 +1,244 @@
+import { useEffect, useState, useRef } from 'react';
+import { ArrowRight, MessageCircle, SendHorizonal } from 'lucide-react';
+import { Modal } from './Modal';
+import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
+import { errorMessage } from '../lib/format';
+import {
+  angles, ways, ideaPacket, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
+} from '../shared/ideas';
+import './idea-room.css';
+
+export interface Outline {
+  id: string;
+  lines: string[];
+  instructions: string;
+}
+
+type Props = {
+  scope: IdeaScope;
+  api: IdeasApi;
+  name: string;
+  seed?: string;
+  model: string;
+  effort: 'high' | 'medium';
+  outline?: Outline;
+  /** An explicit excerpt offered by the open editor, never attached automatically. */
+  passage?: string;
+  onClose(): void;
+  onOwn?(): void;
+  onPlan?(text:string): Promise<boolean>;
+  onPrepare(intent:string, packet:IdeaPacket, mode:IdeaMode): Promise<boolean>;
+};
+
+function pendingKey(scope: IdeaScope) {
+  return 'unsent-ideas.'+JSON.stringify('study' in scope ? [scope.study] : [scope.localCopyId,scope.projectId,scope.workId]);
+}
+function savedText(key: string) {
+  try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+function preview(book: IdeaState, mode: IdeaMode) {
+  try { return { packet: ideaPacket(book,mode,true) }; }
+  catch(error) { return { error: errorMessage(error) }; }
+}
+type Page = 'talk' | 'notes' | 'write';
+const tabs = { talk:'讨论', notes:'标记和线索', write:'准备动笔' };
+
+export function IdeaRoom(props: Props) {
+  const { api, scope, onClose, model, effort, outline } = props;
+  const study = 'study' in scope;
+  const key = pendingKey(scope);
+  const [page, view] = useState<Page>('talk');
+  const [book,set] = useState<IdeaState>();
+  const [input,type] = useState(()=>savedText(key));
+  const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || '按我们聊下来的方向写下一场戏。没定的先留着。');
+  const [mode,selectMode] = useState<IdeaMode>('traces');
+  const [angle,focus] = useState<IdeaAngle>('talk');
+  const [problem,fail] = useState('');
+  const [warning,warn] = useState('');
+  const [pin,mark] = useState<Bookmark>();
+  const [busy,lock] = useState(false);
+  const [pending,wait] = useState(false);
+  const [stopping,stop] = useState(false);
+  const [filter,search] = useState('');
+  const [show,showMore] = useState(5);
+  const [anchor,locate] = useState('');
+  const latest = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const stable = useRef({api,scope});
+  const operation = useRef(false);
+  const active = busy || !!book?.working;
+  const asking = pending || !!book?.working;
+  const save = (name:string, value:string) => {
+    try {
+      if (value) localStorage.setItem(name,value); else localStorage.removeItem(name);
+      warn('');
+    } catch { warn('本机暂时无法保存未发送的输入，请先留存。'); }
+  };
+  function draft(value:string) {
+    type(value);
+    save(key,value);
+  }
+  function instruction(value:string) {
+    write(value);
+    save(key+'.write',value);
+  }
+  const [reload,retry] = useState(0);
+  useEffect(()=>{
+    let dead=false;
+    const {api,scope}=stable.current;
+    void api.read(scope).then(b=>{
+      if(dead)return;
+      set(b);
+      fail('');
+      if(!b.turns.length && props.seed && !savedText(key)) type(props.seed);
+    }).catch(e=>{if(!dead)fail(errorMessage(e));});
+    return ()=>{dead=true;};
+  },[reload]);
+  useEffect(()=>{
+    if (!asking) return;
+    let dead=false;
+    const {api,scope}=stable.current;
+    const timer=window.setInterval(()=>{
+      void api.read(scope).then(b=>{
+        if (!dead && (b.working || !pending)) set(b);
+      }).catch(e=>{if(!dead)fail(errorMessage(e));});
+    },1400);
+    return ()=>{dead=true;window.clearInterval(timer);};
+  },[asking,pending]);
+  useEffect(()=>{
+    if(page!=='talk'||!book)return;
+    const target=anchor ? log.current?.querySelector('[data-turn="'+anchor+'"]') : latest.current;
+    target?.scrollIntoView?.({block:'start'});
+  },[page,anchor,book?.turns.length,book?.working]);
+  async function submit(action:IdeaAction) {
+    if(!book||operation.current||book.working)return false;
+    operation.current=true;lock(true);fail('');
+    const ask=action.type==='ask';
+    if(ask){wait(true);stop(false);locate('');search('');}
+    try {
+      const next=await api.change(scope,book.revision,action);
+      set(next);
+      if(ask)draft('');
+      return true;
+    } catch(e){
+      fail(errorMessage(e));
+      try { set(await api.read(scope)); } catch { /* Preserve the visible draft and error. */ }
+      return false;
+    } finally {
+      operation.current=false;lock(false);wait(false);stop(false);
+    }
+  }
+  async function cancel() {
+    if(!book?.working)return;
+    stop(true);
+    try{ await api.stop(scope,book.working); }
+    catch(e){fail(errorMessage(e));stop(false);}
+  }
+  async function prepare(packet:IdeaPacket, plan=false) {
+    if(!book || operation.current || active)return;
+    operation.current=true;lock(true);fail('');
+    let transferred=false;
+    try {
+      const current=await api.read(scope);
+      if(current.working || current.revision!==book.revision)throw Error('讨论已变动。请先重新打开，核对要带的内容。');
+      const ok=plan ? await props.onPlan?.(packet.text) : await props.onPrepare(intent.trim(), packet, mode);
+      if(!ok){fail('准备没有完成，内容仍在这里。请检查当前章节和未保存的修改。');return;}
+      transferred=true;
+      if(!plan) save(key+'.write','');
+      if(packet.oneTime.length && !plan) set(await api.change(scope,book.revision,{type:'used',ids:packet.oneTime}));
+      onClose();
+    }catch(e){
+      fail((transferred ? '已经交到写作页，单次标记未能暂停，请在标记页核对。' : '')+errorMessage(e));
+    }finally{operation.current=false;lock(false);}
+  }
+  const {packet,error} = book ? preview(book,mode) : {packet:undefined,error:''};
+  const entries=book?.turns.filter(t=>!filter.trim()||[t.author,t.answer?.reply,...(t.answer?.clues||[]).map(c=>c.text)].some(s=>s?.includes(filter.trim())))??[];
+  const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
+  const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
+  const labels = study ? '封存到试写集' : '带到写作页';
+  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin} onClose={onClose}>
+    <section className="idea-room">
+      <nav className="idea-row" aria-label="这本书的讨论">
+        {Object.entries(tabs).map(([id,text])=>
+          <button key={id} disabled={active} aria-pressed={id===page} onClick={()=>{view(id as Page);fail('');}}>{text}</button>)}
+        <small>仅本机 · {book?.turns.length??0} 轮</small>
+      </nav>
+      {problem && <div role="alert">{problem} {!book && <button onClick={()=>retry(x=>x+1)}>重新读取</button>}</div>}
+      {warning && <p role="alert">{warning}</p>}
+      {!book && !problem && <p>正在找上次聊到的地方…</p>}
+      {book && page==='talk' && <>
+        {book.turns.length>2 && <div className="idea-row">
+          <input type="search" aria-label="找以前说过的话" value={filter} placeholder="找以前说过的话" onChange={e=>{search(e.target.value);locate('');}}/>
+          {!!filter && <small>找到 {entries.length} 轮</small>}
+        </div>}
+        <div className="idea-log" ref={log} tabIndex={0} aria-label="讨论记录">
+          <fieldset disabled={active}>
+            {!book.turns.length && <div className="idea-empty"><MessageCircle size={23}/><h3>从你最想看到的那一刻说起</h3>
+              <p>只想到了结局，或是有个人怎么也想不明白，都可以聊。说不清时，也可以让我先试两种写法。</p></div>}
+            {entries.length>show && <button onClick={()=>showMore(n=>n+10)}>往前看 · 还有 {entries.length-show} 轮</button>}
+            {entries.slice(-show).map(t=><div key={t.id} data-turn={t.id} ref={t===entries.at(-1)?latest:undefined}>
+              <Talk turn={t} submit={submit} mark={mark} restore={input?undefined:draft}/>
+            </div>)}
+          </fieldset>
+        </div>
+        {asking && <div className="idea-row" role="status">
+          正在想这一回的事，原话会保留。<button disabled={!book.working||stopping} onClick={()=>void cancel()}>{stopping?'正在停下':'停止讨论'}</button>
+        </div>}
+        <fieldset className="idea-compose" disabled={active}>
+          {nextLine && <button onClick={()=>draft(nextLine)} disabled={!!input}>填入提纲第 {book.turns.filter(t=>t.answer).length+1} 句</button>}
+          {!matches && <p role="alert">实际讨论与选入的提纲有差异，请先核对。</p>}
+          <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder="我有个想法，还不知道能不能写成长篇……"
+            value={input} onChange={e=>draft(e.target.value)}/>
+          <div className="idea-row">
+            <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={focus}/>
+            {props.passage && <button disabled={input.length+props.passage.length+12>6000}
+              onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上眼前这段</button>}
+            <button className="primary" disabled={!input.trim() || input.length>6000} onClick={()=>void submit({type:'ask',author:input,angle,model,effort})}>
+              <SendHorizonal size={16}/> 发给搭档
+            </button>
+          </div>
+          <small>一次发送用一次 Codex 请求，只带未停用的讨论和标记。不会自行查书或修改正文。</small>
+          <details><summary>这次会带上什么</summary>
+            <small>Codex CLI · {model || '默认模型'} · {effort==='high'?'深入':'适中'}</small>
+            <p>{previewDiscussion(book)}</p>
+          </details>
+        </fieldset>
+      </>}
+      {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
+        <Pins book={book} mark={mark} submit={submit} locate={id=>{showMore(book.turns.length);search('');locate(id);view('talk');}}/>
+      </fieldset></div>}
+      {book && page==='write' && <fieldset disabled={active} className="idea-log idea-write">
+        <h3>想写到哪里？</h3>
+        <label>这次的要求
+          <textarea aria-label="这次的写作要求" value={intent} rows={4} onChange={e=>instruction(e.target.value)}/>
+        </label>
+        {study && <small>多章请用单独一行 --- 分隔，先封存，之后再选择写法和审阅。</small>}
+        <div className="idea-row">
+          <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
+          {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 节选 {packet.shortened} 轮</small>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {packet && <>
+          <details><summary>预览会送出的材料</summary><p>{packet.text||'只用本次的写作要求。'}</p></details>
+          {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
+          <p>现在只准备材料，不调用助手。{study?'每条要求会单独保留。':'到写作页再核对章节、修改范围和发送内容。随任务保存的要求可能进入作品记录。'}</p>
+          <div className="idea-row">
+            <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
+            {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}
+            {props.onPlan && <button disabled={!packet.text || !!packet.oneTime.length} onClick={()=>void prepare(packet,true)}>带去推演全书方向</button>}
+          </div>
+        </>}
+      </fieldset>}
+    </section>
+    {book && pin && <QuoteEditor turn={book.turns.find(t=>t.id===pin.turn)!} source={pin} problem={problem} pending={busy}
+      submit={submit} close={()=>{mark(undefined);fail('');}}/>}
+  </Modal>;
+}
+
+function previewDiscussion(book: IdeaState) {
+  try {
+    const p=ideaPacket(book,'traces',false);
+    return '旧讨论省略 '+p.omitted+' 轮，节选 '+p.shortened+' 轮。\n'+p.text;
+  } catch(e) { return errorMessage(e); }
+}

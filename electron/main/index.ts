@@ -6,6 +6,9 @@ import { existsSync,readFileSync } from 'node:fs';
 import { WritingWorkshop } from './study/workshop.js';
 import { Notebooks } from './study/notebooks.js';
 import { studyInbox } from './study/inbox.js';
+import { IdeaStore } from './ideas.js';
+import { hashText } from './utils.js';
+import type { IdeaScope } from '../../src/shared/ideas.js';
 import { PRODUCT_NAME } from '../../src/shared/constants.js';
 import { WorkbenchController } from './controller.js';
 import { confirmEditorForClose, ShutdownCoordinator } from './shutdown.js';
@@ -27,14 +30,15 @@ else if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', is
   ? path.join(app.getPath('appData'), qualityBuild ? '叙舟-写作质量验收' : '叙舟-本机验收') : legacyData);
 app.setName(studyId ? '叙舟试写-' + studyId : qualityBuild ? '叙舟深度验收' : PRODUCT_NAME);
 let workshop: WritingWorkshop | undefined;
+let ideas: IdeaStore | undefined;
 const iconPath = path.join(currentDir, '../../../assets/icon.png');
 let controller: WorkbenchController;
 let mainWindow: BrowserWindow | null = null;
 
 const shutdown = new ShutdownCoordinator(
   async () => {
-    if (workshop?.busy) {
-      dialog.showMessageBoxSync({type:'info',message:'试写仍在进行，请先停止本批或等任务完成。',buttons:['返回']});
+    if (workshop?.busy || ideas?.busy) {
+      dialog.showMessageBoxSync({type:'info',message:'讨论或试写仍在进行，请先停止或等任务完成。',buttons:['返回']});
       return false;
     }
     const window = mainWindow;
@@ -198,6 +202,29 @@ if (!hasSingleInstanceLock) {
     ]));
     controller = new WorkbenchController(app.getPath('userData'),isolatedBuild);
     controller.register();
+    const desk = ideas = new IdeaStore(app.getPath('userData'));
+    function ownerOf(scope: IdeaScope) {
+      if (!scope || typeof scope !== 'object') throw Error('请先选择要讨论的作品。');
+      if ('study' in scope) {
+        if (!qualityBuild || typeof scope.study !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(scope.study))
+          throw Error('请核对独立讨论编号。');
+        return hashText(JSON.stringify(['study', scope.study]));
+      }
+      const p = controller.project;
+      if (!p.isActive || p.activeRoot !== scope.projectRoot || !p.localCopyId || p.localCopyId !== scope.localCopyId ||
+          p.activeManifest.projectId !== scope.projectId || p.activeManifest.activeWorkId !== scope.workId)
+        throw Error('作品或分部已经切换，请重新打开讨论。');
+      return hashText(JSON.stringify(['work', p.localCopyId, scope.projectId, scope.workId]));
+    }
+    for (const method of ['read','change','stop'] as const) {
+      ipcMain.handle('ideas:' + method, (event, scope: IdeaScope, ...args: unknown[]) => {
+        const sender = mainWindow?.webContents;
+        if (!sender || sender !== event.sender || event.senderFrame !== sender.mainFrame ||
+          (app.isPackaged && !sender.getURL().startsWith('file:')) || !mainWindow?.isEnabled())
+          throw Error('请从当前写作窗口发起。');
+        return Reflect.apply(desk[method], desk, [ownerOf(scope), ...args]);
+      });
+    }
     if (qualityBuild) {
       const service = workshop = new WritingWorkshop(new Notebooks(path.join(app.getPath('userData'), '试写')));
       for (const method of ['state','register','start','stop','attach','judge','combine','inbox'] as const) {

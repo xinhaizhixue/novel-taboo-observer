@@ -7,6 +7,7 @@ import { OpeningReading } from '../blind/OpeningReading';
 import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
+import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings } from './ModelReadings';
 import { AttemptView, BriefEditor, BriefView, Inbox, stateLabel } from './StudyPages';
 import './workshop.css';
@@ -14,6 +15,7 @@ import './workshop.css';
 export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNode }) {
   const [pages, setPages] = useState<{ book: ReadingBook; quick: boolean }>();
   const [regular, setRegular] = useState(false);
+  const [discussing, discuss] = useState(false);
   const [data, setData] = useState<StudyStatus>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -87,6 +89,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
       <div className="study-top">
         <strong>叙舟　/　试写与盲读</strong>
         <span>隔离验收 · 本机副本</span>
+        {window.ideas && <button disabled={disabled || (editing && !!book)} onClick={()=>discuss(true)}>聊个想法</button>}
         <button
           disabled={disabled || (editing && !!book)}
           onClick={() => setRegular(true)}
@@ -304,6 +307,12 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
           )}
         </div>
       </section>
+      {discussing && window.ideas && <IdeaEntry api={api} ideas={window.ideas}
+        defaultModel={model} defaultEffort={effort} close={()=>discuss(false)}
+        onDone={(next,m,e)=>{
+          ++stamp.current;
+          setModel(m);setEffort(e);setData(next);setNumber('');setProblem('');setEditing(false);
+        }}/>}
     </main>
   );
 }

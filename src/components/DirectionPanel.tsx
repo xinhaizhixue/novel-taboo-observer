@@ -15,6 +15,7 @@ interface Props {
   onOpenPlan(route?: StoryRoute): void;
   onInspect(): void;
   onPlan(): void;
+  onTalk?():void;
   onNext(): void;
   onStuck(): void;
   onFollow(route: StoryRoute, chapter?: string): void;
@@ -286,6 +287,7 @@ export function DirectionPanel(props: Props) {
         </div>
       ) : (
         <div className="direction-actions">
+          {props.onTalk && <button onClick={props.onTalk}>接着聊想法</button>}
           <button onClick={props.onNext}>
             <Compass size={16} />
             下一步写什么

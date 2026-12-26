@@ -19,6 +19,9 @@ import { panelReader } from './lib/panel-reading';
 import { prepareFactCheck } from './shared/story-range';
 import { StoryPanel, type StoryBookmark } from '@/components/StoryPanel';
 import { DirectionPanel } from './components/DirectionPanel';
+import { IdeaRoom } from './components/IdeaRoom';
+import { writingRequest } from './shared/ideas';
+import { manuscriptBody } from './shared/manuscript';
 import { TasksPanel } from './components/TasksPanel';
 import { directionMemo, nextScene } from './shared/direction-notes';
 import { prepareTaskAction } from './lib/agent-task';
@@ -140,6 +143,7 @@ export default function App() {
   const [fileMove, setFileMove] = useState<(ProjectFile & {hash:string}) | null>(null);
   const [newWork, setNewWork] = useState<{ title: string; error: string; submitting: boolean } | null>(null);
   const [looseDraft,setLooseDraft]=useState<ImportPreview>();
+  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string}>();
   const opening=useRef(false);
   const [projectHub, setProjectHub] = useState<'home' | StartMode | null>(null);
 
@@ -398,7 +402,7 @@ export default function App() {
       setReviewFocus(undefined);setEvidenceReturn(undefined);setStoryReturn(undefined);setStoryEntry(undefined);setResumeEvidence(undefined);setInspectRun(undefined);setComparison(null);setReadingChoice(undefined); setLocate(undefined); setCommentTarget(undefined); setReturnPoint(undefined); setRestorePoint(undefined); setSearchFocus(0); setLeftOpen(true);
       setSubmissionOpen(false);setRepositoryTrashOpen(false);setTrashTarget(null);
       setFileMove(null);setFileCreate(null);setRightTab('comments');
-      setProject(next);setLooseDraft(undefined);
+      setProject(next);setLooseDraft(undefined);talk(undefined);
       setAgentPreset(null); setContextPack(null); setAgentEvents([]); setQuery(''); setReplacement(undefined); setPreview(false);
       setRecoveryOpen(false); setView('continue'); setRightOpen(false); setProjectHub(null); setFocusMode(false);
       setObserver(await api.observerSession('status', viewScope(next)));
@@ -426,8 +430,10 @@ export default function App() {
     } finally { opening.current=false; }
   };
 
-  const createBook:CreateBook = async input => {
-    if (!await changeProject(()=>api.createProject(input),Boolean(input.import))) throw new Error('请先保存或处理原作品的未保存修改。');
+  const createBook:CreateBook = async (input,talkFirst) => {
+    const next = await changeProject(()=>api.createProject(input),Boolean(input.import));
+    if (!next) throw new Error('请先保存或处理原作品的未保存修改。');
+    if (talkFirst) talk({ owner:JSON.stringify(viewScope(next)), seed:input.idea });
   };
 
   const openProjectHub = async (mode: 'home' | StartMode = 'home') => {
@@ -487,6 +493,7 @@ export default function App() {
     const idea = project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'');
     openAgent('writer', note || (opening ? '从这句灵感试写开头，先写出一场有变化的戏。' + (idea || '') : ''), undefined,
       { writePaths: [chapter], mode: 'continue' });
+    return true;
   };
 
   const openStoryPlan = async (route?:import('./shared/types').StoryRoute) => {
@@ -883,6 +890,7 @@ export default function App() {
           if(projectSession.switching||epoch!==projectSession.epoch||!unsent.snapshot().includes(row)||(row.path&&row.path!==documents.current?.path))return;
           openAgent(row.role,'',undefined,{recoverToken:row.token});
         }} activeFile={buffer?.path}/>} onHistory={openHistory} onOpen={openFile} openDraft={buffer} onRoutes={()=>selectNavigation('journey',true)} onPrepare={prepareTask}  refresh={refresh} onSubmission={()=>setSubmissionOpen(true)} project={project} onContinue={returnToChapter} onWriter={(note,target)=>void startWriting(note,target)}
+          onTalk={window.ideas ? chapter=>talk({owner:bookKey,chapter}) : undefined}
           onStuck={target=>void exploreFromHome(target)}
           onNext={(from,note)=>{if(homeDestination(from)?.end===from)createFile('manuscript',{from,note});}}
           onObserver={toggleObserver} observerActive={observer.active} inline={settings.observer.mode==='manual'?'manual':settings.observer.inline} observerName={agents.find(item=>item.id===observerAdapter)?.name||observerAdapter}
@@ -893,6 +901,7 @@ export default function App() {
           onReview={()=>selectNavigation('review')} onTasks={()=>selectNavigation('tasks')} onAssist={()=>selectNavigation('agents')} onCompare={setComparison}
           onRetry={record=>void continueRun(record,true)}/>}
         {view==='journey' && <DirectionPanel project={project} onInspect={()=>selectNavigation('agents')} onPlan={planWithAgent} onOpenPlan={openStoryPlan}
+          onTalk={window.ideas ? ()=>talk({owner:bookKey}) : undefined}
           onRefresh={refresh} onPrepare={prepareTask} onNext={()=>openAgent('navigator','考虑停笔处和未完成的事，给我下一个可以立刻动笔的选择。')}
           onStuck={()=>openAgent('architect','找出现在最难往下写的原因，比较几个能推进剧情的选择，说明各自的代价。')}
           onFollow={async(route,chapter)=>{
@@ -1012,6 +1021,24 @@ export default function App() {
       {fileMove && <MoveDialog file={fileMove} project={project} onClose={()=>setFileMove(null)} onMove={submitMoveFile}/>}
       {newWork && <Modal title="添加系列作品" onClose={() => setNewWork(null)}><form onSubmit={async (event) => { event.preventDefault(); const title = String(new FormData(event.currentTarget).get('title') || '').trim(); if (!title || newWork.submitting) { if (!title) setNewWork({ ...newWork, error: '请输入作品名。' }); return; } setNewWork({ ...newWork, title, error: '', submitting: true }); try { if (await changeProject(() => api.addWork(title, viewScope(project)), true)) setNewWork(null); else setNewWork({ ...newWork, error: '请先处理当前稿件的未保存修改。', submitting: false }); } catch (error) { setNewWork((current) => current ? { ...current, error: errorMessage(error), submitting: false } : current); } }}><p className="modal-lead">各部的正文、任务、审阅和个人偏好分开保存。系列公共资料仍然共用，包括人物与世界、风格文件和研究资料。</p><label>作品名<input name="title" autoFocus value={newWork.title} onChange={(event) => setNewWork({ ...newWork, title: event.target.value, error: '' })} placeholder="例如：第二部 · 雨城回声" /></label>{newWork.error && <p className="form-error">{newWork.error}</p>}<div className="modal-actions"><button type="button" onClick={() => setNewWork(null)}>取消</button><button type="submit" className="primary" disabled={newWork.submitting}>{newWork.submitting ? '正在添加…' : '添加并切换'}</button></div></form></Modal>}
       {importDraft}
+      {window.ideas && discussion?.owner===bookKey && <IdeaRoom key={bookKey} scope={viewScope(project)}
+        api={window.ideas} name={project.manifest.title}
+        seed={discussion.seed || project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'')}
+        model={settings.agents.codexWriterModel}
+        effort={['high','xhigh'].includes(settings.agents.writerReasoning)?'high':'medium'}
+        passage={buffer && !buffer.conflict && !buffer.composing && sameDocumentScope(buffer,viewScope(project)) &&
+          project.files.some(f=>f.path===buffer.path && f.category==='manuscript') &&
+          (!discussion.chapter || discussion.chapter===buffer.path) ? manuscriptBody(buffer.content).slice(-2800) : undefined}
+        onClose={()=>talk(undefined)} onOwn={()=>returnToChapter(discussion.chapter)}
+        onPlan={async text=>{
+          if(!projectSession.owns(project))return false;
+          openAgent('architect',writingRequest('按我标记的分寸推演全书方向，保留没定的可能。',text),'work');
+          return true;
+        }}
+        onPrepare={async(intent,packet)=>{
+          if(!homeDestination(discussion.chapter)?.chapter) throw Error('先选“我先自己写”建立一章，再回来准备材料。');
+          return !!await startWriting(writingRequest(intent,packet.text),discussion.chapter);
+        }}/>}
       {projectHub && <ProjectHubModal mode={projectHub} project={project} onMode={setProjectHub} onCreate={createBook} onOpen={async root => { setProjectHub(null); await chooseAndOpen(root); }} onReveal={() => void api.revealProjectFolder(viewScope(project)).catch(error=>setNotice({kind:'error',text:errorMessage(error)}))} onRestore={async (entry:TrashSummary) => {
         const next=await changeProject(()=>api.restoreTrash(entry.id,viewScope(project)),false,{});
         if(!next)throw new Error('先保存当前稿，或处理未解决的修改，再恢复。');

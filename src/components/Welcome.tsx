@@ -8,7 +8,7 @@ import type { ImportPreview, ProjectCreateInput, LegacyEncoding } from '../share
 import { errorMessage } from '../lib/format';
 import { targetFromWan } from '../lib/numbers';
 
-export type CreateBook = (input: ProjectCreateInput) => Promise<void>;
+export type CreateBook = (input: ProjectCreateInput, talkFirst?:boolean) => Promise<void>;
 export type StartMode = 'create' | 'import';
 
 export function StartBook({
@@ -30,6 +30,12 @@ export function StartBook({
   const [series, setSeries] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | undefined>(initial);
   const title = typedTitle ?? preview?.title ?? '';
+  const [provisional] = useState(() => {
+    const now = new Date();
+    return '未定名 ' + [now.getFullYear(), now.getMonth()+1, now.getDate()].join('-') + ' ' +
+      [now.getHours(), now.getMinutes()].map(n=>String(n).padStart(2,'0')).join('');
+  });
+  const proposed = title.trim() || (mode==='create' && idea.trim() && window.ideas ? provisional : '');
   const [source, setSource] = useState('');
   const [chosen, setChosen] = useState<string[]>(() => initial?.files.map((item) => item.name) ?? []);
   const [split, setSplit] = useState(false);
@@ -39,7 +45,7 @@ export function StartBook({
   useEffect(() => {
     let stopped = false;
     void window.workbench
-      .suggestLocation(title)
+      .suggestLocation(proposed)
       .then((path) => {
         if (!stopped) setSuggestion(path);
       })
@@ -47,7 +53,7 @@ export function StartBook({
     return () => {
       stopped = true;
     };
-  }, [title]);
+  }, [proposed]);
   const [choices, changeEncoding] = useState<Record<string, LegacyEncoding>>({});
   const [confirmed, confirm] = useState(false);
   const plan = importPlan(preview, chosen, choices);
@@ -96,7 +102,8 @@ export function StartBook({
   const create = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
-    const name = String(new FormData(event.currentTarget).get('title') || '').trim();
+    const talk = !incoming && !!window.ideas && (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='discuss';
+    const name = String(new FormData(event.currentTarget).get('title') || '').trim() || (talk && idea.trim() ? provisional : '');
     if (!name) {
       setError('先给作品起个暂定名。');
       return;
@@ -112,7 +119,7 @@ export function StartBook({
     setBusy(true);
     setError('');
     try {
-      await onCreate({
+      const input: ProjectCreateInput = {
         root: root.trim() || (await window.workbench.suggestLocation(name)),
         title: name,
         kind: series ? 'series' : 'novel',
@@ -127,7 +134,9 @@ export function StartBook({
                 ...(plan.needsCheck ? { conversions: plan.conversions } : {}),
               }
             : undefined,
-      });
+      };
+      if(talk) await onCreate(input,true);
+      else await onCreate(input);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -221,7 +230,7 @@ export function StartBook({
               name="title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="暂定名也可以"
+              placeholder={!incoming && window.ideas ? '先聊想法可以不填' : '暂定名也可以'}
             />
           </label>
           {!incoming && (
@@ -283,6 +292,8 @@ export function StartBook({
           <button type="button" disabled={busy} onClick={onClose}>
             取消
           </button>
+          {!incoming && !!window.ideas && !!idea.trim() && <button type="submit" value="discuss" disabled={busy}
+            title="新建这本书并把念头带到讨论页。由你确认后再发送。">先聊这个想法</button>}
           <button
             type="submit"
             disabled={busy || (incoming && (!preview || !chosen.length || (plan.needsCheck && !confirmed)))}

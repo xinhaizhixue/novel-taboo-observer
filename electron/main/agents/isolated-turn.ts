@@ -11,7 +11,7 @@ export interface IndependentTurn {
   base: string;
   projectId: string;
   signal: AbortSignal;
-  role: 'writer' | 'observer' | 'editor';
+  role: 'writer' | 'observer' | 'editor' | 'architect';
   model: string;
   effort: 'medium' | 'high';
   stage: string;

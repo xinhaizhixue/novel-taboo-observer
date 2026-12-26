@@ -110,6 +110,12 @@ const api: WorkbenchApi = {
 };
 
 contextBridge.exposeInMainWorld('workbench', api);
+const ideas: import('../../src/shared/ideas.js').IdeasApi = {
+  read: scope => ipcRenderer.invoke('ideas:read', scope),
+  change: (scope, revision, input) => ipcRenderer.invoke('ideas:change', scope, revision, input),
+  stop: (scope, turn) => ipcRenderer.invoke('ideas:stop', scope, turn),
+};
+contextBridge.exposeInMainWorld('ideas', ideas);
 
 if(process.argv.includes('--xuzhou-reading-check')){
   contextBridge.exposeInMainWorld('onReadingCheck',(callback:()=>void)=>{

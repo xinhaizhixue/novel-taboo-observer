@@ -1,0 +1,125 @@
+import { useState } from 'react';
+import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
+import { marks, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
+import { Select } from './Select';
+import { Modal } from './Modal';
+
+export type Dispatch = (action: IdeaAction) => Promise<boolean>;
+
+export function Choose<T extends string>({ title, options, value, set }: {
+  title: string; options: Record<T,string>; value: T; set(v:T): void;
+}) {
+  return <Select aria-label={title} value={value} onChange={ev => set(ev.target.value as T)}>
+    {Object.entries<string>(options).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+  </Select>;
+}
+
+export function QuoteEditor({ source, turn, submit, close, problem, pending }: {
+  source: Bookmark; turn: IdeaTurn; submit: Dispatch; close(): void; problem: string; pending: boolean;
+}) {
+  const [pin, set] = useState(source);
+  const valid = !!sourceOf(turn, pin) && pin.quote.length <= 2000 && (pin.scope !== 'person' || !!pin.person.trim());
+  return <Modal title={pin.id ? '调整这条标记' : '记住我在意的地方'} onClose={close} locked={pending}>
+    <fieldset disabled={pending} className="idea-quote">
+      <label>原话 · 可以只留连续的一小段
+        <textarea rows={5} value={pin.quote} onChange={e=>set({...pin,quote:e.target.value})}/>
+      </label>
+      <div className="idea-row">
+        <Choose title="我怎么看" options={marks} value={pin.kind} set={kind=>set({...pin,kind})}/>
+        <Choose title="适用范围" options={ranges} value={pin.scope} set={scope=>set({...pin,scope})}/>
+      </div>
+      {pin.scope === 'person' && <label>只对谁有效<input maxLength={80} value={pin.person} onChange={e=>set({...pin,person:e.target.value})}/></label>}
+      <label>为什么喜欢，或者要改哪一点（选填）
+        <textarea rows={3} maxLength={800} placeholder="喜欢他们都没把话挑明，事情的起因还可以换。"
+          value={pin.reason} onChange={e=>set({...pin,reason:e.target.value})}/>
+      </label>
+      <small>只有你亲自选的“已定”才作为约定。单次标记只交给下一次写作准备，送到写作页后会暂停。</small>
+      {!valid && <p role="alert">请保留两千字内的连续原句。若只对某个人有效，请写上人名。</p>}
+      {problem && <p role="alert">{problem}</p>}
+      <div className="idea-row">
+        <button onClick={close}>取消</button>
+        <button className="primary" disabled={!valid} onClick={async()=>{if(await submit({type:'mark',pin})) close();}}>
+          保存标记
+        </button>
+      </div>
+    </fieldset>
+  </Modal>;
+}
+
+function Passage({ turn, source, text, mark, label }: {
+  turn: IdeaTurn; source: Bookmark['source']; text: string; mark(v:Bookmark):void; label: string;
+}) {
+  function quote() {
+    const slice = window.getSelection()?.toString().trim();
+    mark({
+      id: '', turn: turn.id, source, quote: slice && text.includes(slice) ? slice : text,
+      reason: '', person: '', scope: 'book', kind: 'love', paused: false,
+    });
+  }
+  return <div className={'idea-line ' + source}>
+    <span className="idea-who">{label}</span>
+    <div>{text}</div>
+    {!!turn.answer && !turn.hidden && <button className="idea-subtle" onMouseDown={e=>e.preventDefault()} onClick={quote}>
+      <BookmarkPlus size={14}/> 标记{label}原话
+    </button>}
+  </div>;
+}
+
+export function Talk({ turn, mark, submit, restore }: {
+  turn: IdeaTurn; mark(v:Bookmark):void; submit: Dispatch; restore?(v:string):void;
+}) {
+  const r = turn.receipt;
+  return <article className={turn.hidden?'idea-muted':''}>
+    <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>
+    {turn.answer && <>
+      <Passage turn={turn} source="reply" label="搭档" text={turn.answer.reply} mark={mark}/>
+      {!!turn.answer.clues.length && <details>
+        <summary>这次留下的 {turn.answer.clues.length} 条线索 · 都是备选</summary>
+        {turn.answer.clues.map((t,i)=><Passage key={i} turn={turn} label={threads[t.kind]} source="clue" text={t.text} mark={mark}/>)}
+      </details>}
+      <button className="idea-subtle" onClick={()=>void submit({type:'mute',turn:turn.id,hidden:!turn.hidden})}>
+        {turn.hidden?'重新带上这轮':'这轮和它的标记先不带'}
+      </button>
+    </>}
+    {turn.problem && <div role="alert">{turn.problem} {restore && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
+    {r && <details>
+      <summary>这轮用了 {r.calls?.length ?? 0} 次请求{turn.hidden ? ' · 已停用' : ''}</summary>
+      <small>{r.model || '默认模型'} · {r.reasoningEffort==='high'?'深入':'适中'} · {r.promptVersion} · {r.startedAt}
+        {r.endedAt && ' · ' + Math.round((Date.parse(r.endedAt)-Date.parse(r.startedAt))/1000)+' 秒'}
+        {r.usage ? ' · 输入 '+r.usage.inputTokens+'（其中缓存 '+r.usage.cachedTokens+'）输出 '+r.usage.outputTokens : ' · 尚无完整用量'}
+      </small>
+    </details>}
+  </article>;
+}
+
+export function Pins({ book, mark, submit, locate }: {
+  book: IdeaState; mark(p:Bookmark):void; submit: Dispatch; locate(id:string):void;
+}) {
+  const [removing, set] = useState('');
+  return <>
+    <p>可以在讨论里选中原话，加上自己的理由。暂停会略去这条标记和该轮逐字相同的引用。若也不想带上相关谈话，请停用整轮。</p>
+    {book.pins.map(p => {
+      const t = book.turns.find(t=>t.id===p.turn)!;
+      return <article key={p.id}>
+        <small>{p.paused?'暂停 · ':''}{t.hidden?'原讨论已停用 · ':''}{marks[p.kind]}　{p.scope==='person'?p.person:ranges[p.scope]}</small>
+        <p>{p.quote}</p>
+        {p.reason && <p>我的理由　{p.reason}</p>}
+        <div className="idea-row">
+          <button onClick={()=>locate(p.turn)}>看出处</button>
+          <button onClick={()=>mark(p)}><Pencil size={14}/> 调整</button>
+          <button onClick={()=>void submit({type:'mark',pin:{...p,paused:!p.paused}})}>
+            {p.paused?<><Play size={14}/> 恢复</>:<><Pause size={14}/> 暂停</>}
+          </button>
+          {removing===p.id?<><button onClick={()=>set('')}>取消</button>
+            <button onClick={async()=>{if(await submit({type:'remove',id:p.id}))set('');}}>仅删除标记，保留讨论</button></>
+            :<button aria-label="删除标记" onClick={()=>set(p.id)}><Trash2 size={14}/></button>}
+        </div>
+      </article>;
+    })}
+    <h4>最近的备选想法</h4>
+    {book.turns.filter(t=>!t.hidden && t.answer?.clues.length).slice(-10).reverse().map(t=><div key={t.id}>
+      {t.answer!.clues.map((c,i)=><Passage key={i} turn={t} label={threads[c.kind]} source="clue" text={c.text} mark={mark}/>)}
+      <button className="idea-subtle" onClick={()=>locate(t.id)}>回到这次讨论</button>
+    </div>)}
+  </>;
+}

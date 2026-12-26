@@ -36,6 +36,7 @@ interface Props {
   observerName: string;
   onPrepare(task: ProjectState['tasks'][number]): void;
   onRoutes(): void;
+  onTalk?(target?:string):void;
   refresh(): Promise<void>;
   onSubmission(): void;
   onObserver(): void;
@@ -205,13 +206,16 @@ export function WritingHome(props: Props) {
           onBusy={setSavingNote}
         />
         <div className="home-actions">
+          {props.onTalk && <button className={fresh?'primary':''} disabled={savingNote} onClick={()=>props.onTalk?.(chapter)}>
+            <Sparkles size={16}/>聊个想法
+          </button>}
           {completed && (
             <button className="primary" onClick={props.onSubmission}>
               复盘与交稿
               <ArrowRight size={16} />
             </button>
           )}
-          <button className={completed ? '' : 'primary'} onClick={() => props.onContinue(chapter)}>
+          <button className={completed || (fresh && props.onTalk) ? '' : 'primary'} onClick={() => props.onContinue(chapter)}>
             <PencilLine size={17} />
             {fresh
               ? '自己写第一章'

@@ -1,0 +1,177 @@
+import { z } from 'zod';
+import {
+  angles, marks, ranges, sourceOf, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
+} from '../../src/shared/ideas.js';
+import type { AgentTaskRecord } from '../../src/shared/types.js';
+import { answerFormat, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer } from './agents/idea-partner.js';
+import { independentTurn } from './agents/isolated-turn.js';
+import type { AgentAdapter } from './agents/adapter.js';
+import { CodexAdapter } from './agents/codex.js';
+import { readLimitedText } from './limited-text.js';
+import { atomicWrite, checkedPath, hashText, now, uid } from './utils.js';
+
+function keys<T extends string>(values: Record<T, unknown>) {
+  return Object.keys(values) as [T, ...T[]];
+}
+const key = z.string().regex(/^[0-9a-f]{64}$/);
+const id = z.string().regex(/^(?:talk|pin)-[a-f0-9-]{36}$/);
+const markId = z.string().regex(/^pin-[a-f0-9-]{36}$/);
+const turnId = z.string().regex(/^talk-[a-f0-9-]{36}$/);
+const author = z.string().trim().min(1).max(6000);
+const pin = z.object({
+  id: z.union([markId, z.literal('')]), turn: turnId,
+  source: z.enum(['author','reply','clue']), quote: z.string().trim().min(1).max(2000),
+  kind: z.enum(keys(marks)), scope: z.enum(keys(ranges)),
+  person: z.string().trim().max(80), reason: z.string().trim().max(800), paused: z.boolean(),
+}).strict().refine(p => p.scope !== 'person' || !!p.person);
+const action = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('ask'), author, angle: z.enum(keys(angles)),
+    model: z.string().trim().max(200).regex(/^(?:[\w][\w.:/+-]*)?$/), effort: z.enum(['medium','high']),
+  }).strict(),
+  z.object({ type: z.literal('mark'), pin }).strict(),
+  z.object({ type: z.literal('remove'), id }).strict(),
+  z.object({ type: z.literal('mute'), turn: id, hidden: z.boolean() }).strict(),
+  z.object({ type: z.literal('used'), ids: z.array(id).max(500) }).strict(),
+]);
+const turn = z.object({
+  id: turnId, at: z.string(), author, angle: z.enum(keys(angles)), answer: answerFormat.optional(),
+  hidden: z.boolean().optional(), problem: z.string().optional(),
+  receipt: z.object({
+    id: z.string(), state: z.enum(['running', 'failed', 'completed', 'interrupted', 'cancelled']),
+    startedAt: z.string(), inputHash: key,
+  }).passthrough().optional(),
+}).strict();
+const stored = z.object({
+  owner: key, version: z.literal(1), turns: z.array(turn), pins: z.array(pin),
+}).strict();
+const limit = 24 * 1024 * 1024;
+const tooLarge = '讨论记录过大，完整记录仍在本机，请先留存。';
+const changed = '这段讨论已经变化，请重新打开再操作。';
+const invalid = '本机讨论已损坏或不属于这本书，未覆盖原件。';
+function verify(book: IdeaBook, mark: Bookmark) {
+  const t = book.turns.find(t => t.id === mark.turn);
+  if (!t || !t.answer || !sourceOf(t, mark)) throw Error('找不到原话，请从这次讨论重新选取。');
+}
+function receiptOf(t: AgentTaskRecord): IdeaTurn['receipt'] {
+  const { id, state, model, reasoningEffort, startedAt, endedAt, promptVersion, inputHash, calls, usage, promptCharacters } = t;
+  return structuredClone({ id, state, model, reasoningEffort, startedAt, endedAt, promptVersion, inputHash, calls, usage, promptCharacters });
+}
+
+/** Disk keys are derived by the main process from the actual active work. No
+ * project paths, author profile, draft manuscript or tool access reach this call. */
+export class IdeaStore {
+  private active?: { owner: string; turn?: string; controller: AbortController };
+  constructor(private base: string, private adapter: AgentAdapter = new CodexAdapter()) {}
+  get busy() { return !!this.active; }
+
+  private async raw(owner: string) {
+    const file = await checkedPath(this.base, 'discussions/' + key.parse(owner) + '.json');
+    const text = await readLimitedText(file, { limit, invalid, tooLarge, singleLink: true, optional: true });
+    return { file, text };
+  }
+  async read(owner: string): Promise<IdeaState> {
+    const { text } = await this.raw(owner);
+    const working = this.active?.owner === owner ? this.active.turn : undefined;
+    if (!text) return { revision: '', turns: [], pins: [], working };
+    let data;
+    try { data = stored.parse(JSON.parse(text)); } catch { throw Error(invalid); }
+    if (data.owner !== owner) throw Error(invalid);
+    const book: IdeaState = {
+      revision: hashText(text), turns: data.turns, pins: data.pins, working,
+    };
+    if (new Set([...book.turns,...book.pins].map(row => row.id)).size !== book.turns.length + book.pins.length) throw Error(invalid);
+    for (const p of book.pins) {
+      if (!p.id) throw Error(invalid);
+      verify(book, p);
+    }
+    for (const t of book.turns) {
+      if (t.answer && t.receipt?.state !== 'completed') throw Error(invalid);
+      if (!t.answer && !t.problem && t.id !== working) {
+        t.problem = '上次讨论未完成，保留原话，没有自动重试。';
+        if (t.receipt?.state === 'running') t.receipt.state = 'interrupted';
+      }
+    }
+    return book;
+  }
+  private async save(owner: string, book: IdeaBook) {
+    const text = JSON.stringify({ owner, version: 1, turns: book.turns, pins: book.pins }) + '\n';
+    if (Buffer.byteLength(text) > limit) throw Error(tooLarge);
+    const latest = async () => {
+      const data = await this.raw(owner);
+      if (book.revision !== (data.text ? hashText(data.text) : '')) throw Error(changed);
+      return data.file;
+    };
+    await atomicWrite(await latest(), text, { exclusive: !book.revision, beforePublish: async () => { await latest(); } });
+    book.revision = hashText(text);
+  }
+  stop(owner: string, turnId: string) {
+    if (!turnId || this.active?.owner !== owner || this.active.turn !== turnId) throw Error('没有这轮正在进行的讨论。');
+    this.active.controller.abort();
+  }
+  async change(owner: string, revision: string, input: unknown): Promise<IdeaState> {
+    if (this.active) throw Error('还有一轮讨论没有结束。');
+    const parsed = action.safeParse(input);
+    if (!parsed.success) throw Error('请检查文字长度、引用和标记的适用范围。');
+    const a = parsed.data;
+    const controller = new AbortController();
+    this.active = { owner, controller };
+    try {
+      const book = await this.read(owner);
+      if (book.revision !== revision) throw Error(changed);
+      switch (a.type) {
+        case 'mark': {
+          const p = a.pin;
+          verify(book, p);
+          const idx = book.pins.findIndex(x => x.id === p.id);
+          if (p.id && idx < 0) throw Error(changed);
+          if (idx < 0) book.pins.push({ ...p, id: uid('pin') });
+          else book.pins[idx] = p;
+          break;
+        }
+        case 'remove':
+          if (!book.pins.some(p => p.id === a.id)) throw Error(changed);
+          book.pins = book.pins.filter(p => p.id !== a.id);
+          break;
+        case 'mute': {
+          const t = book.turns.find(t => t.id === a.turn);
+          if (!t) throw Error(changed);
+          t.hidden = a.hidden;
+          break;
+        }
+        case 'used':
+          if (!a.ids.every(id => book.pins.some(p => p.id === id && p.scope === 'once' && !p.paused))) throw Error(changed);
+          for (const p of book.pins) if (p.scope === 'once' && a.ids.includes(p.id)) p.paused = true;
+          break;
+        case 'ask': {
+          const prompt = ideaPrompt(book, a.author, a.angle);
+          const t: IdeaTurn = { id: uid('talk'), at: now(), author: a.author, angle: a.angle };
+          this.active.turn = t.id;
+          book.turns.push(t);
+          await this.save(owner, book);
+          try {
+            await independentTurn(
+              {
+                adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
+                signal: controller.signal, role: 'architect', model: a.model, effort: a.effort,
+                stage: angles[a.angle], version: ideaVersion, schema: ideaSchema, prompt,
+              },
+              raw => { t.answer = readIdeaAnswer(raw); },
+              async r => {
+                t.receipt = receiptOf(r);
+                if (r.state === 'running') await this.save(owner, book);
+              }
+            );
+          } catch (e) {
+            if (t.receipt?.state !== 'completed') delete t.answer;
+            t.problem = controller.signal.aborted ? '已停止，原话已保留。' : String((e as Error).message).slice(0, 450);
+          }
+        }
+      }
+      await this.save(owner, book);
+      return book;
+    } finally {
+      this.active = undefined;
+    }
+  }
+}
