@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { IdeaRoom } from '../src/components/IdeaRoom';
+import { IdeaPreview } from '../src/components/IdeaPreview';
 import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
 import { StartBook } from '../src/components/Welcome';
 import type { IdeaState, IdeasApi } from '../src/shared/ideas';
@@ -34,6 +35,51 @@ function put(selector:string,value:string){
 const room='textarea[aria-label="这次我想聊"]';
 const value=()=>(document.querySelector(room) as HTMLTextAreaElement).value;
 const empty=():IdeaState=>({turns:[],pins:[],revision:''});
+it('查一句原话不影响带给搭档的内容，材料改变后不能再命中旧句',async()=>{
+  const old='☆'.repeat(379)+'𠀀兔子。[1]\r\n\n她在等。\n\n他说。[1]。'+'𠀀'.repeat(420);
+  const open=(text:string)=>act(async()=>root.render(<IdeaPreview title="核对" text={text}/>));
+  await open(old);
+  const field=node.querySelector('input')!;
+  const search=(value:string)=>act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const preview=()=>node.querySelector('p')!;
+  expect(preview().textContent).toBe(old);
+  for (const chunk of preview().querySelectorAll('span')) {
+    expect(chunk.textContent).not.toMatch(/[\ud800-\udbff]$/);
+  }
+  await search('[1]');
+  expect(node.querySelector('mark')!.textContent).toBe('[1]');
+  expect(node.textContent).toContain('第 1 / 2 处');
+  await click('往前找');
+  expect(node.textContent).toContain('第 2 / 2 处');
+  await click('往后找');
+  expect(node.textContent).toContain('第 1 / 2 处');
+  expect(preview().textContent).toBe(old);
+  await open('只剩我说过的话');
+  expect(preview().textContent).toBe('只剩我说过的话');
+  expect(node.textContent).toContain('下方没有这句原话');
+  expect(node.querySelector('mark')).toBeNull();
+});
+it('材料查找只查当前要发的字句，提示和被停用的讨论都不命中',async()=>{
+  const {props,api}=fixture();
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{id:'x',at:'x',angle:'talk',hidden:true,
+    author:'不带的话',answer:{reply:'已停用',clues:[]}}]});
+  await act(async()=>root.render(<IdeaRoom {...props}/>));
+  await click('准备动笔');
+  const field=document.querySelector('.idea-preview input') as HTMLInputElement;
+  for (const word of ['只用本次','不带的话','已停用']) {
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,word);
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    expect(field.closest('details')!.textContent).toContain('下方没有这句原话');
+    expect(field.closest('details')!.querySelector('mark')).toBeNull();
+  }
+  expect(api.change).not.toHaveBeenCalled();
+  expect(props.onPrepare).not.toHaveBeenCalled();
+});
 function fixture(){
   let book=empty();
   const api:IdeasApi={

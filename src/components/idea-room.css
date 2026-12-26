@@ -37,6 +37,11 @@
 .idea-room .idea-write { padding-top:5px; }
 .idea-room .idea-write details { margin:8px 0; }
 .idea-room .idea-write .idea-row { margin-bottom:10px; }
+.idea-preview > small {display:block; line-height:1.6}
+.idea-preview > p {max-height:34vh; overflow:auto; padding:10px 14px; border-left:2px solid var(--line); margin:4px 0;}
+.idea-preview > .idea-row {margin:9px 0}
+.idea-preview input {min-width:0; flex:1 1 15em; max-width:100%}
+.idea-preview mark {color:var(--ink); background:color-mix(in srgb,var(--accent) 22%,var(--paper)); border-bottom:2px solid var(--accent);}
 @media (max-height:670px) {
   .idea-room { max-height:none; }
   .idea-room .idea-log { max-height:45vh; }

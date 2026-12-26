@@ -4,6 +4,7 @@ import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
 import { isLetter, marks, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
+import { ReadableWords } from './IdeaPreview';
 
 export type Dispatch = (action: IdeaAction) => Promise<boolean>;
 
@@ -59,7 +60,7 @@ function Passage({ turn, source, text, mark, label }: {
   }
   return <div className={'idea-line ' + source}>
     <span className="idea-who">{label}</span>
-    <div>{text}</div>
+    <div><ReadableWords text={text}/></div>
     {!!turn.answer && !turn.hidden && <button className="idea-subtle" onMouseDown={e=>e.preventDefault()} onClick={quote}>
       <BookmarkPlus size={14}/> 标记{label}原话
     </button>}
@@ -129,6 +130,7 @@ export function Pins({ book, mark, submit, locate, explore }: {
     })}
     <h4>最近的备选想法</h4>
     {book.turns.filter(t=>!t.hidden && t.answer?.clues.length).slice(-10).reverse().map(t=><div key={t.id}>
+      {t.aside && <small>单独推演留下的备选，标记后才带上。</small>}
       {t.answer!.clues.map((c,i)=><Passage key={i} turn={t} label={threads[c.kind]} source="clue" text={c.text} mark={mark}/>)}
       <button className="idea-subtle" onClick={()=>locate(t.id)}>回到这次讨论</button>
     </div>)}

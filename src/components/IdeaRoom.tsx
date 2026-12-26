@@ -6,6 +6,7 @@ import type { IdeaPage } from '../shared/idea-pages';
 import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
+import { IdeaPreview } from './IdeaPreview';
 import { errorMessage } from '../lib/format';
 import {
   angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
@@ -242,11 +243,10 @@ export function IdeaRoom(props: Props) {
               <SendHorizonal size={16}/> 发给搭档
             </button>
           </div>
-          <small>一次发送用一次 Codex 请求，带上未停用的讨论和标记{direction ? '、这条走法' : ''}{pages.length ? '及这次选读的正文' : ''}。不会自行查书或修改正文。</small>
-          <details><summary>这次会带上什么</summary>
-            <small>Codex CLI · {model || '默认模型'} · {effort==='high'?'深入':'适中'}</small>
-            <p>{previewDiscussion(book,input.trim())}</p>
-          </details>
+          <small>一次发送用一次 Codex 请求。可在下方核对随问题带上的讨论和标记。{direction ? '另附这条走法。' : ''}{pages.length ? '另附这次选读的正文。' : ''}不会自行查书或修改正文。</small>
+          <IdeaPreview title="核对这次带的讨论和标记"
+            hint={'Codex CLI · '+(model || '默认模型')+' · '+(effort==='high'?'深入':'适中')+'。本轮输入、另选的走法和正文请在各自位置核对。'}
+            {...previewDiscussion(book,input.trim())}/>
         </fieldset>
       </>}
       {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
@@ -269,7 +269,8 @@ export function IdeaRoom(props: Props) {
         </div>
         {error && <p role="alert">{error}</p>}
         {packet && <>
-          <details><summary>预览会送出的材料</summary><p>{packet.text||'只用本次的写作要求。'}</p></details>
+          <IdeaPreview title="预览会送出的材料" text={packet.text} empty="只用本次的写作要求。"
+            hint="这里只列出将随要求一起带过去的讨论和标记。"/>
           {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
           {props.onPlan && packet.text && <small>{packet.oneTime.length ?
             '单次标记只用于写作。想先推演全书，请先暂停这类标记。' :
@@ -297,6 +298,6 @@ export function IdeaRoom(props: Props) {
 function previewDiscussion(book: IdeaState, question: string) {
   try {
     const p=ideaPacket(book,'traces',false,undefined,question);
-    return '旧讨论省略 '+p.omitted+' 轮，只带你的话 '+p.shortened+' 轮。\n'+p.text;
-  } catch(e) { return errorMessage(e); }
+    return { text: p.text, empty:'这次没有附上旧讨论或标记。', omitted:p.omitted, shortened:p.shortened };
+  } catch(e) { return { text:'', empty:errorMessage(e) }; }
 }
