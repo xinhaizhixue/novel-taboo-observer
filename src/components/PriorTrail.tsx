@@ -84,7 +84,8 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
       <button type="button" aria-pressed={cue.kind === 'change'} onClick={() => choose({kind:'change'})}>天色与过夜</button>
       <button type="button" aria-pressed={cue.kind === 'time'} onClick={() => choose({kind:'time'})}>更多时间词</button>
       <button type="button" aria-pressed={cue.kind === 'promise'} onClick={() => choose({kind:'promise'})}>约定与改口</button>
-      <input name="word" aria-label="在两处之间找" placeholder="也可找人、物或原话" maxLength={40} />
+      <input name="word" aria-label="在两处之间找" placeholder="也可找人、物或原话" maxLength={40}
+        defaultValue={origin.quote} onFocus={e=>e.currentTarget.select()}/>
       <button aria-pressed={cue.kind === 'word'}>找这个词</button>
     </form>
     {warning && <p role="alert">{warning}</p>}

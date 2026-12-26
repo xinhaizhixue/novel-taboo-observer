@@ -206,7 +206,7 @@ export class IdeaStore {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
                 stage: lines ? '原句对读' : letter ? '单章试读' : angles[t.angle],
-                version: lines ? 'story-excerpts-1' : letter ? letterVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-3' : ideaVersion,
+                version: lines ? 'story-excerpts-2' : letter ? letterVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-3' : ideaVersion,
                 schema: letter?.schema ?? ideaSchema, prompt,
               },
               raw => {

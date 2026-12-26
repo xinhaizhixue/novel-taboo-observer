@@ -12,7 +12,7 @@ import {
 import { parseBriefs } from '../src/shared/writing-study';
 import { ideaPrompt } from '../electron/main/agents/idea-partner';
 import { discussionWindow } from '../src/shared/discussion-window';
-import { readLines, textOfLine, type LineRef } from '../src/shared/idea-lines';
+import { readLines, readingBlocks, textOfLine, type LineRef } from '../src/shared/idea-lines';
 import { directionExcerpt } from '../src/shared/direction-notes';
 import type { NavigationProposal } from '../src/shared/types';
 import { randomUUID } from 'node:crypto';
@@ -169,7 +169,10 @@ it('原句对读按原版本重取。只给选段及展示的上下文，问答�
   expect(prompt).not.toMatch(/街角那把伞|旧讨论里另一个|旧页手记|别急。|后半句|manuscript|题名/);
   expect(prompt.split('我答应的是谁？')).toHaveLength(2);
   const turn=(await store.read(one)).turns[1];
-  expect(turn).toMatchObject({excerpts,receipt:{inputHash:hashText(prompt),state:'completed',promptVersion:'story-excerpts-1'}});
+  expect(prompt.split('她改口了。')).toHaveLength(2);
+  expect(prompt).toContain('节选 2 · 第十章 · 读到这里');
+  expect(prompt).not.toContain('节选 3');
+  expect(turn).toMatchObject({excerpts,receipt:{inputHash:hashText(prompt),state:'completed',promptVersion:'story-excerpts-2'}});
   expect(await readFile(file,'utf8')).not.toMatch(/我答应的是谁|答应了她|旧页手记/);
   for (const writing of [true,false]) for (const mode of ['traces','map'] as const)
     expect(ideaPacket(b,mode,writing)).toEqual(ideaPacket(book,mode,writing));
@@ -211,6 +214,24 @@ it('同章只核对一次。避开段首被切开的复合字，位置和当前�
   expect(rows[1].after).toBe('');
   expect(rows[1].before).toContain('问了一句。\r\n');
   await expect(readLines([ref('个'),ref('听不见')],read)).rejects.toThrow(/完整文字/);
+});
+
+it('相接、交叠、隔着一段和隔着批注的引文，按落点合并，确实重复的第二次仍保留',async()=>{
+  const path='manuscript/十.md';
+  for (const distance of [0,1,33,109,110,111,219,220,221,360]){
+    const content='未动。<!--题外话-->他伸手了。'+ '香'.repeat(distance)+'他伸手了。<!--另一天-->后来。没问。';
+    const hash=hashText(content);
+    const indexes=[0,content.indexOf('他'),content.lastIndexOf('他'),content.indexOf('后来')];
+    const lines=await readLines(indexes.map(start=>({path,hash,start,end:start+2})),async()=>({path,content,hash}));
+    const result=readingBlocks(lines);
+    expect(result).toHaveLength(distance+3<=220?3:4);
+    expect(result.map(r=>r.text).join('').split('他伸手了。')).toHaveLength(3);
+    for(const b of result) {
+      expect(b.text).toBe(content.slice(b.start,b.end));
+      expect(b.text).not.toMatch(/题外话|另一天|没问/);
+    }
+    expect(result.flatMap(b=>b.selections.map(s=>s.start))).toEqual(indexes);
+  }
 });
 
 it('只试一个可能，已定和拒绝仍在。尝试不回流，除非亲自从中选句',async()=>{

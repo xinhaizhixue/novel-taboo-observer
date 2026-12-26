@@ -153,6 +153,20 @@ it('试写集、非本部或未保存的选段没有原句入口，核对只在�
   expect(shelf.read).not.toHaveBeenCalled();
   expect(api.change).not.toHaveBeenCalled();
 });
+it('眼前一句和它紧挨的前文在同一段中标出，中间的换行只显示一次',async()=>{
+  const {props,api}=fixture();
+  const path='manuscript/第二章.md',hash='1'.repeat(64);
+  const content='他收起伞。\r\n\r\n两手空空。\n“我先走。”话没说完。';
+  const shelf={chapters:[path],read:async()=>({path,hash,content})};
+  const excerpts=['收起','我先走。'].map(quote=>({path,hash,start:content.indexOf(quote),end:content.indexOf(quote)+quote.length}));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf} excerpts={excerpts}/>));
+  const sections=document.querySelectorAll('.idea-excerpts section');
+  expect(sections).toHaveLength(1);
+  expect(sections[0].textContent).toContain('共选 2 处');
+  expect(sections[0].querySelector('p')!.textContent).toBe(content.slice(0,excerpts[1].end));
+  expect([...sections[0].querySelectorAll('mark')].map(m=>m.textContent)).toEqual(['收起','我先走。']);
+  expect(api.change).not.toHaveBeenCalled();
+});
 function remembered():IdeaState {
   return {
     revision:'rev1',

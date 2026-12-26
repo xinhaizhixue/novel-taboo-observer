@@ -1487,6 +1487,9 @@ it('追查中途改口，再回去选最早的原话，按书里次序对读。�
  const click=async(label:string,index=0)=>act(async()=>Array.from(modal().querySelectorAll('button'))
    .filter(b=>b.textContent===label)[index]!.click());
  await click('从这里往后看',1);
+ expect(modal().querySelector<HTMLInputElement>('[name=word]')!.value).toBe(quote);
+ await click('找这个词');
+ expect(api.previousMentions.mock.calls.at(-1)![0].trail.cue).toEqual({kind:'word',word:quote});
  await click('留作对读',1);
  await click('回到前文结果');
  expect(modal().textContent).toContain('已选 1 处前文');

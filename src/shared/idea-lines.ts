@@ -65,3 +65,30 @@ export async function readLines(refs: LineRef[], read?: IdeaFileReader): Promise
 export function textOfLine(line: StoryLine) {
   return line.before + line.quote + line.after;
 }
+
+export interface ReadingBlock extends LineRef {
+  text: string;
+  selections: LineRef[];
+}
+
+// One physical occurrence should appear only once in the preview and the
+// question. The same words at another position can be a different event.
+export function readingBlocks(lines: StoryLine[]) {
+  const blocks: ReadingBlock[] = [];
+  for (const line of lines) {
+    const prev = blocks.at(-1), start = line.start-line.before.length, end = line.end+line.after.length;
+    const text = textOfLine(line);
+    if (prev && prev.path===line.path && prev.hash===line.hash && start<=prev.end) {
+      if (start<prev.start || text.slice(0,prev.end-start)!==prev.text.slice(start-prev.start, end-prev.start))
+        throw Error('选段的前后文有变化，请重新查前文。');
+      if (end>prev.end) {
+        prev.text += text.slice(prev.end-start);
+        prev.end = end;
+      }
+      prev.selections.push(locationOf(line));
+    } else {
+      blocks.push({path:line.path,hash:line.hash,start,end,text,selections:[locationOf(line)]});
+    }
+  }
+  return blocks;
+}

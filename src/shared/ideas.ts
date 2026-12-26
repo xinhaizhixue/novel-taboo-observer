@@ -96,7 +96,7 @@ export function isLetter(t: IdeaTurn) {
 }
 
 export function separateReading(t: IdeaTurn) {
-  return !!(t.aside || t.excerpts || t.receipt?.promptVersion === 'story-excerpts-1');
+  return !!(t.aside || t.excerpts || t.receipt?.promptVersion?.startsWith('story-excerpts-'));
 }
 
 /** Attribution is tied to an exact excerpt in an immutable turn, never to a
