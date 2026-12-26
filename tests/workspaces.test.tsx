@@ -284,6 +284,76 @@ it('打开本地历史和比较不写入，备份及当前内容都可读，预�
   expect(button('备份当前稿并恢复').disabled).toBe(true);
 });
 
+async function compareCandidate(base: string, trial: string, options = {}) {
+  const buffer = {projectRoot: 'root', path: filePath, content: base, savedContent: base,
+    diskHash: 'new', version: 1, state: 'saved' as const};
+  const entry = {path: filePath, id:'candidate', createdAt:'2026-12-15',
+    reason:'revision-candidate', size:trial.length, contentHash:'old', ...options};
+  window.workbench = {
+    listRecovery: async () => [entry],
+    restoreRecovery: async () => ({path:filePath, content:trial, hash:'new'}),
+  } as unknown as WorkbenchApi;
+  const props = {buffer, locked:false, onRestore:vi.fn(), onClose:vi.fn()};
+  const button = (text: string) => [...modal().querySelectorAll('button')].find(b=>b.textContent?.includes(text))!;
+  const click = async (text: string) => act(async()=>button(text).click());
+  const select = async (at: number) => act(async()=>modal().querySelectorAll<HTMLInputElement>('input[type=checkbox]')[at].click());
+  await act(async()=>root.render(createElement(RecoveryDialog, props)));
+  await click('与当前稿比较');
+  return {props,button,click,select};
+}
+
+it('可以从另存试改中挑选，全文确认后只交付选中的文字，先后两次选择不串',async()=>{
+  const {props,button,click,select}=await compareCandidate('# 题名\r\n甲\r\n\r\n乙\r\n\r\n丙\r\n','# 题名\r\n一\r\n\r\n乙\r\n\r\n三\r\n');
+  await click('从试改里挑几处');
+  expect(button('预览合并').disabled).toBe(true);
+  expect(button('备份当前稿并恢复')).toBeUndefined();
+  await select(0);
+  await click('预览合并');
+  const text=()=>modal().querySelector<HTMLTextAreaElement>('textarea')!.value;
+  expect(text()).toBe('# 题名\n一\n\n乙\n\n丙\n');
+  await click('返回选段');
+  await select(0);
+  await select(1);
+  await click('预览合并');
+  expect(text()).toBe('# 题名\n甲\n\n乙\n\n三\n');
+  expect(props.onRestore).not.toHaveBeenCalled();
+  await click('备份并保存选中的 1 处');
+  expect(props.onRestore).toHaveBeenCalledExactlyOnceWith(props.buffer,'# 题名\r\n甲\r\n\r\n乙\r\n\r\n三\r\n');
+  expect(props.onClose).toHaveBeenCalledOnce();
+});
+
+it('复看试改插入和删段，交稿中与过期时均不能保存已预览的片段',async()=>{
+  const {props,button,click,select}=await compareCandidate('开头\n一段\n中段\n结尾','开头\n中段\n新段\n结尾');
+  await click('从试改里挑几处');
+  expect(modal().textContent).toContain('按试改删去第 1 处');
+  await select(0);
+  await click('预览合并');
+  expect(modal().querySelector('textarea')!.value).toBe('开头\n中段\n结尾');
+  await act(async()=>root.render(createElement(RecoveryDialog,{...props,locked:true})));
+  expect(button('备份并保存').disabled).toBe(true);
+  await act(async()=>root.render(createElement(RecoveryDialog,{...props,buffer:{...props.buffer,version:2}})));
+  expect(button('备份并保存').disabled).toBe(true);
+  await click('备份并保存');
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['甲\n<!--保留-->\n中间\n乙','甲\n中间\n丙','批注'],
+  ['# 旧\n不动\n原来','# 新\n不动\n后来','章题'],
+  ['# 题\n甲\n\n','# 题\n\n丙','空章'],
+])('片段拼接不删批注、换章题或留下空章 · %s',async(base,candidate,warning)=>{
+  const {button,click,select}=await compareCandidate(base,candidate);
+  await click('从试改里挑几处');
+  await select(0);
+  expect(button('预览合并').disabled).toBe(true);
+  expect(modal().querySelector('[role=alert]')?.textContent).toContain(warning);
+});
+
+it.each([{legacy:true},{detached:true},{reason:'before-writer'}])('未绑定的副本和普通备份不作为本次试改 · %o', async(options)=>{
+  const {button}=await compareCandidate('甲\n隔行\n乙','丙\n隔行\n丁',options);
+  expect(button('从试改里挑几处')).toBeUndefined();
+});
+
 import { SubmissionDialog } from '../src/components/SubmissionDialog';
 it('交稿预览只展示选中版本，正文更新后必须重新预览', async () => {
   const book = project();

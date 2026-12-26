@@ -8,6 +8,7 @@ import type { BackupRef, WorkbenchApi } from '../shared/types';
 import { Modal } from './Modal';
 import { manuscriptBody } from '../shared/manuscript';
 import { HistoryReading } from './blind/HistoryReading';
+import { TrialPassages } from './TrialPassages';
 
 type Entry = Awaited<ReturnType<WorkbenchApi['listRecovery']>>[number];
 type Preview = { entry: Entry; baseline: BufferState; content: string };
@@ -36,6 +37,7 @@ export function RecoveryDialog({
   const [preview, setPreview] = useState<Preview>();
   const [blind, setBlind] = useState(false);
   const [full, setFull] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [limit, setLimit] = useState(16);
   const list = useRef<HTMLDivElement>(null);
   const returnTo = useRef<string | undefined>(undefined);
@@ -80,6 +82,7 @@ export function RecoveryDialog({
       setBlind(anonymous);
       setPreview({ entry, content: restored.content, baseline: buffer });
       setFull(false);
+      setPicking(false);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -96,17 +99,21 @@ export function RecoveryDialog({
     else setError('这份备份有变化或已清理，请重新选择。');
   }, [entries, preselect]);
 
-  const changes = useMemo(
-    () =>
-      preview && !blind ? roundDiff(preview.baseline.content, preview.content).filter((item) => item.changed) : [],
+  const pieces = useMemo(
+    () => preview && !blind ? roundDiff(preview.baseline.content, preview.content) : [],
     [preview, blind]
   );
-  async function restore() {
+  const changes = pieces.filter((item) => item.changed);
+  const mayPick = !!preview && preview.entry.reason === 'revision-candidate' &&
+    !preview.entry.legacy && !preview.entry.detached && preview.entry.path === buffer.path &&
+    buffer.path.startsWith('manuscript/') && changes.length > 1;
+  async function restore(selection?: string) {
     if (!preview || preview.baseline !== buffer || busy || locked || buffer.state !== 'saved') return;
+    if (selection !== undefined && (!picking || !mayPick)) return;
     setBusy(true);
     setError('');
     try {
-      await onRestore(preview.baseline, preview.content);
+      await onRestore(preview.baseline, selection ?? preview.content);
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -137,6 +144,10 @@ export function RecoveryDialog({
             }}
           />
         )
+      ) : preview && picking && mayPick ? (
+        <TrialPassages key={preview.entry.id} original={preview.baseline.content} pieces={pieces}
+          stale={preview.baseline !== buffer || buffer.state !== 'saved'} locked={locked} busy={busy}
+          back={() => { setPicking(false); setError(''); }} save={text => void restore(text)} />
       ) : preview ? (
         <div className="round-comparison history-comparison">
           <div className="round-tools">
@@ -162,6 +173,8 @@ export function RecoveryDialog({
               <p className="warning-copy">这是早期备份，无法区分同一作品的多个本机副本。恢复前请核对全文。</p>
             )}
             <button onClick={() => setFull((value) => !value)}>{full ? '只看变化' : '读备份全文'}</button>
+            {mayPick && <button disabled={busy || locked || preview.baseline !== buffer || buffer.state !== 'saved'}
+              onClick={() => { setPicking(true); setError(''); }}>从试改里挑几处</button>}
           </div>
           <p role="status">
             当前稿 {characters(preview.baseline.content).toLocaleString()} 字 · 备份{' '}
