@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  angles, marks, ranges, sourceOf, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
+  angles, letterVersion, marks, ranges, sourceOf, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
 import { manuscriptPath, pageCount, pageRoom, resolvePages, type IdeaFileReader } from '../../src/shared/idea-pages.js';
@@ -8,6 +8,7 @@ import { directionExcerpt, directionRoom } from '../../src/shared/direction-note
 import type { NavigationProposal } from '../../src/shared/types.js';
 import { answerFormat, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer } from './agents/idea-partner.js';
 import { independentTurn } from './agents/isolated-turn.js';
+import { displayLetter, readerLetter } from './agents/reader-letter.js';
 import type { AgentAdapter } from './agents/adapter.js';
 import { CodexAdapter } from './agents/codex.js';
 import { readLimitedText } from './limited-text.js';
@@ -30,12 +31,16 @@ const pin = z.object({
   kind: z.enum(keys(marks)), scope: z.enum(keys(ranges)),
   person: z.string().trim().max(80), reason: z.string().trim().max(800), paused: z.boolean(),
 }).strict().refine(p => p.scope !== 'person' || !!p.person);
+const assistant = {
+  model: z.string().trim().max(200).regex(/^(?:[\w][\w.:/+-]*)?$/), effort: z.enum(['medium','high']),
+};
 const action = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('listen'), page, ...assistant }).strict(),
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(angles)),
     pages: z.array(page).min(1).max(pageCount).optional(),
     direction:direction.optional(),
-    model: z.string().trim().max(200).regex(/^(?:[\w][\w.:/+-]*)?$/), effort: z.enum(['medium','high']),
+    ...assistant,
   }).strict(),
   z.object({ type: z.literal('mark'), pin }).strict(),
   z.object({ type: z.literal('remove'), id }).strict(),
@@ -154,18 +159,25 @@ export class IdeaStore {
           if (!a.ids.every(id => book.pins.some(p => p.id === id && p.scope === 'once' && !p.paused))) throw Error(changed);
           for (const p of book.pins) if (p.scope === 'once' && a.ids.includes(p.id)) p.paused = true;
           break;
+        case 'listen':
         case 'ask': {
-          const pages = await resolvePages(a.pages ?? [], read);
-          if (a.direction) {
-            const {proposalId,routeId,text}=a.direction;
+          const pages = await resolvePages(a.type === 'listen' ? [a.page] : a.pages ?? [], read);
+          const route = a.type === 'ask' ? a.direction : undefined;
+          if (route) {
+            const {proposalId,routeId,text}=route;
             const proposal=(await plans?.())?.find(p=>p.id===proposalId);
             if (!proposal || directionExcerpt(proposal,routeId)?.text!==text)
               throw Error('这条走法已经变化，请回到故事方向核对后再聊。');
           }
-          const prompt = ideaPrompt(book, a.author, a.angle, pages, a.direction?.text);
-          const t: IdeaTurn = { id: uid('talk'), at: now(), author: a.author, angle: a.angle };
-          if (a.direction) {
-            const {proposalId,routeId,text}=a.direction;
+          const letter = a.type === 'listen' ? readerLetter(pages[0].text) : undefined;
+          const t: IdeaTurn = {
+            id: uid('talk'), at: now(),
+            author: a.type === 'ask' ? a.author : '只读这一章',
+            angle: a.type === 'ask' ? a.angle : 'learn',
+          };
+          const prompt = letter?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text);
+          if (route) {
+            const {proposalId,routeId,text}=route;
             t.direction={proposalId,routeId,title:text.split('\n')[0].slice(0,160),hash:hashText(text)};
           }
           if (pages.length) t.pages = pages.map(({path,hash,text}) => ({path,hash,characters:text.length}));
@@ -176,10 +188,14 @@ export class IdeaStore {
             await independentTurn(
               {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
-                signal: controller.signal, role: 'architect', model: a.model, effort: a.effort,
-                stage: angles[a.angle], version: a.direction ? 'story-route-1' : pages.length ? 'story-talk-pages-2' : ideaVersion, schema: ideaSchema, prompt,
+                signal: controller.signal, role: letter ? 'editor' : 'architect', model: a.model, effort: a.effort,
+                stage: letter ? '单章试读' : angles[t.angle],
+                version: letter ? letterVersion : route ? 'story-route-1' : pages.length ? 'story-talk-pages-2' : ideaVersion,
+                schema: letter?.schema ?? ideaSchema, prompt,
               },
-              raw => { t.answer = readIdeaAnswer(raw); },
+              raw => {
+                t.answer = letter ? { reply: displayLetter(letter.parse(raw)), clues: [] } : readIdeaAnswer(raw);
+              },
               async r => {
                 t.receipt = receiptOf(r);
                 if (r.state === 'running') await this.save(owner, book);

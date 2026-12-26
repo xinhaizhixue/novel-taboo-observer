@@ -74,6 +74,7 @@ export interface IdeaState extends IdeaBook {
   working?: string;
 }
 export type IdeaAction =
+  | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
   | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
@@ -83,6 +84,11 @@ export interface IdeasApi {
   read(scope: IdeaScope): Promise<IdeaState>;
   change(scope: IdeaScope, revision: string, input: IdeaAction): Promise<IdeaState>;
   stop(scope: IdeaScope, turn: string): Promise<void>;
+}
+
+export const letterVersion = 'reader-letter-1';
+export function isLetter(t: IdeaTurn) {
+  return t.receipt?.promptVersion === letterVersion;
 }
 
 /** Attribution is tied to an exact excerpt in an immutable turn, never to a
@@ -110,7 +116,9 @@ export interface IdeaPacket {
   oneTime: string[];
 }
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
-  const live = book.turns.filter(t => !t.hidden && t.answer);
+  // One reader's impression may be discussed afterwards. Keep it out of the
+  // writing request unless the author explicitly selects an excerpt.
+  const live = book.turns.filter(t => !t.hidden && t.answer && !(writing && isLetter(t)));
   const pins = availablePins(book, writing);
   const chosen = pins.map(pinText).join('\n\n');
   if (chosen.length > limit - 150)
@@ -122,6 +130,10 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
     // An expired request must not be reintroduced by the raw transcript.
     const excluded = book.pins.filter(p => p.turn === t.id && (p.paused || (p.scope === 'once' && !writing)));
     const visible = (s: string) => excluded.reduce((rest, p) => rest.replaceAll(p.quote, '〔原句停用〕'), s);
+    if (isLetter(t)) return {
+      author: '〔一次单章试读，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
+      note: '读者来信　' + visible(t.answer!.reply),
+    };
     const author = '作者说　' + visible(t.author) +
       (t.direction ? '\n〔这一轮另读过一条设想，本次没有附上。推演不代表作者决定或已经写进正文。〕' : '') +
       (t.pages?.length ? '\n〔这一轮另读过正文，原稿没有重发。旧回复里的引文和推断可能已过时。〕' : '');

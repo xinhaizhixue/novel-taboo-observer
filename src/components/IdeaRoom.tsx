@@ -7,7 +7,7 @@ import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { errorMessage } from '../lib/format';
 import {
-  angles, ways, ideaPacket, defaultScene, planningRequest, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
   type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
@@ -124,12 +124,14 @@ export function IdeaRoom(props: Props) {
   async function submit(action:IdeaAction) {
     if(!book||operation.current||book.working)return false;
     operation.current=true;lock(true);fail('');
-    const ask=action.type==='ask';
+    const ask=action.type==='ask'||action.type==='listen';
     if(ask){wait(true);stop(false);locate('');search('');}
     try {
       const next=await api.change(scope,book.revision,action);
       set(next);
-      if(ask){
+      if(action.type==='listen'){
+        if(next.turns.at(-1)?.answer)selectPages([]);
+      } else if(ask){
         draft('');selectPages([]);
         if(direction){selectDirection(undefined);focus('talk');}
       }
@@ -212,6 +214,13 @@ export function IdeaRoom(props: Props) {
           {!study && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
             <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load}/>}
           {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
+          {!study && props.shelf && pages.length===1 && !stale && <div className="idea-row">
+            <button onClick={()=>{
+              const {path,hash}=pages[0];
+              void submit({type:'listen',page:{path,hash},model,effort});
+            }}>只读这一章，听听感受</button>
+            <small>用一次 Codex 请求。只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
+          </div>}
           <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder="我有个想法，还不知道能不能写成长篇……"
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
@@ -238,6 +247,7 @@ export function IdeaRoom(props: Props) {
       </fieldset></div>}
       {book && page==='write' && <fieldset disabled={active} className="idea-log idea-write">
         <h3>想写到哪里？</h3>
+        {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
         <label>这次的要求
           <textarea aria-label="这次的写作要求" value={intent} rows={4} onChange={e=>instruction(e.target.value)}/>
         </label>

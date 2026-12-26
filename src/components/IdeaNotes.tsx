@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
-import { marks, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
+import { isLetter, marks, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
 
@@ -70,15 +70,17 @@ export function Talk({ turn, mark, submit, restore }: {
   turn: IdeaTurn; mark(v:Bookmark):void; submit: Dispatch; restore?(v:string):void;
 }) {
   const r = turn.receipt;
+  const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
-    <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>
+    {letter ? <small>单章试读 · AI 只读了当时的这章正文，未看讨论，不代表审改结果</small> :
+      <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>}
     {turn.direction && <small>当时另看过 {turn.direction.title} · 本轮以后不重发</small>}
     {!!turn.pages?.length && <details>
       <summary>本轮选读 {turn.pages.length} 章 · 下次不重发</summary>
       {turn.pages.map(p=><div key={p.path}><small>{chapterLabel(p.path)} · {p.characters} 字符 · 当时的版本 {p.hash.slice(0,12)}</small></div>)}
     </details>}
     {turn.answer && <>
-      <Passage turn={turn} source="reply" label="搭档" text={turn.answer.reply} mark={mark}/>
+      <Passage turn={turn} source="reply" label={letter?'读者来信':'搭档'} text={turn.answer.reply} mark={mark}/>
       {!!turn.answer.clues.length && <details>
         <summary>这次留下的 {turn.answer.clues.length} 条线索 · 都是备选</summary>
         {turn.answer.clues.map((t,i)=><Passage key={i} turn={turn} label={threads[t.kind]} source="clue" text={t.text} mark={mark}/>)}
@@ -87,7 +89,7 @@ export function Talk({ turn, mark, submit, restore }: {
         {turn.hidden?'重新带上这轮':'这轮和它的标记先不带'}
       </button>
     </>}
-    {turn.problem && <div role="alert">{turn.problem} {restore && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
+    {turn.problem && <div role="alert">{turn.problem} {restore && !letter && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
     {r && <details>
       <summary>这轮用了 {r.calls?.length ?? 0} 次请求{turn.hidden ? ' · 已停用' : ''}</summary>
       <small>{r.model || '默认模型'} · {r.reasoningEffort==='high'?'深入':'适中'} · {r.promptVersion} · {r.startedAt}

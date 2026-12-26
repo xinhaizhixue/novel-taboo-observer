@@ -77,6 +77,25 @@ it('讨论可只为这次选已保存的正文，预览及移除不发请求，�
   await click('发给搭档');
   expect(vi.mocked(api.change).mock.calls[1][2]).not.toHaveProperty('pages');
 });
+it('单章来信与讨论分开发送，保留输入框里的话，不暗带讨论或原稿副本',async()=>{
+  const {props,api}=fixture();
+  const path='manuscript/问路.md',hash='2'.repeat(64);
+  const shelf={chapters:[path],read:vi.fn(async()=>({path,hash,content:'# 章名\n\n往回走。'}))};
+  const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1'};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope} shelf={shelf}/>));
+  expect(document.body.textContent).not.toContain('只读这一章');
+  await put(room,'他为什么要回头？');
+  await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="给搭档读本部正文"]')!.click());
+  await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(b=>b.textContent?.includes('问路'))!.click());
+  vi.mocked(api.change).mockResolvedValueOnce({...empty(),turns:[{id:'a',angle:'learn',author:'只读这一章',at:'x',
+    receipt:{id:'a',state:'completed',startedAt:'x',promptVersion:'reader-letter-1'},answer:{reply:'那句话是对谁说的呢？',clues:[]}}]});
+  await click('只读这一章，听听感受');
+  expect(api.change).toHaveBeenCalledWith(scope,'',{type:'listen',page:{path,hash},model:'model',effort:'high'});
+  expect(value()).toBe('他为什么要回头？');
+  expect(document.body.textContent).toContain('读者来信');
+  expect(document.body.textContent).not.toContain('往回走。');
+  expect(document.body.textContent).not.toContain('标记我原话');
+});
 it('准备动笔改要求时，旧提议跟着重选，实际带走与最后一次预览一致',async()=>{
   const {props,api}=fixture();
   const book:IdeaState={revision:'a',pins:[],turns:Array.from({length:28},(_,i)=>({
