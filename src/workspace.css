@@ -310,7 +310,13 @@
 .story-form blockquote p {font:16px/1.85 var(--book-font);margin:5px 0 0;white-space:pre-wrap}
 .clue-preview mark {color:var(--good);background:var(--caution-bg);border-radius:3px}
 .clue-preview blockquote {overflow-wrap:anywhere}
-.story-form .impact-report details {overflow:auto;max-height:190px}
+.story-form .impact-report details {overflow:auto;max-height:260px;line-height:1.65;padding:5px 0;overflow-wrap:anywhere}
+.impact-report summary {cursor:pointer;color:var(--good)}
+.impact-report section {padding:6px;border-top:1px solid var(--line)}
+.impact-report section p {margin:5px 0}
+.impact-report section small,.impact-report section span {display:block}
+.impact-report section small {color:var(--muted)}
+.impact-report section span {white-space:pre-wrap;font:15px/1.7 var(--book-font)}
 @media(max-width:1100px){.story-suggestions article{align-items:start;flex-direction:column}.story-page .story-header-actions{justify-content:start}}
 
 

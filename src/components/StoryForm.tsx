@@ -18,6 +18,7 @@ import { Modal } from './Modal';
 import { canDevelop, canLinkPayoff, storyOrder } from '../shared/story-range';
 import { hasTurns } from '../shared/story-turns';
 import { StoryDevelopment, type Development } from './StoryDevelopment';
+import { ImpactSources } from './ImpactSources';
 import { Select } from './Select';
 
 type Note = ReturnType<typeof storyNotes>[number];
@@ -45,7 +46,7 @@ export function StoryForm({
   onDecide(value: StoryDecision & ViewScope): Promise<void>;
   close(): void;
 }) {
-  const { chapterLabel, fileTitle, navigation } = useFileNames();
+  const { chapterLabel, navigation } = useFileNames();
   const item = 'item' in change ? change.item : undefined;
   const note = 'note' in change ? change.note : undefined;
   const preview = useNotePreview(note, project, unsavedChapter);
@@ -83,6 +84,7 @@ export function StoryForm({
   const [reason, setReason] = useState('');
   const [retcon, setRetcon] = useState(false);
   const [createTask, requestTask] = useState(true);
+  const [onlySources, limitTask] = useState(false);
   const [checking, setChecking] = useState(false);
   const [impact, setImpact] = useState<CanonImpactAnalysis>();
   const [warning, warn] = useState('');
@@ -135,6 +137,7 @@ export function StoryForm({
     if (!item) return;
     if (!impact) {
       warn('');
+      limitTask(false);
       setChecking(true);
       try {
         setImpact(
@@ -167,10 +170,15 @@ export function StoryForm({
       reason,
       retcon,
       createTask,
+      ...(createTask && onlySources && { sourceTaskOnly: true }),
     });
   };
   const chapters = project.files.filter((file) => file.category === 'manuscript');
   const related = impact ? [...impact.affectedChapters, ...impact.affectedPlans] : [];
+  const taskPaths = (sourcesOnly: boolean) => new Set([
+    ...related.filter(row=>!sourcesOnly || row.basis==='direct').map(row=>row.filePath),
+    ...(draft.replaceEvidence && draft.filePath ? [draft.filePath] : []),
+  ]).size;
   const verb = { add: '记录', edit: '更新', deprecate: '停用', restore: '恢复' }[action];
   return (
     <Modal
@@ -491,22 +499,21 @@ export function StoryForm({
               ))}
               {related.length ? (
                 <>
-                  <details>
-                    <summary>查看相关段落 · {related.length} 处</summary>
-                    {related.map((entry) => (
-                      <p key={entry.filePath}>
-                        <b>{fileTitle(entry.filePath)}</b>　{entry.excerpt}
-                      </p>
-                    ))}
-                  </details>
+                  <ImpactSources files={related} />
                   <label className="check-line">
                     <input
                       type="checkbox"
                       checked={createTask}
                       onChange={(e) => requestTask(e.target.checked)}
                     />
-                    加到待办，稍后核对原文
+                    加到待办，稍后核对原文（{taskPaths(onlySources)} 份）
                   </label>
+                  {createTask && taskPaths(true) > 0 && taskPaths(true) < taskPaths(false) && (
+                    <label className="check-line">
+                      <input type="checkbox" checked={onlySources} onChange={e => limitTask(e.target.checked)} />
+                      待办只列本条记录的{draft.replaceEvidence ? '新旧' : ''}出处（{taskPaths(true)} 份）
+                    </label>
+                  )}
                 </>
               ) : (
                 <p>没有匹配的段落，仍可能有间接影响。</p>

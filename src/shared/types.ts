@@ -219,9 +219,16 @@ export type StoryDecision={projectRoot:string;workId?:string}&(
   | {action:'develop';id:string;updatedAt:string;passage:Passage;kind:StoryTurn;now:Omit<StoryMoment,'thread'>}
   | {action:'ignore'|'reconsider';note:string}
   | {action:'edit'|'deprecate'|'restore';id:string;updatedAt:string;impactKey:string;
-     draft:StoryDraft;reason?:string;retcon?:boolean;createTask?:boolean}
+     draft:StoryDraft;reason?:string;retcon?:boolean;createTask?:boolean;sourceTaskOnly?:boolean}
 );
 
+export interface CanonImpactFile {
+  filePath: string;
+  matches: string[];
+  excerpt: string;
+  basis?: 'direct' | 'related' | 'phrase' | 'person' | 'common';
+  cites?: Array<{ subject: string; related: boolean; label: string; line?: number; quote?: string }>;
+}
 export interface CanonImpactAnalysis {
   id: string;
   factId: string;
@@ -229,8 +236,8 @@ export interface CanonImpactAnalysis {
   impactKey?:string;
   previous: Pick<StoryFact, 'category' | 'subject' | 'statement' | 'status'>;
   proposed: Pick<StoryFact, 'category' | 'subject' | 'statement'>;
-  affectedChapters: Array<{ filePath: string; matches: string[]; excerpt: string }>;
-  affectedPlans: Array<{ filePath: string; matches: string[]; excerpt: string }>;
+  affectedChapters: CanonImpactFile[];
+  affectedPlans: CanonImpactFile[];
   relatedFactIds: string[];
   relatedTaskIds: string[];
   warnings: string[];

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StoryPanel } from '../src/components/StoryPanel';
-import { SelectionNote } from '../src/components/StoryForm';
+import { SelectionNote, StoryForm } from '../src/components/StoryForm';
 import type { ProjectState, WorkbenchApi } from '../src/shared/types';
 
 let root: Root, host: HTMLDivElement, original: WorkbenchApi;
@@ -48,6 +48,44 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
+it('正文出处、同名处和已经失效的引文分别查看，缩小待办需作者明选，重新分析后回到全选', async () => {
+  const state=project();
+  const item={id:'f1',subject:'小店',statement:'不卖早点',category:'world-rule' as const,
+    evidence:[],updatedAt:'rev1',status:'author-confirmed' as const};
+  state.facts=[item];
+  const inspect=vi.fn().mockResolvedValue({
+    impactKey:'current',warnings:[],affectedPlans:[],affectedChapters:[
+      {filePath:file,basis:'direct',excerpt:quote,matches:[],cites:[
+        {subject:item.subject,label:'出处',related:false,line:5,quote},
+        {subject:item.subject,label:'情况有变',related:false}
+      ]},
+      {filePath:'manuscript/第二章.md',basis:'person',matches:['小店'],excerpt:'我在小店吃饭。'}
+    ]
+  });
+  window.workbench.analyzeCanonImpact=inspect;
+  await act(async()=>root.render(<StoryForm project={state} pending={false} error=""
+    onDecide={decideStory} change={{action:'deprecate',item}} close={vi.fn()}/>));
+  const button=async(label:string)=>act(async()=>{
+    Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()===label)!.click();
+  });
+  const report=()=>document.querySelector('.impact-report')!;
+  const box=()=>report().querySelectorAll<HTMLInputElement>('input')[1];
+  await button('检查影响');
+  expect(report().textContent).toContain('第 5 行');
+  expect(report().textContent).toContain('原句位置或版本待核对');
+  expect(report().textContent).toContain('只找到人名');
+  expect(report().querySelectorAll('details')[0].open).toBe(true);
+  expect(report().querySelectorAll('details')[1].open).toBe(false);
+  expect(box().checked).toBe(false);
+  await act(async()=>box().click());
+  expect(report().textContent).toContain('核对原文（1 份）');
+  await button('重新检查');await button('检查影响');
+  expect(box().checked).toBe(false);
+  expect(decideStory).not.toHaveBeenCalled();
+  await act(async()=>box().click());
+  await button('确认停用');
+  expect(decideStory).toHaveBeenCalledWith(expect.objectContaining({id:item.id,sourceTaskOnly:true,impactKey:'current'}));
+});
 it('删除只对已停用项开放，回收站不泄露后文章节，找回使用这次删除的编号', async () => {
   const state=project();
   const item={id:'f1',subject:'角色甲',statement:'已确认的事',category:'character' as const,

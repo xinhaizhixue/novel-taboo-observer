@@ -358,9 +358,17 @@ export async function decideStory(
       restoreStatus: action === 'deprecate' ? item.status : undefined,
     },
   };
+  // Choosing fewer files for a follow-up never changes the impact snapshot,
+  // save guards or the audit trail above. Recompute from this exact preview.
+  const taskLinks = input.sourceTaskOnly === true
+    ? links.filter(path => (replaceEvidence && path === filePath) ||
+        item.evidence.some(source => !source.sourceRemoved && source.filePath === path))
+    : links;
+  if (input.createTask && input.sourceTaskOnly && !taskLinks.length)
+    throw new Error('没有可放入待办的原出处，请重新核对范围。');
   // One journal entry links the optional follow-up. A crash cannot separate it from the decision.
   const followUp: CreativeTask | undefined =
-    input.createTask && links.length
+    input.createTask && taskLinks.length
       ? {
           id: uid('task'),
           title: '复核“' + draft.subject + '”的改动',
@@ -370,7 +378,7 @@ export async function decideStory(
           kind: 'revision',
           assignee: 'author',
           source: 'author',
-          priority: impact.affectedChapters.length > 3 ? 'high' : 'normal',
+          priority: taskLinks.filter(path => chapters.has(path)).length > 3 ? 'high' : 'normal',
           whyNow: '故事资料有调整，需复核原稿是否受影响。',
           known: usableFact(fact) ? [draft.statement] : [],
           missingDecisions: [],
@@ -378,7 +386,7 @@ export async function decideStory(
           authorDecision: reason || '',
           agentWork: '',
           completionCriteria: ['核对受影响正文与计划', '确认人物所知和时间线正确'],
-          links,
+          links: taskLinks,
           writePaths: [],
           readPaths: [],
           dependencies: [],

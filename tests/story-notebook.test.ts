@@ -102,6 +102,34 @@ it('拒绝虚构、过期、重复或未保存的证据，已录入的原句消�
   const duplicate = (await project.readFile(file)).hash;
   await expect(sendDraft({ ...fromNote(), note: undefined, sourceHash: duplicate })).rejects.toThrow('唯一');
 });
+it('追溯改动只把出处留给自己复核，其他命中仍需保护未保存内容并完整记入变更范围',async()=>{
+  await sendDraft();
+  const other='manuscript/work-1/第二章.md';
+  const replacement='manuscript/work-1/第三章.md';
+  const follow='白露在这里出现。';
+  await project.writeFile(other, follow, undefined, true);
+  await project.writeFile(replacement,'钥匙并不在这里。',undefined,true);
+  const version=(await project.readFile(replacement)).hash;
+  const item=(await project.state()).facts[0];
+  const draft:StoryDraft={...basic,statement:'此地无钥匙',filePath:replacement,quote:'并不在这里',
+    sourceHash:version,replaceEvidence:true};
+  const inspect=()=>analyzeCanonImpact(project,{...draft,factId:item.id});
+  const preview=await inspect();
+  expect(preview.affectedChapters[0]).toMatchObject({basis:'direct',filePath:file,excerpt:fromNote().quote});
+  expect(preview.affectedChapters.map(c=>c.filePath)).toContain(other);
+  const change:StoryDecision={...scope,action:'edit',draft,id:item.id,updatedAt:item.updatedAt,impactKey:preview.impactKey!,
+    retcon:true,createTask:true,sourceTaskOnly:true};
+  await project.writeFile(other,follow+'她来了。');
+  await expect(decideStory(project,change)).rejects.toThrow('重新检查');
+  change.impactKey=(await inspect()).impactKey!;
+  await expect(decideStory(project,change,(name:string)=>{if(name===other)throw Error('未保存');})).rejects.toThrow('未保存');
+  await decideStory(project,change);
+  const state=await project.state();
+  expect(state.facts[0].change!.sourcePaths).toEqual(expect.arrayContaining([file,other,replacement]));
+  const task=state.tasks.find(t=>t.kind==='revision')!;
+  expect(task.links.slice().sort()).toEqual([file,replacement].sort());
+  expect(task).toMatchObject({readPaths:[],writePaths:[],assignee:'author'});
+});
 it('追溯变动必须重新核对预览，事实和回看任务一道生效，任务没有默认写权限', async () => {
   await sendDraft();
   const item = (await project.state()).facts[0];

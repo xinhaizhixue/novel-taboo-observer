@@ -4,11 +4,58 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeCanonImpact } from '../electron/main/canon-impact.js';
 import { ProjectService } from '../electron/main/project.js';
+import { hashText } from '../electron/main/utils.js';
+import type { StoryFact } from '../src/shared/types';
 
 const roots: string[] = [];
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))));
 
 describe('正典变更影响分析', () => {
+  it('高频短语与同名另列，交集里更少见的原话优先。同一章重复不重复计数',async()=>{
+    const chapters=Array.from({length:15},(_,i)=>({
+      path:'manuscript/第'+(i+1)+'章.md',category:'manuscript',hash:'v'+i,
+      content:(i<5?'她自己来了。':'')+(i===0?'天黑。'.repeat(52)+'布鞋。':'')+
+        (i===9?'红帽'.repeat(30):'')+(i===12?'小方':'')
+    }));
+    const fact={id:'f',category:'character',subject:'红帽',statement:'罗小方。自己。布鞋',knownBy:'罗小方',evidence:[]};
+    const service={state:async()=>({manifest:{},files:chapters,facts:[fact],tasks:[]}),indexedText:async(f:unknown)=>f};
+    const result=await analyzeCanonImpact(service as never,{factId:'f',subject:'红帽',category:'character',statement:'新说法'});
+    expect(result.affectedChapters.map(x=>x.basis)).toEqual(['phrase','phrase','common','common','common','common','person']);
+    expect(result.affectedChapters[0].excerpt).toContain('布鞋');
+    expect(result.affectedChapters[1].filePath).toBe(chapters[9].path);
+  });
+  it('核对原始引句与几次变动的当前版本，行号跨批注仍准确。名字、相似字词和旁证各有位置',async()=>{
+    const files=[
+      '小川散步。','小川看云。<!--契书-->','<!--小川的契书。-->',
+      'İ远处。'+'x'.repeat(251)+'契书封存。','所托非人。','失效的句子。',
+      '小川站着。\r\n<!--两行\r\n批注-->\r\n旧话。\r\n另作打算。','<!--小川-->\n无关。'
+    ].map((content,i)=>({path:'manuscript/第'+(i+1)+'章.md',category:'manuscript',content,hash:hashText(content)}));
+    const ref=(i:number,quote:string)=>{
+      const file=files[i],start=file.content.indexOf(quote);
+      return {filePath:file.path,start,end:start+quote.length,hash:file.hash,quote};
+    };
+    const fact:StoryFact={id:'one',category:'promise',subject:'契书',statement:'林小川。契书封存',knownBy:'林小川',
+      status:'author-confirmed',updatedAt:'1',
+      evidence:[{...ref(5,'失效的句子'),hash:'old'},ref(6,'旧话。'),
+        {...ref(6,'另作打算。'),turn:{kind:'reversed',before:{statement:'答应'}}},
+        {...ref(7,'小川'),unversioned:true}]};
+    const sibling={...fact,id:'two',subject:'新契书',evidence:[ref(4,'所托非人。')]};
+    const service={state:async()=>({manifest:{},files,facts:[fact,sibling],tasks:[]}),indexedText:async(f:unknown)=>f};
+    const result=await analyzeCanonImpact(service as never,{factId:'one',...fact});
+    const rows=result.affectedChapters;
+    expect(rows.map(r=>r.basis)).toEqual(['direct','direct','direct','related','phrase','person','person']);
+    expect(rows[1].cites).toEqual([
+      {subject:'契书',related:false,label:'出处',line:4,quote:'旧话。'},
+      {subject:'契书',related:false,label:'反悔',line:5,quote:'另作打算。'}
+    ]);
+    expect(rows[3].cites![0]).toMatchObject({subject:'新契书',related:true,line:1,quote:'所托非人。'});
+    expect(rows[4].excerpt).toContain('契书封存');
+    for(const row of [rows[0],rows[2]]){
+      expect(row.excerpt).toBe('');
+      expect(row.cites![0].quote).toBeUndefined();
+    }
+    expect(JSON.stringify(rows)).not.toMatch(/失效的句子|批注|<!--|第3章/);
+  });
   it('在确认修改前列出依赖旧事实的正文、计划、事实和任务', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-canon-impact-'));
     roots.push(root);
