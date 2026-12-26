@@ -213,6 +213,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
   const check = quickRead({
     content: text,
     editable,
+    wholeChapter: !free && !revisit && !brief.selection && !brief.manuscript && brief.mode === 'continue',
     notes: cold ? undefined : materials,
     sources,
     chapters,

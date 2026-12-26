@@ -143,6 +143,43 @@ it('证据成立也不把不确定的意见变成自动修订，普通阅读意�
   expect(check('', { kind: 'reading' }).accepted).toBe(1);
 });
 
+it('完整新章才可指出错失的期待，须有本章依次出现且互不重叠的两处原文', () => {
+  const body = '出门前先找人。人还没来。已经走了。重复。重复。';
+  const whole = { content: '# 第一章 标题\n\n' + body, editable: body, sources: [prior], wholeChapter: true };
+  const read = quickRead(whole);
+  expect(read.version).toBe('quick-read-8');
+  expect(read.schema.properties.issues.items.properties.kind.enum).toContain('missed');
+  expect(read.prompt).toContain('最想看的那一下');
+  const issue = (evidence: string, quote = '已经走了。') => ({
+    kind: 'missed', evidence, quote, impact: '影响', cause: '原因', direction: '建议',
+  });
+  const receipt = (...issues: ReturnType<typeof issue>[]) =>
+    JSON.stringify({ reading: '感受', keep: '人还没来。', why: '理由', issues });
+  const accepted = read.parse(receipt(issue('出门前先找人。')));
+  expect(accepted.accepted).toBe(1);
+  expect(accepted.request).toContain('读者原先在等什么 · 出门前先找人。');
+  expect(accepted.request).toContain('读到这里错过了 · 已经走了。');
+  expect(read.parse(receipt()).request).toBe('');
+  for (const invalid of [
+    issue(''), issue('标题'), issue('记录在前。'), issue('已经走了。'), issue('人还没来。已经'),
+    issue('已经走了。', '出门前先找人。'), issue('出门前先找人。', '重复。'),
+    issue('人还没来。', '原稿里没有这句。'), issue('重复。', '走了。'),
+  ]) {
+    const response = read.parse(receipt(invalid));
+    expect(response.request).toBe('');
+    expect(response.explanation).toContain('留给作者');
+  }
+  const two = read.parse(receipt(issue('出门前先找人。'), issue('记录在前。')));
+  expect(two.accepted).toBe(1);
+  expect(two.request).not.toContain('记录在前。');
+  for (const page of [{ ...whole, wholeChapter: false }, { ...whole, editable: '已经走了。' }]) {
+    const plain = quickRead(page);
+    expect(plain.schema.properties.issues.items.properties.kind.enum).not.toContain('missed');
+    expect(plain.prompt).not.toContain('最想看的那一下');
+    expect(() => plain.parse(receipt(issue('出门前先找人。')))).toThrow();
+  }
+});
+
 it('开篇试读不预告创作安排，编辑核对人物动机，二者都可以没有修改建议', () => {
   const page = { content, editable: quote, sources: [] };
   const cold = quickRead(page);

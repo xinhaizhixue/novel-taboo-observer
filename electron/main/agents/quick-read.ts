@@ -7,11 +7,14 @@ export const quickReadVersion = 'quick-read-5';
 export const editorQuestion =
   '顺着人物的动作和应答读。哪一步让你不信这个人了？有没有一刻你正想跟他一起试、一起等，却只听到了结果？分清有意不说和缺了来由。直说或跳过更有味道，就留着。';
 export const editorThreshold = '说不清改了能给读者什么具体好处，就让 ';
+export const chapterQuestion =
+  '整章读完，回头找一找。哪一句让你特别想陪谁经历一件事，读到哪儿你才发觉，最想看的那一下已经过去了？也许留到以后，或者留给读者自己想，反而更好。只谈确实失去的滋味。';
 export const firstReader =
   '当作第一次翻到这章的普通中文小说读者。你在哪儿开始在意一个人，或从哪句开始想跳过？读完还想往下读吗，为什么？具体说阅读时的感受，别替作者设计接下来的剧情。';
 
 const str = { type: 'string' };
 const kind = ['reading', 'continuity', 'uncertain'] as const;
+const chapterKinds = [...kind, 'missed'] as const;
 const item = {
   kind: { type: 'string', enum: kind },
   quote: str,
@@ -36,6 +39,16 @@ const schema = {
   properties: fields,
   required: Object.keys(fields),
 };
+const chapterSchema = {
+  ...schema,
+  properties: {
+    ...fields,
+    issues: {
+      ...fields.issues,
+      items: { ...fields.issues.items, properties: { ...item, kind: { type: 'string', enum: chapterKinds } } },
+    },
+  },
+};
 const words = z.string().trim().min(1);
 const result = z
   .object({
@@ -46,7 +59,7 @@ const result = z
       .array(
         z
           .object({
-            kind: z.enum(kind),
+            kind: z.enum(chapterKinds),
             quote: words,
             evidence: z.string().trim(),
             impact: words,
@@ -64,6 +77,8 @@ interface Page {
   editable: string;
   notes?: string;
   sources: string[];
+  /** A fresh, complete chapter. Never use for comparing candidates or reconsidering a prior finding. */
+  wholeChapter?: boolean;
   /** Only the ranges actually included, with their original chapter for verification. */
   chapters?: { number: number; original: string; start: number; end: number }[];
 }
@@ -148,8 +163,10 @@ function supportingPassages(page: Page, body: string, at: number, quote: string,
 export function quickRead(page: Page) {
   const { content, editable, notes } = page;
   const body = manuscriptBody(content);
+  const whole = page.wholeChapter && editable.trim() === body.trim();
   const prompt = [
     firstReader,
+    whole && chapterQuestion + '有这样的机会才用 missed。evidence 只摘本章较早勾起期待的一句原话，quote 摘后来错失它的一句原话。两句都要能在本章唯一找到。说清这一处值得读者亲历的理由，别替人物决定下场戏。',
     notes &&
       '再结合写作要求读一次。' + editorQuestion + '留意谁能知道什么，勿将倒叙、误解当错漏。',
     '若本章前后、旧事、设定或知情范围有矛盾，kind 用 continuity，evidence 从本章另一处或所附资料逐字摘出能对照的原话。',
@@ -165,13 +182,15 @@ export function quickRead(page: Page) {
     .filter(Boolean)
     .join('\n\n');
   return {
-    version: page.chapters?.length ? 'quick-read-7' : quickReadVersion,
+    version: whole ? (page.chapters?.length ? 'quick-read-9' : 'quick-read-8') :
+      page.chapters?.length ? 'quick-read-7' : quickReadVersion,
     prompt,
-    schema,
+    schema: whole ? chapterSchema : schema,
     parse(message: string) {
       const parsed = result.safeParse(parseObject(message));
       if (
         !parsed.success ||
+        (!whole && parsed.data.issues.some(issue => issue.kind === 'missed')) ||
         !visibleQuote(content, parsed.data.keep) ||
         !visibleQuote(body, parsed.data.keep)
       ) {
@@ -181,11 +200,20 @@ export function quickRead(page: Page) {
       const accepted: string[] = [];
       const observations = issues.map(({ kind, quote, evidence, impact, cause, direction }) => {
         const at = uniquePassage(content, body, quote);
-        const support = evidence && at >= 0 ? supportingPassages(page, body, at, quote, evidence) : [];
+        const missed = kind === 'missed';
+        const earlier = missed && evidence ? uniquePassage(content, body, evidence) : -1;
+        // A line in the outline or a different chapter cannot stand in for
+        // what a reader of this chapter has actually been led to expect.
+        const support = missed
+          ? (earlier >= 0 && earlier + evidence.length <= at ? [evidence] : [])
+          : evidence && at >= 0 ? supportingPassages(page, body, at, quote, evidence) : [];
         const citations = support.length ? support : evidence ? [evidence] : [];
-        const detail = [quote, impact, cause, direction, ...citations.map((q) => '旁证 · ' + q)].join('\n');
+        const detail = missed
+          ? ['读者原先在等什么 · ' + evidence, '读到这里错过了 · ' + quote, impact, cause, direction].join('\n')
+          : [quote, impact, cause, direction, ...citations.map((q) => '旁证 · ' + q)].join('\n');
         let status = '';
         if (at < 0 || !visibleQuote(editable, quote)) status = '原句缺失、重复或不在修改范围内';
+        else if (missed && !support.length) status = '未能在本章更早的地方核实期待的来处';
         else if (!support.length && (evidence || kind === 'continuity'))
           status = '缺少可核对的旁证';
         else if (kind === 'uncertain') status = '有待确认';

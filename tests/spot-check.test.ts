@@ -179,7 +179,9 @@ it('仅编辑试读追问人物为什么这样做、读者有没有亲历关键�
   expect(spotPrompt(reader)).not.toContain('只听到了结果');
   expect(spotPrompt(input)).not.toContain('只听到了结果');
   expect(readingVersion(reader)).toBe('2026.12.17.44');
-  expect(readingVersion(editor)).toBe('2026.12.24.3');
+  expect(readingVersion(editor)).toBe('2026.12.26.4');
+  expect(spotPrompt(editor)).toContain('最想看的那一下');
+  expect(spotPrompt(reader)).not.toContain('最想看的那一下');
   expect(readingVersion(input)).toBe('2026.12.16.24');
   expect(spotPrompt(reader)).not.toContain('缺了来由');
   expect(spotPrompt(input)).not.toContain('缺了来由');
