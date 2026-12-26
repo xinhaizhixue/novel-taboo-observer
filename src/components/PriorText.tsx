@@ -1,8 +1,9 @@
 import { useFileNames } from '../lib/file-names';
 import { useEffect, useMemo, useState } from 'react';
 import { errorMessage } from '../lib/format';
-import { phraseSelection } from '../shared/prior-phrases';
+import { phraseSelection, searchableBody } from '../shared/prior-phrases';
 import { visibleQuote } from '../shared/manuscript';
+import { currentLimit, earlierLimit, lineOrder, locationOf, sameLine, type LineRef } from '../shared/idea-lines';
 import {
   mentionsBefore,
   priorRecords,
@@ -24,9 +25,10 @@ interface Props {
   passage: Passage;
   close(): void;
   onGo(hit: Mention): void;
+  compare?(locations:LineRef[]): void;
 }
 
-export function PriorText({ project, text, passage, close, onGo }: Props) {
+export function PriorText({ project, text, passage, close, onGo, compare }: Props) {
   const { chapterLabel } = useFileNames();
   const selection = useMemo(() => phraseSelection(text, passage), [text, passage]);
   const [word, chooseTerm] = useState(() => visibleQuote(text, passage.quote, passage.start)
@@ -37,6 +39,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
   const [termError, setTermError] = useState('');
   const [filter, apply] = useState<PriorFilter>({});
   const [origin, follow] = useState<Mention>();
+  const [picked, collect] = useState<Mention[]>([]);
   const [cursors, turn] = useState<string[]>([]);
   const [error, warn] = useState('');
   const cursor = cursors.at(-1);
@@ -95,11 +98,41 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
     lookForPhrases(!next);
     if (next) chooseTerm(next);
   };
+  const canRead = useMemo(()=> passage.quote.length <= currentLimit &&
+    passage.end === passage.start + passage.quote.length && visibleQuote(text, passage.quote, passage.start) &&
+    searchableBody(text).slice(passage.start,passage.end)===passage.quote, [text,passage]);
+  const ready = compare && canRead;
+  const keep = (hit:Mention) => {
+    if (!ready) return null;
+    const present = picked.some(p=>sameLine(p,hit));
+    const overlap = picked.some(p=>p.path===hit.path && p.start<hit.end && p.end>hit.start);
+    return <button type="button" className="prior-pick" aria-pressed={present}
+      disabled={!present && (picked.length>=earlierLimit || overlap)}
+      onClick={()=>collect(present ? picked.filter(p=>!sameLine(p,hit)) : [...picked,hit].sort(lineOrder))}>
+      {present ? '从对读中移除' : '留作对读'}
+    </button>;
+  };
   if (moved) return <Modal title="查前文" onClose={close}>
     <p role="alert">当前作品或正文有变化，请回到稿件重新选中原句。</p>
   </Modal>;
   return (
     <Modal title={phrases ? '前几章里的相似说法' : term ? '前文里的「' + term + '」' : '查前文'} onClose={close}>
+      {ready && <div className="prior-pack">
+        {picked.length ? <>
+          <details><summary>已选 {picked.length} 处前文</summary>
+            {picked.map(hit=><p key={hit.path+'-'+hit.start}>
+              {chapterLabel(hit.path)}「{hit.quote}」 {keep(hit)}
+            </p>)}
+          </details>
+          <button onClick={()=>{
+            const refs: LineRef[] = picked.map(locationOf);
+            refs.push({path:passage.filePath,hash:passage.hash,start:passage.start,end:passage.end});
+            close();
+            compare(refs);
+          }}>和眼前这句对读</button>
+          <button onClick={()=>collect([])}>清空选取</button>
+        </> : <small>可把一至五处前文和眼前选段放在一起读。先看原句，想问再发给搭档。</small>}
+      </div>}
       {!origin && <form className="prior-word" onSubmit={event=>{
         event.preventDefault();
         const next = selectedTerm(String(new FormData(event.currentTarget).get('query') ?? ''));
@@ -122,6 +155,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
         <PriorTrail
           scope={viewScope(project)} origin={origin} text={text} passage={passage}
           term={phrases ? origin.quote : term} onGo={go}
+          keep={keep}
           back={refresh => {
             follow(undefined);
             if (refresh) {
@@ -204,6 +238,7 @@ export function PriorText({ project, text, passage, close, onGo }: Props) {
             <div className="prior-row" key={hit.path + '-' + hit.start}>
               <PriorHit hit={hit} here={passage.filePath} onGo={go} />
               <button onClick={() => follow(hit)}>从这里往后看</button>
+              {keep(hit)}
             </div>
           ))}
           {failure ? (

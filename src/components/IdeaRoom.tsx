@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { ArrowRight, MessageCircle, SendHorizonal } from 'lucide-react';
 import { Modal } from './Modal';
 import { IdeaPages, type DiscussionShelf } from './IdeaPages';
+import { ReadLines } from './ReadLines';
+import { locationOf, type LineRef } from '../shared/idea-lines';
 import { resolvePages, type IdeaPage } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
 import { pendingKey, openQuestion, storeQuestion, type QuestionDraft } from '../lib/idea-draft';
@@ -37,6 +39,7 @@ type Props = {
   outline?: Outline;
   /** An explicit excerpt offered by the open editor, never attached automatically. */
   passage?: string;
+  excerpts?: LineRef[];
   shelf?: DiscussionShelf;
   onClose(): void;
   onOwn?(): void;
@@ -51,7 +54,7 @@ function preview(book: IdeaState, mode: IdeaMode, intent: string) {
   try { return { packet: ideaPacket(book,mode,true,undefined,intent) }; }
   catch(error) { return { error: errorMessage(error) }; }
 }
-type Page = 'talk' | 'notes' | 'write';
+type Page = 'talk' | 'notes' | 'write' | 'excerpts';
 const tabs = { talk:'讨论', notes:'标记和线索', write:'准备动笔' };
 const tryMiddle='开头这件事过去以后，谁还会去做什么？试给我看中间最值得写的一场。要是写不长，也直说。';
 
@@ -59,7 +62,10 @@ export function IdeaRoom(props: Props) {
   const { api, scope, onClose, model, effort, outline } = props;
   const study = 'study' in scope;
   const key = pendingKey(scope);
-  const [page, view] = useState<Page>('talk');
+  const [lines, setLines] = useState(()=>!study && props.shelf ? props.excerpts : undefined);
+  const [lineDrafts, typeLine] = useState<Record<string,string>>({});
+  const reading = JSON.stringify(lines?.map(locationOf));
+  const [page, view] = useState<Page>(lines ? 'excerpts' : 'talk');
   const [book,set] = useState<IdeaState>();
   const [home,leave] = useState(()=>homeIdea(scope));
   const [question,setQuestion] = useState(()=>openQuestion(savedText(key), study ? undefined : props.direction, tryMiddle));
@@ -175,14 +181,16 @@ export function IdeaRoom(props: Props) {
   async function submit(action:IdeaAction) {
     if(!book||operation.current||book.working)return false;
     operation.current=true;lock(true);fail('');
-    const ask=action.type==='ask'||action.type==='listen';
+    const ask=action.type==='ask'||action.type==='listen'||action.type==='crossread';
     if(ask){wait(true);stop(false);locate('');search('');}
     try {
       const next=await api.change(scope,book.revision,action);
       set(next);
-      if(action.type==='listen'){
+      if(action.type==='crossread'){
+        view('talk');
+      } else if(action.type==='listen'){
         if(next.turns.at(-1)?.answer)selectPages([]);
-      } else if(ask && !action.tryPin){
+      } else if(action.type==='ask' && !action.tryPin){
         edit({input:'', pages:[], resume:[], direction:undefined, checkRoute:false, angle:direction ? 'talk' : angle});
       }
       return true;
@@ -227,6 +235,8 @@ export function IdeaRoom(props: Props) {
       <nav className="idea-row" aria-label="这本书的讨论">
         {Object.entries(tabs).map(([id,text])=>
           <button key={id} disabled={active} aria-pressed={id===page} onClick={()=>{view(id as Page);fail('');}}>{text}</button>)}
+        {lines && <button disabled={active} aria-pressed={page==='excerpts'}
+          onClick={()=>{view('excerpts');fail('');}}>原句对读</button>}
         <small>仅本机 · {book?.turns.length??0} 轮</small>
       </nav>
       {problem && <div role="alert">{problem} {!book && <button onClick={()=>retry(x=>x+1)}>重新读取</button>}</div>}
@@ -236,6 +246,14 @@ export function IdeaRoom(props: Props) {
       </div>}
       {warning && <p role="alert">{warning}</p>}
       {!book && !problem && <p>正在找上次聊到的地方…</p>}
+      {book && lines && props.shelf && !study && page==='excerpts' && <>
+        <ReadLines refs={lines} shelf={props.shelf} busy={active}
+          question={lineDrafts[reading]} type={text=>typeLine(drafts=>({...drafts,[reading]:text}))}
+          ask={author=>void submit({type:'crossread',author,excerpts:lines,model,effort})}/>
+        {asking && <div className="idea-row" role="status">正在对照原句…
+          <button disabled={!book.working||stopping} onClick={()=>void cancel()}>{stopping?'正在停下':'停止讨论'}</button>
+        </div>}
+      </>}
       {book && page==='talk' && <>
         {book.turns.length>2 && <div className="idea-row">
           <input type="search" aria-label="找以前说过的话" value={filter} placeholder="找以前说过的话" onChange={e=>{search(e.target.value);locate('');}}/>
@@ -247,7 +265,14 @@ export function IdeaRoom(props: Props) {
               <p>只想到了结局，或是有个人怎么也想不明白，都可以聊。说不清时，也可以让我先试两种写法。</p></div>}
             {entries.length>show && <button onClick={()=>showMore(n=>n+10)}>往前看 · 还有 {entries.length-show} 轮</button>}
             {entries.slice(-show).map(t=><div key={t.id} data-turn={t.id} ref={t===entries.at(-1)?latest:undefined}>
-              <Talk turn={t} submit={submit} mark={mark} restore={input?undefined:draft}/>
+              <Talk turn={t} submit={submit} mark={mark} restore={input?undefined:draft}
+                revisitLines={!study && props.shelf ? refs=>{
+                  if (t.problem) {
+                    const which = JSON.stringify(refs.map(locationOf));
+                    typeLine(drafts=>({[which]:t.author,...drafts}));
+                  }
+                  setLines(refs);view('excerpts');fail('');
+                } : undefined}/>
             </div>)}
           </fieldset>
         </div>
@@ -323,6 +348,7 @@ export function IdeaRoom(props: Props) {
         <h3>想写到哪里？</h3>
         {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
         {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
+        {book.turns.some(t=>t.excerpts) && <small>原句对读只带上你标记过的文字。</small>}
         <label>这次的要求
           <textarea aria-label="这次的写作要求" value={intent} rows={4} onChange={e=>instruction(e.target.value)}/>
         </label>

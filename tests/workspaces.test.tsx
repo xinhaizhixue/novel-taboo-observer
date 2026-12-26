@@ -1474,6 +1474,34 @@ it('复盘把本章读法、原句和作者确认的事分开，点原句在交�
 });
 
 import {PriorText} from '../src/components/PriorText';
+it('追查中途改口，再回去选最早的原话，按书里次序对读。交接位置和版本，不携带原文',async()=>{
+ const text='把风铃收起来。风铃响了。',quote='风铃',start=text.lastIndexOf(quote);
+ const origin={path:'manuscript/001.md',quote,start:8,end:10,hash:'then',before:'听见',after:'了。'};
+ const midway={path:'manuscript/002.md',quote:'后来',start:2,end:4,hash:'later',before:'我',after:'回家。'};
+ const api={previousMentions:vi.fn().mockResolvedValueOnce({hits:[origin],more:false,skipped:0})
+  .mockResolvedValue({hits:[midway],more:false,skipped:0})};
+ window.workbench=api as unknown as WorkbenchApi;
+ const passage={filePath,start,end:start+quote.length,hash:'draft',quote};
+ const props={project:project(),text,passage,close:vi.fn(),onGo:vi.fn(),compare:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const click=async(label:string,index=0)=>act(async()=>Array.from(modal().querySelectorAll('button'))
+   .filter(b=>b.textContent===label)[index]!.click());
+ await click('从这里往后看',1);
+ await click('留作对读',1);
+ await click('回到前文结果');
+ expect(modal().textContent).toContain('已选 1 处前文');
+ await click('留作对读',1);
+ await click('留作对读');
+ expect(modal().textContent).toContain('已选 3 处前文');
+ expect(props.compare).not.toHaveBeenCalled();
+ await click('和眼前这句对读');
+ expect(props.close).toHaveBeenCalledOnce();
+ expect(props.onGo).not.toHaveBeenCalled();
+ expect(props.compare).toHaveBeenCalledWith([
+  {path:origin.path,start:8,end:10,hash:'then'},{path:midway.path,start:2,end:4,hash:'later'},
+  {path:filePath,start:1,end:3,hash:'draft'},{path:filePath,start,end:start+quote.length,hash:'draft'},
+ ]);
+});
 it('圈选跨行原话才主动查找，回看变化只交出命中的短句。回到词查时不沿用圈选结果', async()=>{
  const book=project();
  const quote='私语-->她不说话。\r\n“还挂着那只风铃吗？”<!--旁';

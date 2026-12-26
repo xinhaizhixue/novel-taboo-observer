@@ -1,6 +1,7 @@
 import { bookFileNames, FileNames } from './lib/file-names';
 import {primaryShortcut} from './lib/shortcuts';
 import type { Mention } from './shared/prior-text';
+import type { LineRef } from './shared/idea-lines';
 import type { SearchResult } from './shared/types';
 import { commentVersion } from './shared/comment-decisions';
 import { editableFile, viewScope, within } from './shared/work-scope';
@@ -146,7 +147,7 @@ export default function App() {
   const [fileMove, setFileMove] = useState<(ProjectFile & {hash:string}) | null>(null);
   const [newWork, setNewWork] = useState<{ title: string; error: string; submitting: boolean } | null>(null);
   const [looseDraft,setLooseDraft]=useState<ImportPreview>();
-  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea}>();
+  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea;excerpts?:LineRef[]}>();
   const opening=useRef(false);
   const [projectHub, setProjectHub] = useState<'home' | StartMode | null>(null);
 
@@ -926,7 +927,8 @@ export default function App() {
             try{await api.copyText(buffer.content);setNotice({kind:'info',text:'已复制编辑器里的内容。请粘贴到安全位置保留。'});}
             catch{setNotice({kind:'error',text:'复制失败，请手动选择并复制。'});}
           }}
-          onAskSelection={()=>void askSelection()} prior={{select:()=>selectedText('read'),go:goToMatch}}
+          onAskSelection={()=>void askSelection()} prior={{select:()=>selectedText('read'),go:goToMatch,
+            compare:window.ideas ? excerpts=>talk({owner:bookKey,chapter:buffer?.path,excerpts}) : undefined}}
           notes={{project,select:()=>selectedText('note'),saved:async(paid)=>{
             setNotice({kind:'info',text:paid?'已标为兑现，可从故事资料回看原文。':'已记入故事资料，可以继续写作。'});await refresh();
           }}}
@@ -1040,6 +1042,7 @@ export default function App() {
       {window.ideas && discussion?.owner===bookKey && <IdeaRoom key={bookKey} scope={viewScope(project)}
         api={window.ideas} name={project.manifest.title}
         direction={discussion.direction}
+        excerpts={discussion.excerpts}
         revisit={discussion.revisit}
         seed={discussion.seed || project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'')}
         model={settings.agents.codexWriterModel}

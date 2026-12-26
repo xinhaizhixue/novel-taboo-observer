@@ -98,6 +98,61 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+function lineReading() {
+  const path='manuscript/第一章.md',hash='2'.repeat(64);
+  const content='先走。<!--批注-->明天他又来。多说半句。';
+  const shelf={chapters:[path],read:vi.fn(async()=>({path,hash,content}))};
+  const excerpts=['先走。','又来。'].map(quote=>({path,hash,start:content.indexOf(quote),end:content.indexOf(quote)+quote.length}));
+  return {shelf,excerpts,path,content};
+}
+it('同一组对读可先看、切页、提问、回看。不同讨论的草稿和正文都不自动附上',async()=>{
+  const {props,api}=fixture();
+  const {shelf,excerpts,path,content}=lineReading();
+  const author='他当时真走了吗？';
+  const message='明晚能成吗？';
+  const question='textarea[aria-label="读到这里的问题"]';
+  localStorage.setItem(pendingKey(homeScope),message);
+  vi.mocked(api.change).mockResolvedValue({...empty(),turns:[{id:'1',at:'x',author,excerpts,angle:'talk',
+    answer:{reply:'只是约好。',clues:[]}}]});
+  await act(async()=>root.render(<IdeaRoom {...props} shelf={shelf} excerpts={excerpts} scope={homeScope}/>));
+  expect(shelf.read).toHaveBeenCalledOnce();
+  expect([...document.querySelectorAll('.idea-excerpts mark')].map(m=>m.textContent)).toEqual(['先走。','又来。']);
+  expect(document.querySelector('.idea-excerpts section:last-of-type')!.textContent).toContain('明天他又来。');
+  expect(document.querySelector('.idea-excerpts section:last-of-type')!.textContent).not.toMatch(/多说半句|批注|先走。/);
+  await put(question,author);
+  await click('讨论');
+  expect(value()).toBe(message);
+  await click('原句对读');
+  expect(document.querySelector<HTMLTextAreaElement>(question)!.value).toBe(author);
+  expect(api.change).not.toHaveBeenCalled();
+  await click('只问这几处');
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'crossread',author,model:'model',effort:'high',excerpts});
+  expect(value()).toBe(message);
+  expect(localStorage.getItem(pendingKey(homeScope))).toBe(message);
+  expect(document.body.textContent).toContain('只是约好。');
+  await click('准备动笔');
+  expect(document.querySelector('.idea-preview')!.textContent).not.toMatch(/只是约好|他当时真走/);
+  await click('讨论');
+  shelf.read.mockResolvedValueOnce({path,hash:'3'.repeat(64),content});
+  await click('再看这几段');
+  expect(document.body.textContent).toContain('已变化');
+  expect(document.querySelector('.idea-excerpts mark')).toBeNull();
+  expect(document.querySelector(question)).toBeNull();
+  expect(api.change).toHaveBeenCalledOnce();
+});
+it('试写集、非本部或未保存的选段没有原句入口，核对只在本部进行',async()=>{
+  const {props,api}=fixture();
+  const {shelf,excerpts,path}=lineReading();
+  await act(async()=>root.render(<IdeaRoom {...props} shelf={shelf} excerpts={excerpts}/>));
+  expect(document.body.textContent).not.toContain('原句对读');
+  for(const unavailable of [{...shelf,unsaved:path},{...shelf,chapters:[]}]){
+    await act(async()=>root.render(<IdeaRoom key="own" {...props} scope={homeScope} shelf={unavailable} excerpts={excerpts}/>));
+    expect(document.body.textContent).toContain('尚未保存或已移走');
+    expect(document.body.textContent).not.toContain('只问这几处');
+  }
+  expect(shelf.read).not.toHaveBeenCalled();
+  expect(api.change).not.toHaveBeenCalled();
+});
 function remembered():IdeaState {
   return {
     revision:'rev1',

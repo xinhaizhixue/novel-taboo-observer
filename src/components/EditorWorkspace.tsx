@@ -2,6 +2,7 @@ import { useNavigationNames } from '../lib/file-names';
 import { passageExtent } from '../lib/passage-extent';
 import { primaryShortcut, plainShortcut } from '../lib/shortcuts';
 import { PriorText } from './PriorText';
+import type { LineRef } from '../shared/idea-lines';
 import { phraseLimit } from '../shared/prior-phrases';
 import type { Mention } from '../shared/prior-text';
 import { SelectionNote } from './StoryForm';
@@ -47,7 +48,7 @@ interface Props {
     select(): Promise<Passage | undefined>;
     saved(paid: boolean): Promise<void>;
   };
-  prior?: { select(): Promise<Passage | undefined>; go(hit: Mention): void };
+  prior?: { select(): Promise<Passage | undefined>; go(hit: Mention): void; compare?(refs:LineRef[]): void };
   onSave(): void;
   onAskSelection?(): void;
   onAnalyze(mode: 'manual' | 'selection'): void;
@@ -275,6 +276,8 @@ export function EditorWorkspace(props: Props) {
           passage={lookup}
           close={() => remember(undefined)}
           onGo={props.prior.go}
+          compare={!readOnly && buffer.state==='saved' && !buffer.conflict && !buffer.composing &&
+            buffer.diskHash===lookup.hash ? props.prior.compare : undefined}
         />
       )}
       {note && props.notes && (

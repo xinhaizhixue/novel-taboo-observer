@@ -5,6 +5,7 @@ import { isLetter, marks, ranges, threads, sourceOf, type Bookmark, type IdeaAct
 import { Select } from './Select';
 import { Modal } from './Modal';
 import { ReadableWords } from './IdeaPreview';
+import type { LineRef } from '../shared/idea-lines';
 
 export type Dispatch = (action: IdeaAction) => Promise<boolean>;
 
@@ -67,13 +68,18 @@ function Passage({ turn, source, text, mark, label }: {
   </div>;
 }
 
-export function Talk({ turn, mark, submit, restore }: {
+export function Talk({ turn, mark, submit, restore, revisitLines }: {
   turn: IdeaTurn; mark(v:Bookmark):void; submit: Dispatch; restore?(v:string):void;
+  revisitLines?(refs:LineRef[]):void;
 }) {
   const r = turn.receipt;
   const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
     {turn.aside && <small>单独推演 · 之后只带标记的字句 · 当时的材料 {turn.aside.hash.slice(0,12)}</small>}
+    {turn.excerpts && <div className="idea-row">
+      <small>原句对读 · 只读了选中的 {turn.excerpts.length} 处，之后只带标记的字句</small>
+      {revisitLines && !turn.hidden && <button onClick={()=>revisitLines(turn.excerpts!)}>再看这几段</button>}
+    </div>}
     {letter ? <small>单章试读 · AI 只读了当时的这章正文，未看讨论，不代表审改结果</small> :
       <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>}
     {turn.direction && <small>当时另看过 {turn.direction.title} · 本轮以后不重发</small>}
@@ -91,7 +97,7 @@ export function Talk({ turn, mark, submit, restore }: {
         {turn.hidden?'重新带上这轮':'这轮和它的标记先不带'}
       </button>
     </>}
-    {turn.problem && <div role="alert">{turn.problem} {restore && !letter && !turn.aside && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
+    {turn.problem && <div role="alert">{turn.problem} {restore && !letter && !turn.aside && !turn.excerpts && <button onClick={()=>restore(turn.author)}>放回输入框</button>}</div>}
     {r && <details>
       <summary>这轮用了 {r.calls?.length ?? 0} 次请求{turn.hidden ? ' · 已停用' : ''}</summary>
       <small>{r.model || '默认模型'} · {r.reasoningEffort==='high'?'深入':'适中'} · {r.promptVersion} · {r.startedAt}
@@ -139,6 +145,7 @@ export function Pins({ book, mark, submit, locate, explore, compare, home }: {
     <h4>最近的备选想法</h4>
     {book.turns.filter(t=>!t.hidden && t.answer?.clues.length).slice(-10).reverse().map(t=><div key={t.id}>
       {t.aside && <small>单独推演留下的备选，标记后才带上。</small>}
+      {t.excerpts && <small>来自原句对读，标记后才带上。</small>}
       {t.answer!.clues.map((c,i)=><Passage key={i} turn={t} label={threads[c.kind]} source="clue" text={c.text} mark={mark}/>)}
       <button className="idea-subtle" onClick={()=>locate(t.id)}>回到这次讨论</button>
     </div>)}

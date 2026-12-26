@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useFileNames } from '../lib/file-names';
 import { errorMessage } from '../lib/format';
 import { visibleQuote } from '../shared/manuscript';
@@ -22,9 +22,10 @@ interface Props {
   origin: Mention;
   back(refresh: boolean): void;
   onGo(hit: Mention): void;
+  keep?(hit: Mention): ReactNode;
 }
 
-export function PriorTrail({ scope, text, passage, term, origin, back, onGo }: Props) {
+export function PriorTrail({ scope, text, passage, term, origin, back, onGo, keep }: Props) {
   const { projectRoot, projectId, workId, localCopyId } = scope;
   const [cue, setCue] = useState<Cue>({ kind: 'change' });
   const [pages, turn] = useState<Mention[]>([]);
@@ -72,6 +73,7 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo }: P
     <button onClick={() => back(!!failure)} autoFocus>{failure ? '重新查前文' : '回到前文结果'}</button>
     <h3>中间发生了什么？</h3>
     {page && <PriorHit hit={origin} here={here} onGo={onGo} />}
+    {page && keep?.(origin)}
     <p>从这处引句往后，查到本章选中的{endpoint}之前。回忆、假设和日后打算也会出现，要读原文才能判断。</p>
     <form className="trail-filter" onSubmit={event => {
       event.preventDefault();
@@ -95,7 +97,9 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo }: P
         {!!page.skipped && ' 有 ' + page.skipped + ' 章无法读取，已跳过。'}
       </p>
       {last && <button onClick={() => turn(pages.slice(0, -1))}>上一组引句</button>}
-      {page.hits.map(hit => <PriorHit key={hit.path + '-' + hit.start} hit={hit} here={here} onGo={onGo} />)}
+      {page.hits.map(hit => <div key={hit.path + '-' + hit.start}>
+        <PriorHit hit={hit} here={here} onGo={onGo} />{keep?.(hit)}
+      </div>)}
       {next && <button onClick={() => turn(pages.concat(next))}>再往后看</button>}
     </>}
   </div>;

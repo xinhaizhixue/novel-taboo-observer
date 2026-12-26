@@ -4,9 +4,10 @@ import {
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
 import { manuscriptPath, pageCount, pageRoom, resolvePages, type IdeaFileReader } from '../../src/shared/idea-pages.js';
+import { earlierLimit, readLines } from '../../src/shared/idea-lines.js';
 import { directionExcerpt, directionRoom } from '../../src/shared/direction-notes.js';
 import type { NavigationProposal } from '../../src/shared/types.js';
-import { answerFormat, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer } from './agents/idea-partner.js';
+import { answerFormat, crossReadPrompt, ideaPrompt, ideaSchema, ideaVersion, readIdeaAnswer } from './agents/idea-partner.js';
 import { independentTurn } from './agents/isolated-turn.js';
 import { displayLetter, readerLetter } from './agents/reader-letter.js';
 import type { AgentAdapter } from './agents/adapter.js';
@@ -23,6 +24,9 @@ const markId = z.string().regex(/^pin-[a-f0-9-]{36}$/);
 const turnId = z.string().regex(/^talk-[a-f0-9-]{36}$/);
 const author = z.string().trim().min(1).max(6000);
 const page = z.object({ path: z.string().refine(manuscriptPath), hash: key }).strict();
+const excerpts = z.array(page.extend({
+  start: z.number().int().nonnegative().safe(), end: z.number().int().positive().safe(),
+})).min(2).max(earlierLimit+1);
 const routeIds = { proposalId:z.string().min(1).max(128), routeId:z.string().min(1).max(128) };
 const direction = z.object({...routeIds, text:z.string().min(1).max(directionRoom)}).strict();
 const pin = z.object({
@@ -35,6 +39,7 @@ const assistant = {
   model: z.string().trim().max(200).regex(/^(?:[\w][\w.:/+-]*)?$/), effort: z.enum(['medium','high']),
 };
 const action = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('crossread'), excerpts, author, ...assistant }).strict(),
   z.object({ type: z.literal('listen'), page, ...assistant }).strict(),
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(angles)),
@@ -51,6 +56,7 @@ const action = z.discriminatedUnion('type', [
 const turn = z.object({
   id: turnId, at: z.string(), author, angle: z.enum(keys(angles)), answer: answerFormat.optional(),
   aside: z.object({pinId: markId, turnId, hash:key}).strict().optional(),
+  excerpts: excerpts.optional(),
   pages: z.array(page.extend({ characters: z.number().int().positive().max(pageRoom) })).min(1).max(pageCount).optional(),
   direction:z.object({...routeIds, title:z.string().max(160), hash:key}).strict().optional(),
   hidden: z.boolean().optional(), problem: z.string().optional(),
@@ -161,12 +167,14 @@ export class IdeaStore {
           if (!a.ids.every(id => book.pins.some(p => p.id === id && p.scope === 'once' && !p.paused))) throw Error(changed);
           for (const p of book.pins) if (p.scope === 'once' && a.ids.includes(p.id)) p.paused = true;
           break;
+        case 'crossread':
         case 'listen':
         case 'ask': {
           const aside = a.type === 'ask' && a.tryPin ? tryOneIdea(book, a.tryPin) : undefined;
           if (aside && a.type === 'ask' && (a.pages || a.direction))
             throw Error('单独推演只看标记，不再附带正文或其他走法。');
-          const pages = await resolvePages(a.type === 'listen' ? [a.page] : a.pages ?? [], read);
+          const pages = await resolvePages(a.type === 'listen' ? [a.page] : a.type === 'ask' ? a.pages ?? [] : [], read);
+          const lines = a.type === 'crossread' ? await readLines(a.excerpts,read) : undefined;
           const route = a.type === 'ask' ? a.direction : undefined;
           if (route) {
             const {proposalId,routeId,text}=route;
@@ -177,10 +185,12 @@ export class IdeaStore {
           const letter = a.type === 'listen' ? readerLetter(pages[0].text) : undefined;
           const t: IdeaTurn = {
             id: uid('talk'), at: now(),
-            author: a.type === 'ask' ? a.author : '只读这一章',
-            angle: a.type === 'ask' ? a.angle : 'learn',
+            author: a.type === 'listen' ? '只读这一章' : a.author,
+            angle: a.type === 'ask' ? a.angle : a.type === 'crossread' ? 'doubt' : 'learn',
+            ...(a.type === 'crossread' && {excerpts:a.excerpts}),
           };
-          const prompt = letter?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text, aside?.text);
+          const prompt = lines ? crossReadPrompt(lines,t.author) :
+            letter?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text, aside?.text);
           if (aside) t.aside = {pinId:aside.source.id, turnId:aside.source.turn, hash:hashText(aside.text)};
           if (route) {
             const {proposalId,routeId,text}=route;
@@ -194,9 +204,9 @@ export class IdeaStore {
             await independentTurn(
               {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
-                signal: controller.signal, role: letter ? 'editor' : 'architect', model: a.model, effort: a.effort,
-                stage: letter ? '单章试读' : angles[t.angle],
-                version: letter ? letterVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-3' : ideaVersion,
+                signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
+                stage: lines ? '原句对读' : letter ? '单章试读' : angles[t.angle],
+                version: lines ? 'story-excerpts-1' : letter ? letterVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-3' : ideaVersion,
                 schema: letter?.schema ?? ideaSchema, prompt,
               },
               raw => {

@@ -2,6 +2,7 @@ import { discussionWindow } from './discussion-window.js';
 import type { DirectionExcerpt } from './direction-notes.js';
 import type { AgentTaskRecord, ViewScope } from './types.js';
 import type { IdeaReference } from './idea-pages.js';
+import type { LineRef } from './idea-lines.js';
 
 export const angles = {
   talk: '一起想想',
@@ -44,6 +45,7 @@ export interface IdeaTurn {
   aside?: { pinId: string; turnId: string; hash: string };
   direction?: Omit<DirectionExcerpt,'text'> & { title:string; hash:string };
   pages?: Array<IdeaReference & { characters: number }>;
+  excerpts?: LineRef[];
   at: string;
   author: string;
   angle: IdeaAngle;
@@ -76,6 +78,7 @@ export interface IdeaState extends IdeaBook {
 }
 export type IdeaAction =
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
+  | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
   | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
@@ -90,6 +93,10 @@ export interface IdeasApi {
 export const letterVersion = 'reader-letter-1';
 export function isLetter(t: IdeaTurn) {
   return t.receipt?.promptVersion === letterVersion;
+}
+
+export function separateReading(t: IdeaTurn) {
+  return !!(t.aside || t.excerpts || t.receipt?.promptVersion === 'story-excerpts-1');
 }
 
 /** Attribution is tied to an exact excerpt in an immutable turn, never to a
@@ -133,7 +140,7 @@ export interface IdeaPacket {
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
   // One reader's impression may be discussed afterwards. Keep it out of the
   // writing request unless the author explicitly selects an excerpt.
-  const live = book.turns.filter(t => !t.hidden && !t.aside && t.answer && !(writing && isLetter(t)));
+  const live = book.turns.filter(t => !t.hidden && !separateReading(t) && t.answer && !(writing && isLetter(t)));
   const pins = availablePins(book, writing);
   const chosen = pins.map(pinText).join('\n\n');
   if (chosen.length > limit - 150)

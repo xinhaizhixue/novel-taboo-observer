@@ -12,6 +12,7 @@ import {
 import { parseBriefs } from '../src/shared/writing-study';
 import { ideaPrompt } from '../electron/main/agents/idea-partner';
 import { discussionWindow } from '../src/shared/discussion-window';
+import { readLines, textOfLine, type LineRef } from '../src/shared/idea-lines';
 import { directionExcerpt } from '../src/shared/direction-notes';
 import type { NavigationProposal } from '../src/shared/types';
 import { randomUUID } from 'node:crypto';
@@ -134,6 +135,83 @@ async function fixture(reply=async()=>json){
 function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
+
+function linesFixture(){
+  const first='manuscript/第二章.md',last='manuscript/第十章.md';
+  const raw=new Map([[first,'# 藏起来的题名\r\n\r\n答应了她。<!--旧页手记-->\n\n别急。'],
+    [last,'第十章 无关的题名\n\n她改口了。\n\n“我答应的是谁？”又说了后半句。']]);
+  function ref(path:string,word:string):LineRef{
+    const body=raw.get(path)!;
+    const start=body.indexOf(word);
+    return {path,hash:hashText(body),start,end:start+word.length};
+  }
+  const read=async(path:string)=>{
+    const value=raw.get(path)!;
+    return {path,content:value,hash:hashText(value)};
+  };
+  const excerpts=[ref(first,'答应'),ref(last,'改口'),ref(last,'我答应的是谁？')];
+  const request={type:'crossread',model:'test',effort:'high',excerpts,author:'他说过同一句吗？'};
+  return {read,excerpts,first,last,ref,request,raw};
+}
+
+it('原句对读按原版本重取。只给选段及展示的上下文，问答和摘记不进入下一轮或写作',async()=>{
+  const {store,calls,file}=await fixture();
+  const {read,request,excerpts}=linesFixture();
+  const book=await store.change(one,'',{...ask,author:'旧讨论里另一个说法'});
+  const b=await store.change(one,book.revision,request,read);
+  const lines=await readLines(excerpts,read);
+  expect(lines.map(v=>v.quote)).toEqual(['答应','改口','我答应的是谁？']);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toMatchObject({readOnly:true,isolateTools:true,networkAccess:false});
+  const prompt=calls[1].prompt;
+  for (const line of lines) expect(prompt).toContain(textOfLine(line));
+  expect(prompt).toContain(request.author);
+  expect(prompt).not.toMatch(/街角那把伞|旧讨论里另一个|旧页手记|别急。|后半句|manuscript|题名/);
+  expect(prompt.split('我答应的是谁？')).toHaveLength(2);
+  const turn=(await store.read(one)).turns[1];
+  expect(turn).toMatchObject({excerpts,receipt:{inputHash:hashText(prompt),state:'completed',promptVersion:'story-excerpts-1'}});
+  expect(await readFile(file,'utf8')).not.toMatch(/我答应的是谁|答应了她|旧页手记/);
+  for (const writing of [true,false]) for (const mode of ['traces','map'] as const)
+    expect(ideaPacket(b,mode,writing)).toEqual(ideaPacket(book,mode,writing));
+  const c=await store.change(one,b.revision,{type:'mark',pin:mark(turn,{quote:request.author,source:'author'})});
+  expect(ideaPacket(c,'chosen',true).text).toContain(request.author);
+});
+
+it('对读不接受调换、跨批注、越过选区、重复、改稿、缺少授权和混入其他委托',async()=>{
+  const {store,calls}=await fixture();
+  const {read,excerpts,first,last,request,ref,raw}=linesFixture();
+  const [a,b,c]=excerpts;
+  for(const invalid of [[],[a],[b,a],[b,b,c],[b,{...b,start:b.start+1},c],
+    [a,ref(first,'旧页手记'),c],[ref(first,'答应了她。<!--旧页手记-->\n\n别急'),c],
+    [ref(first,'题名'),b],[a,ref(last,'无关')],[a,{...c,end:100000}],
+    [a,{...b,path:'canon/题名.md'}],[a,{...b,path:'manuscript/../标题.md'}],
+    [{...a,hash:two},c],[a,b,{...c,hash:two}],[a,b,{...c,quote:'冒领'}],
+    [a,b,c,a,b,c,a]]){
+    await expect(store.change(one,'',{...request,excerpts:invalid},read)).rejects.toThrow();
+  }
+  await expect(store.change(one,'',request)).rejects.toThrow();
+  await expect(store.change(one,'',{...request,pages:[{path:first,hash:a.hash}]},read)).rejects.toThrow();
+  await expect(store.change(one,'',request,async()=>read(last))).rejects.toThrow();
+  raw.set(last,raw.get(last)+'加一句。');
+  await expect(store.change(one,'',request,read)).rejects.toThrow(/已变化/);
+  expect(calls).toHaveLength(0);
+  expect((await store.read(one)).turns).toHaveLength(0);
+});
+
+it('同章只核对一次。避开段首被切开的复合字，位置和当前选段不跟着缩进变化',async()=>{
+  const word='个\uFE00', key='manuscript/先后.md';
+  const text='前文'+word+'呀'.repeat(109)+'问了一句。\r\n听不见吗？';
+  const hash=hashText(text);
+  let n=0;
+  const read=async(path:string)=>{n++;return {path,hash,content:text};};
+  const ref=(s:string)=>({path:key,hash,start:text.indexOf(s),end:text.indexOf(s)+s.length});
+  const rows=await readLines([ref('问了'),ref('听不见')],read);
+  expect(n).toBe(1);
+  expect(rows[0].before).toBe('呀'.repeat(109));
+  expect(rows[1].after).toBe('');
+  expect(rows[1].before).toContain('问了一句。\r\n');
+  await expect(readLines([ref('个'),ref('听不见')],read)).rejects.toThrow(/完整文字/);
+});
 
 it('只试一个可能，已定和拒绝仍在。尝试不回流，除非亲自从中选句',async()=>{
   let reply=json;

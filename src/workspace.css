@@ -613,8 +613,8 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-word {display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .prior-word input {min-width:0;flex:1 1 190px}
 .prior-word small {color:var(--danger);flex-basis:100%}
-.prior-word button,.prior-row>button:last-child,.trail-filter button,.prior-text>button {background:var(--control);color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-.prior-word button:hover,.prior-row>button:last-child:hover,.trail-filter button:hover,.prior-text>button:hover {border-color:var(--accent)}
+.prior-word button,.prior-row>button:nth-child(2),.trail-filter button,.prior-text>button {background:var(--control);color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+.prior-word button:hover,.prior-row>button:nth-child(2):hover,.trail-filter button:hover,.prior-text>button:hover {border-color:var(--accent)}
 .prior-text p,.prior-text small{color:var(--muted);margin:4px 0 10px}
 .prior-text details{margin:8px 0 14px}
 .prior-text summary{cursor:pointer}
@@ -628,7 +628,13 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-hit b{color:var(--good);font-size:12px}
 .prior-hit mark {background:var(--caution-bg);color:var(--caution);border-radius:3px}
 .prior-row {padding-bottom:10px}
-.prior-row>button:last-child {font-size:12px}
+.prior-pack{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-block:6px;color:var(--muted)}
+.prior-pack details{overflow-wrap:anywhere}
+.prior-pack button,.prior-pick{cursor:pointer;font-size:13px;padding:5px 9px;background:var(--control);color:var(--accent);border:1px solid var(--line);border-radius:6px}
+.prior-pick{margin-inline-end:6px}
+.prior-pick[aria-pressed=true]{border-color:var(--accent)}
+.prior-pick:disabled{opacity:.55;cursor:default}
+.prior-row>button:nth-child(2){margin-right:8px;font-size:12px}
 .trail-filter {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .trail-filter input {flex:1;min-width:150px}
 .trail-filter [aria-pressed=true] {background:var(--good);color:var(--paper)}

@@ -5,7 +5,7 @@ import type { Passage, ProjectFile } from './types.js';
 export const phraseLimit = 180;
 const windowSize = 104;
 
-function body(text: string) {
+export function searchableBody(text: string) {
   // Keep UTF-16 offsets, including CRLF and the parts concealed by a comment.
   return searchableProse(text)
     .replace(/^[\t \u3000]*#{1,6}(?:[\t \u3000]+[^\r\n]*)?[\t \u3000]*\r?$/gm, line => '\0'.repeat(line.length))
@@ -17,7 +17,7 @@ function body(text: string) {
 export function phraseSelection(text: string, { start, end, quote }: Passage) {
   if (quote.length > phraseLimit || !Number.isSafeInteger(start) || start < 0 ||
       start + quote.length !== end || text.slice(start, end) !== quote) return '';
-  const visible = body(text).slice(start, end).replace(/\0/g, ' ').trim();
+  const visible = searchableBody(text).slice(start, end).replace(/\0/g, ' ').trim();
   return /[\p{L}\p{N}]{2}/u.test(visible) ? visible : '';
 }
 
@@ -113,7 +113,7 @@ export async function earlierPhrases(
   for (const file of chapters) {
     const source = file.unreadable ? undefined : await read(file);
     if (!source) { skipped++; continue; }
-    const text = body(source.content);
+    const text = searchableBody(source.content);
     let matched = false;
     for (const pair of pairs.values()) {
       if (!text.includes(pair.word)) continue;

@@ -20,6 +20,11 @@
 .idea-pages { margin-bottom:6px; }
 .idea-return { padding:8px 12px; background:var(--paper); border-inline-start:2px solid var(--accent); }
 .idea-return p { margin:0 0 8px; }
+.idea-excerpts section { border-top:1px solid var(--line); padding-top:9px; }
+.idea-excerpts section p { font-family:var(--book-font); margin:6px 0 14px; }
+.idea-excerpts mark { color:var(--caution); background:var(--caution-bg); }
+.idea-excerpts textarea { width:100%; resize:vertical; margin:6px 0; padding:10px; }
+.idea-excerpts fieldset { background:var(--paper-2); padding:12px; }
 .idea-pages .choice-select { max-width:min(100%,360px); }
 .idea-page { display:flex; align-items:baseline; gap:8px; }
 .idea-page details { min-width:0; flex:1; overflow-wrap:anywhere; }
