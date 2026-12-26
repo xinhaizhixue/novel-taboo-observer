@@ -2,6 +2,20 @@ import { expect, it } from 'vitest';
 import { proofHints } from '../src/shared/proofreading';
 import { cleanChapter } from '../src/shared/submission';
 
+it.each(['</think>', '<|return|>', 'analysis channel invalid'])('交稿前在原稿中准确指出 %s，保留相邻文字', (token) => {
+  const text = '第一章\r\n\r\n　“𠮷。”' + token + '其他文字。';
+  const [hint] = proofHints(text);
+  expect(hint.reason).toContain('模型控制标记');
+  expect(hint.quote).toBe(token);
+  expect(text.slice(hint.start, hint.end)).toBe(token);
+  const result = cleanChapter(text);
+  expect(result.text).toContain('其他文字。');
+  expect(result.warnings.filter(w => w.includes('模型控制标记'))).toHaveLength(1);
+  const note = '第一章\n\n测试。<!-- ' + token + ' -->';
+  expect(proofHints(note)).toEqual([]);
+  expect(cleanChapter(note).warnings).toEqual([]);
+});
+
 it('写到一半不催补引号。交稿核对双引号和成组直角引号，正确换段、引号内引号与英文撇号不报', () => {
   const text = '“第一行\r\n　“第二行「注记『子项』」。好。”\r\nDon’t';
   expect(proofHints(text, 'submission')).toEqual([]);

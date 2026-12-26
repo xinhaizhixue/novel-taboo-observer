@@ -1265,7 +1265,7 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
 it.each(['A', 'B', 'D'] as const)(
   '模型控制标记在编辑前拒收 %s，保留独立失败、用量与原始答复',
   async (method) => {
-    const text = '测试内容。[im_end] 停顿 [im_sep]';
+    const text = '测试内容。' + (method === 'D' ? '</think> 模拟标记' : method === 'A' ? '[im_end] 停顿 [im_sep]' : 'analysis channel invalid');
     const reply = method === 'D' ? JSON.stringify({ action: 'write', text }) : text;
     const { launch, calls } = await fixture(() => reply);
     const task = await launch(method);

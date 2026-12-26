@@ -1,6 +1,7 @@
 import { manuscriptCharacters } from './manuscript.js';
 import { chineseNumber } from './natural-sort.js';
 import { proofHints } from './proofreading.js';
+import { firstModelMarker, markerWarning } from './model-markers.js';
 import { volumeOf } from './review-plan.js';
 
 export interface SubmissionScope { projectRoot: string; workId?: string; volume?: string; chapter?: string }
@@ -20,7 +21,10 @@ export function cleanChapter(input: string) {
   source = source.replace(/<!--[\s\S]*?(?:-->|$)/g, match => {
     if (!match.endsWith('-->')) warnings.push('注释没有结束，后续文字已隐藏，请核对');
     return '';
-  }).replace(/<(script|style|template|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+  });
+  // A closing control tag would otherwise vanish when formatting is removed.
+  if (firstModelMarker(source)) warnings.push(markerWarning);
+  source = source.replace(/<(script|style|template|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:p|div|li)>/gi, '\n')
     .replace(/<\/?[a-z][\w:-]*(?:\s+[^<>]*?)?\/?>/gi, '')
     .replace(/!\[[^\]\n]*\]\([^\n)]*\)/g, '')
@@ -35,8 +39,8 @@ export function cleanChapter(input: string) {
   if (!characters) return { text: '', title, characters, warnings: [...warnings, '空章，已跳过'] };
   if (!title) warnings.push('未识别章题，按原文保留');
   const text = source.replace(/^[ \t\u3000]*#{1,6}[ \t\u3000]+/gm, '');
-  warnings.push(...new Set(proofHints(text,'submission').map(hint => hint.reason)));
-  return { text, title, characters, warnings };
+  warnings.push(...proofHints(text,'submission').map(hint => hint.reason));
+  return { text, title, characters, warnings: [...new Set(warnings)] };
 }
 
 export function checkSequence(chapters: SubmissionChapter[]) {

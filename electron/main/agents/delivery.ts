@@ -3,6 +3,7 @@ import { checkKeptLines, confirmKeptLines } from '../../../src/shared/kept-lines
 import type { EditorialAdvice } from '../../../src/shared/attempts.js';
 import { editableText, originalNewlines, uniqueOriginal } from '../../../src/shared/text-position.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
+import { firstModelMarker, modelMarkers } from '../../../src/shared/model-markers.js';
 import { z } from 'zod';
 import type { AgentRunRequest, FileReadResult } from '../../../src/shared/types.js';
 import { validateWritePaths } from '../../../src/shared/work-scope.js';
@@ -130,14 +131,11 @@ export type FileDelivery = { path: string; before: string; after: string; hash: 
 
 // Check only model deliveries. An author may already have quoted protocol
 // tokens in a story. Do not alter or reject that text when editing elsewhere.
-const controlToken =
-  /<\|(?:im_(?:start|end|sep)|endoftext|(?:start|end)_header_id|eo[tm]_id|(?:begin|end)_of_text|channel|message|return|constrain|call)\|>|\[im_(?:start|end|sep)\]/gi;
 export function checkModelMarkers(before: string, after: string) {
-  const tokens = after.match(controlToken);
-  if (!tokens) return;
+  if (!firstModelMarker(after)) return;
   const counts = new Map<string, number>();
-  for (const mark of before.match(controlToken) ?? []) counts.set(mark, (counts.get(mark) ?? 0) + 1);
-  for (const mark of tokens) {
+  for (const mark of modelMarkers(before)) counts.set(mark, (counts.get(mark) ?? 0) + 1);
+  for (const mark of modelMarkers(after)) {
     const remaining = counts.get(mark);
     if (!remaining) throw Error('交稿中混入模型控制标记，本次未写入。请核对原稿后重试。');
     counts.set(mark, remaining - 1);

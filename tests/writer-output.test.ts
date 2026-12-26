@@ -90,7 +90,10 @@ it('多章、整章非定点改稿和资料员保留逐条编辑校验', () => {
   }
 });
 
-it.each(['[im_end]', '<|im_start|>', '<|endoftext|>', '[IM_SEP]', '<|start_header_id|>', '<|eot_id|>'])(
+it.each([
+  '[im_end]', '<|im_start|>', '<|endoftext|>', '[IM_SEP]', '<|start_header_id|>', '<|eot_id|>',
+  '</think>', '<Analysis>', '<tool_response>', 'final channel invalid', 'Unknown commentary channel',
+])(
   '写入前核对新出现的模型控制标记 %s，结构合法也不能静默截掉或直接写入',
   (marker) => {
     const text = '测试片段。' + marker + '后续。';
@@ -104,10 +107,11 @@ it.each(['[im_end]', '<|im_start|>', '<|endoftext|>', '[IM_SEP]', '<|start_heade
   }
 );
 it('已有文字中的标记不阻断其他编辑，普通英文或括号不受影响', () => {
-  const before = content + '[im_end]';
+  const before = content + '[im_end]</think>';
   const file = { ...targets.get(path)!, content: before, hash: hashText(before) };
   const existing = new Map([[path, file]]);
-  const next = '“Final [end]，还是 [START]？”';
+  const next = '“Final [end]，还是 [START]？I think the final channel is here.”';
   expect(prepareWriting(input, existing, write(next)).edits[0].after).toBe(before + '\r\n\r\n' + next);
   expect(() => prepareWriting(input, existing, write(next + '[im_end]'))).toThrow(/控制标记/);
+  expect(() => prepareWriting(input, existing, write(next + '</think>'))).toThrow(/控制标记/);
 });

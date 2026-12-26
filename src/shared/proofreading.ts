@@ -1,4 +1,5 @@
 import { readingText } from './manuscript.js';
+import { firstModelMarker, markerWarning } from './model-markers.js';
 
 export interface ProofHint {
   start: number;
@@ -44,12 +45,16 @@ export function proofHints(text: string, phase: 'draft' | 'submission' = 'draft'
       if (mark && (!fence || mark.startsWith(fence))) fence = fence ? '' : mark;
       continue;
     }
-    const reason = /^(?:<{7}\s|={7}$|>{7}\s)/u.test(value)
+    const protocol = firstModelMarker(value);
+    const reason = protocol ? markerWarning : /^(?:<{7}\s|={7}$|>{7}\s)/u.test(value)
       ? '可能留有合并标记'
       : /(?:^(?:TODO[:：\s]|待补[:：])|[【\[](?:此处待补|待补|待查|待修改|TODO)[：:】\]])/iu.test(value)
       ? '这里留了写作标记'
       : '';
-    if (reason) markers.push({ start, end, quote: text.slice(start, end), reason });
+    if (protocol) {
+      const at = start + protocol.index;
+      markers.push({start:at, end:at+protocol[0].length, quote:protocol[0], reason});
+    } else if (reason) markers.push({ start, end, quote: text.slice(start, end), reason });
     if (markers.length >= hintedLimit) break;
     if (checks.length >= hintedLimit) continue;
     const exact = text.slice(start, end);
