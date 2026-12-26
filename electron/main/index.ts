@@ -7,8 +7,7 @@ import { WritingWorkshop } from './study/workshop.js';
 import { Notebooks } from './study/notebooks.js';
 import { studyInbox } from './study/inbox.js';
 import { IdeaStore } from './ideas.js';
-import { hashText } from './utils.js';
-import type { IdeaScope } from '../../src/shared/ideas.js';
+import { registerIdeaChannels } from './idea-channels.js';
 import { PRODUCT_NAME } from '../../src/shared/constants.js';
 import { WorkbenchController } from './controller.js';
 import { confirmEditorForClose, ShutdownCoordinator } from './shutdown.js';
@@ -203,37 +202,7 @@ if (!hasSingleInstanceLock) {
     controller = new WorkbenchController(app.getPath('userData'),isolatedBuild);
     controller.register();
     const desk = ideas = new IdeaStore(app.getPath('userData'));
-    function ownerOf(scope: IdeaScope) {
-      if (!scope || typeof scope !== 'object') throw Error('请先选择要讨论的作品。');
-      if ('study' in scope) {
-        if (!qualityBuild || typeof scope.study !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(scope.study))
-          throw Error('请核对独立讨论编号。');
-        return hashText(JSON.stringify(['study', scope.study]));
-      }
-      const p = controller.project;
-      if (!p.isActive || p.activeRoot !== scope.projectRoot || !p.localCopyId || p.localCopyId !== scope.localCopyId ||
-          p.activeManifest.projectId !== scope.projectId || p.activeManifest.activeWorkId !== scope.workId)
-        throw Error('作品或分部已经切换，请重新打开讨论。');
-      return hashText(JSON.stringify(['work', p.localCopyId, scope.projectId, scope.workId]));
-    }
-    for (const method of ['read','change','stop'] as const) {
-      ipcMain.handle('ideas:' + method, (event, scope: IdeaScope, ...args: unknown[]) => {
-        const sender = mainWindow?.webContents;
-        if (!sender || sender !== event.sender || event.senderFrame !== sender.mainFrame ||
-          (app.isPackaged && !sender.getURL().startsWith('file:')) || !mainWindow?.isEnabled())
-          throw Error('请从当前写作窗口发起。');
-        const owner = ownerOf(scope);
-        if (method === 'read') return desk.read(owner);
-        if (method === 'stop') return desk.stop(owner, String(args[0]));
-        const chapter = 'study' in scope ? undefined : async (file: string) => {
-          ownerOf(scope);
-          const page = await controller.project.readFile(file);
-          ownerOf(scope);
-          return page;
-        };
-        return desk.change(owner, String(args[0]), args[1], chapter);
-      });
-    }
+    registerIdeaChannels(desk, controller.project, () => mainWindow, qualityBuild, app.isPackaged);
     if (qualityBuild) {
       const service = workshop = new WritingWorkshop(new Notebooks(path.join(app.getPath('userData'), '试写')));
       for (const method of ['state','register','start','stop','attach','judge','combine','inbox','freeze'] as const) {
