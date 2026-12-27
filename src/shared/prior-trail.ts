@@ -20,11 +20,17 @@ export function anchor({ path, hash, start, end, quote }: Mention): Anchor {
 const change = /天(?:色|边)?(?:已经|早已|还没|快要|刚刚|才刚|才|刚|又|已|快|将)?(?:麻麻|蒙蒙|朦朦|微微|微|大|放)?亮|次日|翌日|隔天|次晨|一[夜宿]|天黑|入夜|破晓|清晨|黎明|第[一二三四五六七八九十百\d]{1,5}[天日夜](?:一早)?|[一两二三四五六七八九十半几数多\d]{1,5}(?:个)?(?:天|年|日|月|星期|礼拜|时辰|小时|夜)(?:以|过|之)?后/gu;
 // Bare seat, route and ticket numbers can all end in 号. Keep these for
 // literal search. A date is a clue, not a claim about the story's calendar.
-const weekday = /(?:(?:上上|下下|[这本上下每])个?)?(?:(?:星期|礼拜)[一二三四五六日天]|(?<![小老姓])周[一二三四五六日天末])/u;
+// In short weekday forms 周 can also be a surname, a duration or part of 四周.
+// Avoid common numbered names and frequencies. The literal search stays available.
+const weekPrefix = /(?:(?:上上|下下|[这本上下每])个?)?/u;
+const weekday = /(?:(?:星期|礼拜)[一二三四五六日天]|(?<![小老姓几数一两二三四五六七八九十\d０-９])周(?:[一二三四五六](?![郎娘])|[日天末]))(?![次遍])/u;
 const month = /(?:[0-9０-９〇零一二三四五六七八九]{4}年)?(?:[0-9０-９一二三四五六七八九十]{1,2}|[正冬腊本上下])月/u;
 const numberedDay = /[0-9０-９一二三四五六七八九十廿卅]{1,3}[日号]/u;
-const traditionalDay = /(?:初[一二三四五六七八九十]|(?:[二三]?十|廿)[一二三四五六七八九]?|卅)(?![一二三四五六七八九十百千万亿])[日号]?/u;
-const calendar = new RegExp(weekday.source + '|' + month.source + '(?:' + numberedDay.source + '|' + traditionalDay.source + ')', 'gu');
+const traditionalDay = /(?:初[一二三四五六七八九十]|(?:[二三]?十|廿)[一二三四五六七八九]?|卅)(?![一二三四五六七八九十百千万亿月])[日号]?/u;
+const calendar = new RegExp(
+  weekPrefix.source + weekday.source + '|' + month.source + '(?:' + numberedDay.source + '|' + traditionalDay.source + ')',
+  'gu'
+);
 const relative = /[今昨明][天晚夜早儿日](?:一早)?|后天|前天|一早|[一两二三四五六七八九十半几数多\d]{1,5}(?:个)?(?:天|年|日|月|星期|礼拜|时辰|小时|夜)(?:以|之)?前/u;
 const time = new RegExp([calendar, change, relative].map(re => re.source).join('|'), 'gu');
 const promise = /说好[了的]?|说定|约好|答应|许下|发誓|保证|承诺|许诺|一言为定|说话算[话数]|不算数|算了吧|反悔|后悔|改口|变卦|改主意|失约|食言|作废|作罢|再也不|用不着了|不必了|不用了|如约|守约|兑现|履约|办到了|做到了|还清|了结|一笔勾销/gu;

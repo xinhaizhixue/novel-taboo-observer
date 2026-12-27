@@ -53,6 +53,14 @@ it('单独看星期和日期，保留过往约好的日子，分开座号和明�
   expect(JSON.stringify(local)).not.toMatch(/下星期天|周末|省略/);
 });
 
+it('周不一定指星期，月份并列不当成月日，仍可按原字寻找',()=>{
+  const s='周二娘说每周二来。每周一次，三周两次。四周一片黑。九月十月都是这样。周五下午改到星期一。周末姐姐来。阿岩。';
+  const at=s.indexOf('阿岩');
+  const look=(cue:Trail['cue'])=>currentTrail(s,{...passage,start:at,end:at+2},{from,cue}).hits.map(h=>h.quote);
+  expect(look({kind:'calendar'})).toEqual(['每周二','周五','星期一','周末']);
+  expect(look({kind:'word',word:'周二'})).toEqual(['周二','周二']);
+});
+
 it('词句按字面查。前后文和批注不能拼成一次出现，正文偏移不被注释、换行或增补字符挤掉',()=>{
   const literal='小[楼].*';
   const s='小[楼]<!--作者-->.*。小楼。𠮷\r\n'+literal+'。阿岩。'+literal;
