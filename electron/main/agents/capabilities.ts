@@ -157,6 +157,7 @@ export function selectSkills(input: AgentRunRequest): Skill[] {
     const mode = input.mode ?? 'continue';
     if (!Object.hasOwn(craft, mode)) throw new Error('无法识别写作方式，请重新选择。');
     if (variantOf(input) === 'noSkills') return [];
+    if (mode === 'reread') return [{ id: 'writer.reread', label: WRITING_ACTIONS[mode].label, text: craft[mode] }];
     if (variantOf(input) === 'afterward') return [{
       id: 'afterward',
       label: '人物接下来要办的事',

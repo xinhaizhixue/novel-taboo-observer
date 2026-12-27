@@ -108,6 +108,48 @@ async function prepare(extra = {}) {
   await type(task);
   return { props, api, render, unsent };
 }
+it('通读只改当前整章。有稿必比较，单独取用当前版本的写作要求，停用过的讨论不重发', async () => {
+  const { props, api, render } = await prepare();
+  const select = () => host.querySelector<HTMLButtonElement>('button[aria-label="写作方式"]')!;
+  const saved = { ...props.buffer, diskHash: 'original' };
+  const last = { id:'r', workId:'a', role:'writer', mode:'continue', scope:[path], changedFiles:[path], startedAt:'2026-05-03',
+    state:'completed', deliveryHashes:{[path]:'original'}, objective:writingRequest('写她第一天出门。','已停旧话') };
+  const project = { ...props.project, agentTasks:[last] };
+  await render({ buffer:saved, project });
+  await type('');
+  await act(async () => select().click());
+  await act(async () => button('通读改一版')!.click());
+  expect(select().textContent).toContain('通读改一版');
+  expect(host.textContent).toContain('有试改时另用 1 次比较');
+  expect(host.textContent).toContain('只改本章');
+  expect(field().value).toBe('');
+  await act(async () => button('看写这版时的要求')!.click());
+  expect(host.textContent).not.toContain('已停旧话');
+  expect(field().value).toBe('');
+  await act(async () => button('用作这次的要求')!.click());
+  expect(field().value).toBe('写她第一天出门。');
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({
+    task:'写她第一天出门。', mode:'reread', writePaths:[path],
+  }));
+  await act(async () => submit().click());
+  expect(api.runAgent).toHaveBeenCalledWith(expect.objectContaining({
+    mode:'reread', compareRevision:true, writePaths:[path], objective:'写她第一天出门。',
+  }));
+  expect(select().textContent).toContain('接着写');
+  await type('');
+  await act(async () => select().click());
+  await act(async () => button('通读改一版')!.click());
+  expect(button('看写这版时的要求')).toBeDefined();
+  for (const buffer of [{...saved,diskHash:'other'},{...saved,state:'dirty'}]) {
+    await render({ buffer,project });
+    expect(button('看写这版时的要求')).toBeUndefined();
+  }
+  await render({buffer:saved,project:{...project,agentTasks:[{...last, workId:'b'}]}});
+  expect(button('看写这版时的要求')).toBeUndefined();
+  await render({buffer:{...saved, content:'# 第一章\n'},project});
+  expect(submit().disabled).toBe(true);
+});
 it('空白开篇可以把人物眼光的问法添到意图，预览、收起和换章均不代作者写入', async () => {
   const blank = { path, content: '# 第一章\n', savedContent: '# 第一章\n', state: 'saved', version: 2 };
   const { props, api, render } = await prepare({ buffer: blank });

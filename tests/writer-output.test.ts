@@ -23,6 +23,49 @@ const input: AgentRunRequest = {
   completionCriteria: [],
 };
 const write = (text: string) => JSON.stringify({ action: 'write', text });
+const whole = (value:string):AgentRunRequest=>({
+  ...input, mode:'reread',compareRevision:true,writePaths:[path],
+  contextPack:{items:[{kind:'current-buffer',source:path,hash:hashText(value),content:value,included:true}]} as AgentRunRequest['contextPack'],
+});
+it('通读改一版只取整章正文，保留章题、换行、保护句，允许交回同文',()=>{
+  const request=whole(content);
+  expect(writingFormat(request)).toBe('chapter');
+  expect(outputInstructions(request)).toContain('不重写章题');
+  expect(outputInstructions(request)).toContain('keep');
+  const next='先前有重复。\n\n他走了。';
+  expect(prepareWriting(request,targets,write(next)).edits[0].after).toBe('# 标题\r\n\r\n先前有重复。\r\n\r\n他走了。');
+  expect(prepareWriting(request,targets,write(content.slice(content.indexOf('先前')).replaceAll('\r',''))).advice).toBe('kept');
+  expect(prepareWriting(request,targets,JSON.stringify({action:'keep',text:'最后一句值得留'})).advice).toBe('kept');
+  for(const bad of ['# 标题\n他走了。','<!--夹带-->他走了。','第二章\n\n他走了。','   '])
+    expect(()=>prepareWriting(request,targets,write(bad))).toThrow();
+  expect(()=>prepareWriting({...request,keepPassages:[{...passage,quote:'　重复',end:start+3}]},targets,write(next))).toThrow(/原句/);
+});
+it('通读带行内批注或小标题的书稿时按位置交改动，不准吞掉或改写原注和标题',()=>{
+  const annotated='# 第一章\n\n她看见<!--我的话-->他。\n## 过了一年\n她想起他。';
+  const request=whole(annotated);
+  const saved=new Map([[path,{...targets.get(path)!,content:annotated,hash:hashText(annotated)}]]);
+  expect(writingFormat(request)).toBe('edits');
+  const replace=(original:string,replacement:string)=>prepareWriting(request,saved,JSON.stringify({
+    disposition:'edit',summary:'读感',files:[{path,changes:[{kind:'replace',original,replacement}]}],notes:[],
+  }));
+  expect(replace('她想起他。','她想起他来。').edits[0].after).toBe(annotated.replace('想起他。','想起他来。'));
+  for(const text of ['<!--我的话-->','# 第一章','## 过了一年'])
+    expect(()=>replace(text,'另一行')).toThrow();
+  expect(()=>replace('她想起他。','<!--又一批注-->她改口。')).toThrow();
+  expect(()=>replace('她想起他。','第三章 新的一天\n她改口。')).toThrow();
+  expect(()=>replace('她看见<!--我的话-->他。','<!--我的话-->她看见他。')).toThrow();
+});
+
+it('通读时印刷体章题及尾部换行保留，原稿有另存改动则拒绝交付',()=>{
+  const old='第一章 夜里\n\n他走了。\n\n';
+  const request=whole(old);
+  const saved=new Map([[path,{...targets.get(path)!,content:old,hash:hashText(old)}]]);
+  expect(prepareWriting(request,saved,write('他没走。')).edits[0].after).toBe('第一章 夜里\n\n他没走。\n\n');
+  expect(()=>prepareWriting(request,targets,write('他没走。'))).toThrow(/变化/);
+  expect(writingFormat(whole('# 两行\n\n两行'))).toBe('edits');
+  expect(writingFormat(whole('第一章 夜里\n\n甲。\n第二节\n乙。'))).toBe('edits');
+});
+
 it('单一追加无需填写路径、附加理由和记忆。程序定位并保留旧换行', () => {
   const prompt = outputInstructions(input);
   expect(prompt).not.toMatch(/replacement|original|notes|files|路径/);

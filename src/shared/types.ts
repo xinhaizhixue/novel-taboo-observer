@@ -509,7 +509,7 @@ export interface AgentTaskRecord {
   contextId?: string;
   contextSources?: string[];
   promptDigest?:string;
-  writerFormat?:'edits'|'append'|'passage';
+  writerFormat?:'edits'|'append'|'passage'|'chapter';
   promptVersion?: string;
   authorNotes?: string[];
   appliedSkills?: string[];
@@ -702,7 +702,7 @@ export interface FileReadResult { path: string; content: string; hash: string; m
 export interface FileWriteRequest { projectRoot: string; workId?: string; path: string; content: string; expectedHash?: string; createOnly?: boolean; reason?: string }
 export interface FileWriteResult extends FileReadResult { warning?:string; conflict?: { diskContent: string; expectedHash: string; actualHash: string } }
 
-export type WritingMode = 'continue' | 'polish' | 'rewrite' | 'expand' | 'compress' | 'dialogue' | 'revise' | 'baseline';
+export type WritingMode = 'continue' | 'polish' | 'rewrite' | 'expand' | 'compress' | 'dialogue' | 'revise' | 'reread' | 'baseline';
 export interface Passage { filePath: string; start: number; end: number; quote: string; hash: string }
 export interface AgentRunRequest {
   compareRevision?:boolean;

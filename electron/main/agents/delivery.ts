@@ -2,7 +2,7 @@ import { characterEdges } from '../../../src/shared/prose-break.js';
 import { checkKeptLines, confirmKeptLines } from '../../../src/shared/kept-lines.js';
 import type { EditorialAdvice } from '../../../src/shared/attempts.js';
 import { editableText, originalNewlines, uniqueOriginal } from '../../../src/shared/text-position.js';
-import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
+import { hasDraftedChapter, sameAuthorNotes } from '../../../src/shared/manuscript.js';
 import { firstModelMarker, modelMarkers } from '../../../src/shared/model-markers.js';
 import { z } from 'zod';
 import type { AgentRunRequest, FileReadResult } from '../../../src/shared/types.js';
@@ -46,8 +46,16 @@ export const DELIVERY_SCHEMA = {
   },
 };
 
-function canKeep(input: AgentRunRequest) {
-  return input.role === 'writer' && ['polish', 'dialogue', 'revise'].includes(input.mode ?? '');
+export function canKeep(input: AgentRunRequest) {
+  return input.role === 'writer' && ['polish', 'dialogue', 'revise', 'reread'].includes(input.mode ?? '');
+}
+
+// Titles and section breaks stay out of the simple prose response. In the
+// annotated format the model sees them but can only edit surrounding prose.
+export function chapterHeadings(text: string) {
+  return text.match(
+    /^[\t \u3000\uFEFF]*(?:#{1,6}(?:[\t \u3000]+[^\r\n]*)?|第[〇零一二三四五六七八九十百千万两\d]+[卷部章回节话](?:[ \t\u3000:：·-]+[^\r\n]*)?)\r?$/gmu
+  ) ?? [];
 }
 
 export function deliveryInstructions(input: AgentRunRequest) {
@@ -61,6 +69,8 @@ export function deliveryInstructions(input: AgentRunRequest) {
       ? '仅用 append 追加新正文，不复述已有文字或章题。'
       : input.mode === 'rewrite'
       ? '只在要求整章重写时用 rewrite，交付完整新正文（含原有章题）。局部调整用 replace。'
+      : input.mode === 'reread'
+      ? '只用 replace 修改互不重叠的正文。章题、小标题和作者批注留在原处，不要在改动中包含它们。'
       : '只用 replace，逐项交付必要的段落改动，范围互不重叠。';
   return [
     '交付协议。工作台根据你的返回直接改动原文件。你在独立的只读环境中工作，禁止查找文件或自行写盘。',
@@ -194,6 +204,17 @@ function applyChanges(input: AgentRunRequest, source: FileReadResult, changes: z
       throw new Error('改动会与选段外的文字合成新字符，已保留原稿。');
   }
   if (input.role === 'writer') checkModelMarkers(source.content, result);
+  if (input.mode === 'reread') {
+    if (
+      !sameAuthorNotes(source.content, result) ||
+      chapterHeadings(source.content).join('\n') !== chapterHeadings(result).join('\n') ||
+      edits.some(({ start, end }) => {
+        const original = source.content.slice(start, end);
+        return /<!--|-->/.test(original) || chapterHeadings(original).length > 0;
+      })
+    )
+      throw new Error('通读试改碰到了章题、小标题或批注，已保留原稿。');
+  }
   confirmKeptLines(input.keepPassages, source.path, edits, result);
   if (!hasDraftedChapter(result)) throw new Error('交付后将只剩空章，已保留原稿。');
   if (hashText(result) === source.hash) throw new Error('本轮没有实际修改。');

@@ -394,7 +394,19 @@ export function AssistPanel(props: Props) {
   const compareKey = canKeep && writes.length===1 && writes[0]?.startsWith('manuscript/')
     ? JSON.stringify([viewScope(project), preset?.nonce, mode, writes[0], passage?.start, passage?.end, passage?.hash])
     : '';
-  const compareRevision = !!compareKey && compareScope === compareKey;
+  const reread = writer && mode === 'reread';
+  const rereadTarget = writer && !fixedSource && !taskId && !preset?.chapterReplyId &&
+    !!chapter && writes.length === 1 && writes[0] === chapter;
+  const canReread = useMemo(() => rereadTarget && hasDraftedChapter(buffer?.content ?? ''),
+    [rereadTarget, buffer?.content]);
+  const originalIntent = useMemo(() => {
+    if (!reread || !canReread || !chapter || !buffer?.diskHash || buffer.state !== 'saved' ||
+        buffer.content !== buffer.savedContent) return '';
+    const origin = records.find(row => row.workId === project.manifest.activeWorkId && row.role === 'writer' &&
+      row.state === 'completed' && row.mode === 'continue' && row.deliveryHashes?.[chapter] === buffer.diskHash);
+    return origin ? currentWritingIntent(origin.objective, true).trim() : '';
+  }, [reread, canReread, chapter, records, project.manifest.activeWorkId, buffer]);
+  const compareRevision = !!compareKey && (reread || compareScope === compareKey);
   useEffect(() => {
     if (compareScope && compareScope !== compareKey) setCompareScope('');
   }, [compareScope, compareKey]);
@@ -756,6 +768,7 @@ export function AssistPanel(props: Props) {
     (missingQuestion && '请先写下问题') ||
     (props.preparingMaterials && '正在更新材料') ||
     (noTarget && '请先选择要改的章节') ||
+    (reread && !canReread && '请在已有正文的当前章节使用通读改一版') ||
     '';
   const sendBlock =
     previewBlock ||
@@ -932,6 +945,7 @@ export function AssistPanel(props: Props) {
                   .filter(
                     ([id]) =>
                       (!authorReviewId || id === 'revise' || id === 'rewrite') &&
+                      (id !== 'reread' || canReread || reread) &&
                       (id !== 'baseline' || props.settings.evaluation.enabled) &&
                       (!passage || !['continue', 'baseline'].includes(id))
                   )
@@ -1079,6 +1093,18 @@ export function AssistPanel(props: Props) {
               }}
             />
           )}
+          {originalIntent && !objective.trim() && (
+            <Disclosure label="看写这版时的要求">
+              <p className="material-notice">{originalIntent}</p>
+              <button type="button" className="text-action" disabled={busy || props.preparingMaterials}
+                onClick={() => {
+                  typeIntent(originalIntent);
+                  intentEditor.current?.focus();
+                }}>
+                用作这次的要求，仍可修改
+              </button>
+            </Disclosure>
+          )}
           {blankOpening && !wantsAdvice && !requestText.includes(openingIdea) && (
               <Disclosure label="试试从人物的眼光起笔">
                 <p className="material-notice">{openingIdea}</p>
@@ -1165,7 +1191,7 @@ export function AssistPanel(props: Props) {
           {passage && <PassageScope passage={passage} />}
           {writer && !passage ? (
             <div className="writer-chapter-scope">
-              {readingRef ? (
+              {readingRef || reread ? (
                 <div className="scope-note">只改本章 · {writes.map(navigation.chapterLabel).join('、')}</div>
               ) : authorReviewId ? (
                 <div className="scope-note">
@@ -1288,7 +1314,10 @@ export function AssistPanel(props: Props) {
               )}
             </div>
           )}
-          {!!compareKey && (
+          {reread && (
+            <p className="material-notice">写手可以保留原稿。有试改就先匿名比较两稿，确定更好且没有待核实的问题才替换。试稿可在本地历史查看。</p>
+          )}
+          {!!compareKey && !reread && (
             <label className="check-line">
               <input type="checkbox" checked={compareRevision} disabled={busy}
                 onChange={e=>setCompareScope(e.target.checked ? compareKey : '')} />

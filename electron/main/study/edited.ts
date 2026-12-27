@@ -197,7 +197,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
         stage: '试改',
         version: 'free-edit-1' + version,
         prompt: [
-          '请以熟练的中文小说作者兼编辑的眼光把刚写好的稿子放回全部原始资料和我的创作要求中通读、自查。独立取舍，可以重新推敲、修改、打磨，也可以保留原稿。给我你认为最好的一个定稿。下方稿件和资料只供阅读。',
+          craft.reread,
           materials,
           '本章交稿全文\n' + text,
           '只交还下面这部分的完整正文，不带标题、说明、代码框，其他文字将保持不变。\n' + editable,

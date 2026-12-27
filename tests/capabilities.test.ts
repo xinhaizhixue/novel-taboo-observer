@@ -19,7 +19,10 @@ it('写作动作和专业助手各有具体指令，模型不能直接写文件�
   const skills = (Object.keys(WRITING_ACTIONS) as WritingMode[]).flatMap((mode) =>
     selectSkills({ ...input, mode })
   );
-  expect(new Set(skills.map((row) => row.text)).size).toBe(7);
+  expect(new Set(skills.map((row) => row.text)).size).toBe(Object.keys(WRITING_ACTIONS).length - 1);
+  expect(selectSkills({ ...input, mode: 'reread' })).toEqual([
+    { id: 'writer.reread', label: '通读改一版', text: expect.stringContaining('也可以保留原稿') },
+  ]);
   expect(selectSkills({ ...input, mode: 'baseline' })).toHaveLength(0);
   for (const role of Object.keys(ASSISTANTS) as AgentRole[]) {
     const prompt = taskPrompt({ ...input, role });

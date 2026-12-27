@@ -7,13 +7,24 @@ import { revisionChoice } from './revision-choice.js';
 import { hashText } from '../utils.js';
 
 export function checkRevisionRequest(input: AgentRunRequest) {
+  if (input.mode === 'reread') {
+    const current = input.contextPack?.items.filter((row) => row.kind === 'current-buffer' && row.included) ?? [];
+    const [draft] = current;
+    if (
+      !input.compareRevision || input.passage || input.commentIds?.length || input.readingRef ||
+      input.authorReviewId || input.chapterReplyId || current.length !== 1 || draft.truncated ||
+      draft.source !== input.writePaths?.[0] || !hasDraftedChapter(draft.content) ||
+      hashText(draft.content) !== draft.hash
+    )
+      throw Error('通读改一版需要完整的本章原稿和匿名比较。请回到本章，从“帮我写”重新选择。');
+  }
   if (input.compareRevision === undefined || input.compareRevision === false) return;
   if (
     input.compareRevision !== true ||
     input.role !== 'writer' ||
     input.historyGrant ||
     input.allowNetwork ||
-    !['polish', 'revise', 'rewrite', 'compress', 'expand', 'dialogue'].includes(input.mode ?? '') ||
+    !['polish', 'revise', 'rewrite', 'compress', 'expand', 'dialogue', 'reread'].includes(input.mode ?? '') ||
     input.writePaths?.length !== 1 ||
     !input.writePaths[0].startsWith('manuscript/')
   )

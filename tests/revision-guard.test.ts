@@ -24,6 +24,18 @@ const content =
   '尾部秘密';
 const candidate = content.replace(before, after);
 
+it('通读自修必须整章可见，不能绕过匿名比较、放宽到多章或从选段越界',()=>{
+  const base={role:'writer',mode:'reread',scope:[file],writePaths:[file],compareRevision:true,
+    contextPack:{items:[{kind:'current-buffer',included:true,content,source:file,hash:hashText(content)}]}} as AgentRunRequest;
+  expect(()=>checkRevisionRequest(base)).not.toThrow();
+  for (const patch of [{compareRevision:undefined},{compareRevision:false},{passage:{}},{writePaths:[file,'other']},
+    {contextPack:undefined},{commentIds:['x']},{historyGrant:[]},{authorReviewId:'old'},{role:'editor'},
+    ...[{included:false},{truncated:true},{content:'# 题目'},{hash:'wrong'},{source:'other'}].map(change=>({
+      contextPack:{items:[{...base.contextPack!.items[0],...change}]},
+    }))])
+    expect(()=>checkRevisionRequest({...base,...patch} as AgentRunRequest)).toThrow();
+});
+
 it('阅读偏好和能否采用分开交代，左右互换、风险和非胜负票均按实际比较显示', () => {
   const record = {
     leftQuote: '甲', rightQuote: '乙', reason: '读到这里停了一下', stored: true, risk: '', adopt: false,
@@ -48,13 +60,16 @@ it('阅读偏好和能否采用分开交代，左右互换、风险和非胜负�
   }
 });
 
-async function run(choice: 'new' | 'old' | 'bad' | 'tie' | 'risk' | 'changed' | 'writer-keeps') {
+const wholeDraft = '# 章题\n\n原来。' + before + '。紧接句。';
+async function run(choice: 'new' | 'old' | 'bad' | 'tie' | 'risk' | 'changed' | 'writer-keeps', full = false) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'revise-'));
+  const source = full ? wholeDraft : content;
+  const trial = source.replace(before, after);
   try {
     const project = new ProjectService('fixture');
     await project.create({ root: path.join(tmp, 'book'), kind: 'novel', title: '试验' });
-    await project.writeFile(file, content);
-    const hash = hashText(content);
+    await project.writeFile(file, source);
+    const hash = hashText(source);
     const captured: string[] = [];
     const calls: AdapterRunOptions[] = [];
     const adapter: AgentAdapter = {
@@ -72,10 +87,10 @@ async function run(choice: 'new' | 'old' | 'bad' | 'tie' | 'risk' | 'changed' | 
           let text =
             choice === 'writer-keeps'
               ? JSON.stringify({ action: 'keep', text: '原文合适' })
-              : JSON.stringify({ action: 'write', text: after });
+              : JSON.stringify({ action: 'write', text: full ? trial.split('\n\n')[1] : after });
           if (calls.length === 2) {
-            expect((await project.readFile(file)).content).toBe(content);
-            expect(captured).toEqual([candidate]);
+            expect((await project.readFile(file)).content).toBe(source);
+            expect(captured).toEqual([trial]);
             expect(options.prompt).not.toMatch(/外侧秘密|尾部秘密|隐藏说明|action|上轮建议|读取工具/);
             expect(options.prompt).toContain('紧接句');
             const newLeft = options.prompt.indexOf(after) < options.prompt.indexOf(before);
@@ -106,14 +121,14 @@ async function run(choice: 'new' | 'old' | 'bad' | 'tie' | 'risk' | 'changed' | 
     const row = await hub.runTask({
       role: 'writer',
       adapterId: 'codex',
-      mode: 'polish',
+      mode: full ? 'reread' : 'polish',
       objective: '请让语气自然。',
       compareRevision: true,
       scope: [file],
       writePaths: [file],
       expectedHashes: { [file]: hash },
       completionCriteria: [],
-      passage: { filePath: file, quote: before, hash, start, end: start + before.length },
+      passage: full ? undefined : { filePath: file, quote: before, hash, start, end: start + before.length },
     });
     await hub.waitForTask(row.id);
     const record = (await project.state()).agentTasks.find((t) => t.id === row.id)!;
@@ -123,6 +138,27 @@ async function run(choice: 'new' | 'old' | 'bad' | 'tie' | 'risk' | 'changed' | 
     await rm(tmp, { recursive: true, force: true });
   }
 }
+it.each(['new', 'old', 'bad', 'tie', 'risk', 'changed', 'writer-keeps'] as const)(
+  '整章通读沿用写入前的独立比较，保留整章试稿 · %s',
+  async choice => {
+    const { calls, record, saved, captured } = await run(choice, true);
+    const trial = wholeDraft.replace(before, after);
+    expect(calls[0].prompt).toContain('独立取舍');
+    expect(calls[0].prompt).toContain(wholeDraft);
+    expect(record.writerFormat).toBe('chapter');
+    expect(record.appliedSkills).toEqual(['通读改一版']);
+    expect(record.state, record.error).toBe(choice === 'new' ? 'completed'
+      : ['bad', 'changed'].includes(choice) ? 'failed' : 'kept');
+    expect(saved).toBe(choice === 'new' ? trial : choice === 'changed' ? '作者新改。' : wholeDraft);
+    expect(captured).toEqual(choice === 'writer-keeps' ? [] : [trial]);
+    expect(calls).toHaveLength(choice === 'writer-keeps' ? 1 : 2);
+    if (calls.length === 2) {
+      expect(calls[1].prompt).not.toContain('独立取舍');
+      expect(calls[1].sessionId).toBeUndefined();
+      expect(calls[1].readOnly).toBe(true);
+    }
+  }
+);
 it.each(['new', 'old', 'bad', 'tie', 'risk', 'changed', 'writer-keeps'] as const)(
   '写入前匿名比较并保留选择依据 · %s',
   async (choice) => {

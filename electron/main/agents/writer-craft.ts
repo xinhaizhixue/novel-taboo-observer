@@ -5,6 +5,8 @@ import type { Skill } from './capabilities.js';
 import type { writingHints } from './style-context.js';
 
 export const craft: Record<WritingMode, string> = {
+  reread:
+    '请以熟练的中文小说作者兼编辑的眼光把刚写好的稿子放回全部原始资料和我的创作要求中通读、自查。独立取舍，可以重新推敲、修改、打磨，也可以保留原稿。给我你认为最好的一个定稿。下方稿件和资料只供阅读。',
   continue:
     '人物当下想要什么，习惯怎样去要？让他自己试，也给旁人照自己的心思办事的余地。写到你最在意的地方，读者已经跟他们经过了什么，能尝出这一刻的滋味？顺着动作和话头连读，舍不得走的地方写足，旁处尽可直说或跳过。',
   revise:

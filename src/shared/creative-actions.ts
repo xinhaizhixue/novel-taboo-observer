@@ -2,6 +2,7 @@ import type { AgentTaskRecord, AgentRole, ProjectManifest, ProjectState, Writing
 
 export const writerOutputLabels = {
   append: '只接写，原稿逐字保留',
+  chapter: '试改本章正文，保留章题，新旧两稿匿名比较',
   passage: '只替换选段，保留选段外的字句',
   edits: '按授权范围核对逐处改动',
 } as const;
@@ -9,6 +10,7 @@ export const writerOutputLabels = {
 export const WRITING_ACTIONS = {
   continue: { label: '接着写', hint: '从停笔处往下写，保留已有正文。' },
   revise: { label: '按意见改稿', hint: '只处理指定问题，保留其他段落。' },
+  reread: { label: '通读改一版', hint: '把现稿放回我的要求里通读一遍，交出你最想给读者看的一稿。原稿好就留着。' },
   polish: { label: '润色', hint: '理顺句子和段落，保留原意和语气。' },
   expand: { label: '扩写', hint: '展开关键动作、感受或选择，保留叙事视角。' },
   compress: { label: '精简', hint: '删去复述和多余解释，保留必要的因果。' },
