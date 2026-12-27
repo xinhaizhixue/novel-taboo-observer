@@ -39,6 +39,23 @@ const failed = {
   revisionNote: '原来的附加要求',
 } as AgentTaskRecord;
 
+it('全书推演中断后保留原问题和只读参考，重试不沿用旧模型会话或写入授权', () => {
+  const ref = 'manuscript/第一章.md';
+  const project=state();
+  project.files=[...project.files,{...project.files[0],path:ref}];
+  const {target,preset}=followupPlan(project,{
+    ...failed, role:'architect', navigationScope:'work', primaryFile:path,
+    objective:'推演全书方向。\n最初想试的场面。', writePaths:[], readPaths:[ref],
+    sessionId:'old', mode:undefined, commentIds:undefined, startHashes:{},
+    materialChoices:[], authorNotes:[], reviewAfter:undefined,
+  },true);
+  expect(target).toBe(path);
+  expect(preset).toMatchObject({role:'architect',navigationScope:'work',
+    objective:'推演全书方向。\n最初想试的场面。',readPaths:[ref],writePaths:[],
+    creativeTaskId:'task',parentRunId:'retry'});
+  expect(preset).not.toHaveProperty('sessionId');
+});
+
 it('同秒或时间逆序的重试以任务指定的尝试为准，历史和当前尝试不能同时重试', () => {
   const first = { ...failed, id: 'old', startedAt: '2026-02-02' };
   const last = { ...failed, startedAt: '2026-01-01' };

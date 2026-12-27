@@ -37,7 +37,7 @@ describe('会话面板中的真实 Agent 进度', () => {
   });
 });
 
-it('只给深入写作额外的静默起稿时间，作者能看到确切的等待上限', () => {
+it('深入写作时作者能看到确切的等待上限', () => {
   const log: AgentEvent[] = [];
   const ms = initialReplyTimeout({ role: 'writer', reasoningEffort: 'high' });
   expect(ms).toBe(18 * 60_000);
@@ -46,6 +46,19 @@ it('只给深入写作额外的静默起稿时间，作者能看到确切的等�
   expect(initialReplyTimeout({ role: 'observer', reasoningEffort: 'high' })).toBe(300_000);
   progressForAuthor('writer', (e) => log.push(e), ms)(event('raw', { type: 'turn.started' }));
   expect(log.at(-1)?.payload).toContain('18 分钟');
+});
+
+it('深入推演全书方向可能一次交回多条路，单章建议与其他任务保持原时限', () => {
+  const full = {role:'architect', navigationScope:'work'} as const;
+  const ms = initialReplyTimeout({...full,reasoningEffort:'high'});
+  expect(ms).toBe(600_000);
+  expect(initialReplyTimeout({...full,reasoningEffort:'xhigh'})).toBe(ms);
+  expect(initialReplyTimeout({...full,reasoningEffort:'medium'})).toBe(180_000);
+  expect(initialReplyTimeout({role:'architect',reasoningEffort:'high'})).toBe(300_000);
+  expect(initialReplyTimeout({...full,role:'navigator',reasoningEffort:'high'})).toBe(300_000);
+  const log: AgentEvent[] = [];
+  progressForAuthor('route',e=>log.push(e),ms)(event('raw',{type:'turn.started'}));
+  expect(log.at(-1)?.payload).toContain('10 分钟');
 });
 
 it('首次等待按实际推理强度设置。作者看到的是本轮上限，重连时不泄漏服务原话', () => {

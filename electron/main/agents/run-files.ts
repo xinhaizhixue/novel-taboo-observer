@@ -37,11 +37,14 @@ function receipt(line: string) {
 
 // In-depth reading can stay silent throughout the first reasoning pass.
 // The separate idle timeout applies once the assistant starts responding.
-export function initialReplyTimeout(record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort'>) {
+export function initialReplyTimeout(record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort' | 'navigationScope'>) {
   // A whole chapter may arrive in a single event after several minutes of
   // silent drafting. Use the same deadline in the studio and isolated trials.
-  if (record.role === 'writer' && (record.reasoningEffort === 'high' || record.reasoningEffort === 'xhigh'))
-    return 18 * 60_000;
+  if (record.reasoningEffort === 'high' || record.reasoningEffort === 'xhigh') {
+    if (record.role === 'writer') return 18 * 60_000;
+    // Whole-book directions can arrive together as one structured reply.
+    if (record.role === 'architect' && record.navigationScope === 'work') return 10 * 60_000;
+  }
   return record.reasoningEffort === 'high' || record.role === 'writer' || record.role === 'researcher'
     ? 300_000
     : 180_000;
