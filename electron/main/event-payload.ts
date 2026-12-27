@@ -166,6 +166,9 @@ function run(value: Fields, row: NovelEvent) {
     const history = value.historyReading;
     if (!object(history) || !texts(history.terms) || !Array.isArray(history.chapters) ||
       !history.chapters.every(Number.isSafeInteger) || !Array.isArray(history.pages)) invalid(label);
+    if (history.skippedTerms !== undefined && (!Array.isArray(history.skippedTerms) ||
+      history.skippedTerms.length > 5 || !history.skippedTerms.every(t => text(t) && /^\p{Script=Han}$/u.test(t))))
+      invalid(label);
     for(const page of [...records(history,'pages',label,['source','hash']), ...records(history,'previews',label,['source','hash'])])
       if(!Number.isSafeInteger(page.start)||!Number.isSafeInteger(page.end)||
         (page.reminder!==undefined&&page.reminder!==true)) invalid(label);
