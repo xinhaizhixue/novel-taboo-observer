@@ -1201,6 +1201,78 @@ async function readyToRead(kind = 'normal') {
   };
   return { ...env, judge, order };
 }
+it.each(['freeEdit','offstage'] as const)('单章试读与原生换序对读分开核验，重开不重抽 · %s', async mode => {
+  const { randomUUID } = await import('node:crypto');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { sampleOf } = await import('../src/shared/study-reading');
+  const extra = mode === 'offstage';
+  const drafts=['另一册。','{"revise":false,"reading":"普通组专属读感"}',
+    ...(extra ? ['想象的旧事。'] : []), firstDraft, ...(!extra ? [report()] : []), '改句。', report()];
+  const {service,id,launch,calls}=await fixture((n,prompt)=>{
+    if(n<=drafts.length)return drafts[n-1];
+    if(n<=drafts.length+2)return JSON.stringify({
+      quote:prompt.includes('另一册。')?'另一册。':'改句。',letter:'单独读感。',readOn:'enough',follow:'drop',fatigue:'fresh',
+    });
+    return decision(prompt);
+  },opening);
+  await launch('B');
+  if(!extra) { await launch('D'); await launch('E'); }
+  const saved=await launch(mode);
+  expect(saved.state,saved.problem).toBe('completed');
+  const book=async()=>(await service.state(id)).book!;
+  const solo=extra?'lifeLetters':'freeLetters';
+  const native=extra?'nativeLife':'nativeFree';
+  const run=async(name:typeof solo|typeof native,maximum:number)=>{
+    const data=await book(),plan=batchPlan(data,name,'mock','medium');
+    expect(plan.maximum).toBe(maximum);
+    expect(()=>batchPlan(data,name,'mock','high')).toThrow('不一致');
+    await service.combine({name,id,model:'mock',effort:'medium',observer:true,maximum,manifest:plan.manifest});
+    await service.idle();
+    expect(batchPlan(await book(),name,'mock','medium').maximum).toBe(0);
+  };
+  const before=await book(),row=before.items[0];
+  expect(()=>batchPlan(before,native,'mock','medium')).toThrow('不一致');
+  const turns=['首轮另文。','次轮另文。'].map(text=>({
+    id:randomUUID(),hash:hashText(text),text,model:'mock',effort:'medium',
+  }));
+  await service.attach(id,JSON.stringify([{number:'X',thread:randomUUID(),briefHash:row.hash,turns}]));
+  await run(solo,2);
+  const after=await book();
+  expect(after.items[0].letters?.map(r=>r.source)).toEqual(['B',mode]);
+  if(!extra) expect(batchPlan(after,'letters','mock','medium').maximum).toBe(0);
+  await run(native,3);
+  const [final,initial]=(await book()).items[0].judgments!;
+  expect(final.readings).toHaveLength(2);
+  expect(initial.readings).toHaveLength(1);
+  expect(final.sourceHashes).toEqual([turns[1].hash,saved.finalHash]);
+  expect(initial.sourceHashes).toEqual([turns[0].hash,sampleOf(row,extra?'offstageDraft':'D')?.hash]);
+  const reads=calls.slice(drafts.length).map(c=>c.prompt);
+  expect(reads).toHaveLength(5);
+  expect(reads.join('')).not.toMatch(/想象的旧事|普通组专属读感|通读自修|原生客户端|单独读感/);
+  expect(reads.slice(0,2).join('')).not.toMatch(/首轮另文|次轮另文|写第一章/);
+  expect(reads.slice(2,4).map(p=>p.indexOf('次轮另文')<p.indexOf('改句。')).sort()).toEqual([false,true]);
+  expect(reads.at(-1)).not.toContain('次轮另文');
+});
+it('同题三种不同定稿各单读一次。原先失败的通用稿不会再读，其他来信能重开',async()=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {service,id,launch}=await fixture((n,prompt)=>{
+    const replies=['通用稿。','{"revise":false,"reading":"试读"}',firstDraft,report(),'另文。',
+      prompt.indexOf('另文。')<prompt.indexOf('改句。')?vote('另文。','改句。'):vote('改句。','另文。','right')];
+    if(n<=replies.length)return replies[n-1];
+    return JSON.stringify({quote:n===7?'不在该稿中。':prompt.includes('另文。')?'另文。':'改句。',
+      letter:'先看到这里。',readOn:'stop',follow:'drop',fatigue:'some'});
+  });
+  for(const m of ['B','D','E','freeEdit'] as const) expect((await launch(m)).state).toBe('completed');
+  const book=async()=>(await service.state(id)).book!;
+  for(const name of ['letters','freeLetters','letters'] as const) {
+    const plan=batchPlan(await book(),name,'mock','medium');
+    await service.combine({name,id,model:'mock',effort:'medium',observer:true,maximum:plan.maximum,manifest:plan.manifest});
+    await service.idle();
+  }
+  const current=await book();
+  expect(current.items[0].letters?.map(l=>[l.source,!!l.impression])).toEqual([['B',false],['freeEdit',true],['E',true]]);
+  expect(batchPlan(current,'freeLetters','mock','medium').maximum).toBe(0);
+});
 it('按初稿口径只读原生首轮和未审改的助手稿一次，不送入第二轮或要求先做审改', async () => {
   const { randomUUID } = await import('node:crypto');
   const { pairOf, judgeOutcome } = await import('../src/shared/study-reading');

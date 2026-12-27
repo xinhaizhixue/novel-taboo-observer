@@ -10,6 +10,7 @@ import { briefDigest } from './copies.js';
 import { verifyPage } from './edited.js';
 import { checkConversation } from './conversation-source.js';
 import { checkLetters, soloSchema } from './letters.js';
+import { soloSources } from '../../../src/shared/study-reading.js';
 
 const notebookId = /^set-[0-9a-f-]{36}$/;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -44,7 +45,7 @@ const stored = z.object({
           brief: briefSchema,
           native: nativeSchema.optional(),
           judgments: z.array(judgmentSchema).optional(),
-          letters: z.array(soloSchema).max(2).optional(),
+          letters: z.array(soloSchema).max(soloSources.length).optional(),
           hash: digest,
           attempts: z.array(
             z

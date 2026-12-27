@@ -4,6 +4,7 @@ import {
   batchNames,
   batchTitles,
   batchPlan,
+  isLetterBatch,
   type BatchName,
   type BatchOrder,
 } from '../../shared/study-batches';
@@ -93,7 +94,7 @@ export function BatchPreview({
           </p>}
         </div>
       )}
-      {name==='letters' && book.items.some(i=>i.letters?.some(r=>r.problem)) &&
+      {isLetterBatch(name) && book.items.some(i=>i.letters?.some(r=>r.problem)) &&
         <p className="study-bad">有单章来信未完成或无效，保留首次记录，不会重抽。</p>}
       {!!plan?.invalid.length && (
         <p className="study-bad">
@@ -113,14 +114,16 @@ export function BatchPreview({
             ? '只切换本书偏好和原句记录。按原定次序写余下各稿，保留缺项。'
             : name === 'contextReading'
             ? '每对只读一次。只发送有两份完整稿件的对读，保留缺项和无效判断。'
-            : name === 'letters'
-            ? '两个读者分别只看一稿正文，不看题意、讨论或另一稿。逐题交替先后，同文只读一次。不计入两稿对读。'
+            : isLetterBatch(name)
+            ? '两个读者分别只看一稿正文，不看题意、讨论或另一稿。逐题交替先后，同题相同正文只读一次，已有来信或未完成的也不重读。不计入两稿对读。'
             : name === 'milestones'
             ? '按章节对读通用深写与审改的定稿。每个节点交换次序读两次，含各自前文节选。结果是同一故事的不同进度，不能当作多个独立故事。'
             : name === 'editions'
             ? '两版定稿换序两读，两版初稿读一次，直写与深写初稿读一次。'
             : name === 'native'
             ? '原生客户端和写作审改的定稿换序两读，初稿读一次。'
+            : name === 'nativeFree' || name === 'nativeLife'
+            ? '两边定稿换序两读，初稿读一次。原生客户端用两轮各自交出的稿件，读者看不到来源、写前准备和两轮之间的对话。'
             : name === 'selfEdit'
             ? '独立篇沿用相同初稿，自行改写或保留，另作复核。'
             : name === 'sketch'

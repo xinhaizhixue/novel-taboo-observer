@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { letterVersion } from '../../../src/shared/ideas.js';
-import { sampleOf, type SoloReading } from '../../../src/shared/study-reading.js';
+import { sampleOf, soloSources, type SoloReading } from '../../../src/shared/study-reading.js';
 import { studyChapter, type StudyItem } from '../../../src/shared/writing-study.js';
 import { independentTurn, type IndependentTurn } from '../agents/isolated-turn.js';
 import { impressionSchema, readerLetter } from '../agents/reader-letter.js';
@@ -11,7 +11,7 @@ import { verifyPage } from './edited.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const soloSchema = z.object({
-  source: z.enum(['B', 'E']),
+  source: z.enum(soloSources),
   hash: digest,
   model: z.string(),
   effort: z.enum(['medium','high']),
@@ -29,12 +29,14 @@ const issue = '试读的原稿或读后感已变化，请核对存档。';
 
 export function checkLetters(item: StudyItem) {
   const seen = new Set<string>();
+  const readText = new Set<string>();
   for (const row of item.letters ?? []) {
     const {task,source,hash,model,effort,response,responseHash,impression} = row;
     const sample = sampleOf(item, source);
-    if (item.brief.series || seen.has(source) || !sample?.text || sample.hash !== hash ||
+    if (item.brief.series || seen.has(source) || !sample?.text || readText.has(sample.text) || sample.hash !== hash ||
         sample.model !== model || sample.effort !== effort) throw Error(issue);
     seen.add(source);
+    readText.add(sample.text);
     const reader = readerLetter(sample.text);
     if (task.inputHash !== hashText(reader.prompt) ||
         (response === undefined ? responseHash !== undefined : responseHash !== hashText(response))) throw Error(issue);
@@ -60,7 +62,8 @@ type Order = Pick<IndependentTurn, 'adapter' | 'base' | 'signal' | 'model' | 'ef
  * prior ballots stay outside the model's input. */
 export async function readAlone({ item, source, hash, save, ...opt }: Order) {
   const sample = sampleOf(item, source);
-  if (item.letters?.some(r => r.source === source) || item.brief.series || !sample?.step ||
+  if (!sample?.step || item.brief.series ||
+      item.letters?.some(r => r.source === source || sampleOf(item,r.source)?.text === sample.text) ||
       sample.hash !== hash || sample.model !== opt.model || sample.effort !== opt.effort) throw Error(issue);
   const path = studyChapter(item.brief).path;
   const reader = readerLetter(sample.text);

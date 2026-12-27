@@ -1,4 +1,4 @@
-import { invalidBallot, pairings, pairOf, passConflict, readingPasses, sampleOf, type Pairing } from './study-reading.js';
+import { invalidBallot, pairings, pairOf, passConflict, readingPasses, sampleOf, type Pairing, type SoloReading } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -26,7 +26,11 @@ export const batchTitles = {
   original: '盲读 · 通用直写与深写初稿、原版与新初稿、原版与审改',
   editions: '盲读 · 两版定稿换序两读、两版初稿、直写与深写初稿',
   native: '盲读 · 原生客户端与审改换序两读、两边初稿',
+  nativeFree: '盲读 · 原生客户端与通读自修换序两读、两边初稿',
+  nativeLife: '盲读 · 原生客户端与场外往事换序两读、两边初稿',
   letters: '单章试读 · 通用深写和审改各请一位新读者',
+  freeLetters: '单章试读 · 通用深写和通读自修各请一位新读者',
+  lifeLetters: '单章试读 · 通用深写和场外往事各请一位新读者',
   selfEdit: '通读自修 · 沿用同一份助手初稿',
   sketch: '读编辑试笔再自修 · 沿用同一份助手初稿',
   sketchReadings: '盲读 · 看过试笔的定稿和通读自修、审改、通用深写各换序两读',
@@ -80,6 +84,8 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   original: ['direct', 'version', 'whole'],
   editions: ['edition', 'version', 'direct'],
   native: ['native', 'nativeInitial'],
+  nativeFree: ['nativeFree', 'nativeInitial'],
+  nativeLife: ['nativeLife', 'nativeLifeInitial'],
   technique: ['craft', 'format', 'routes'],
   knowledge: ['preference', 'memory'],
   contextReading: ['preference', 'memory', 'preferenceAlone', 'memoryAlone'],
@@ -97,7 +103,15 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   milestones: ['main'],
 };
 export type Assignment = { item: StudyItem } & ({ method: Method; splitDelivery?: boolean } | { pairing: Pairing } |
-  { solo: 'B' | 'E'; hash: string });
+  { solo: SoloReading['source']; hash: string });
+
+const singlePairs = {
+  letters: 'main',
+  freeLetters: 'freeMain',
+  lifeLetters: 'offstageMain',
+} as const;
+export const isLetterBatch = (name: BatchName): name is keyof typeof singlePairs =>
+  Object.hasOwn(singlePairs, name);
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
   name: BatchName;
   manifest: string[];
@@ -182,15 +196,18 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     Error('请先单独核对第 ' + item.brief.number + ' 篇。运行条件不一致、缺稿或有中断时不能整批重试。');
   for (const [i, item] of rows.entries()) {
     const { brief } = item;
-    if (name === 'letters') {
+    if (isLetterBatch(name)) {
       if (brief.series) throw Error('单独试读请选非连载的独立篇，读者只看这一章。');
-      const pair = pairOf(item,'main');
+      const key = singlePairs[name];
+      const pair = pairOf(item,key);
       if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
-      const order = i % 2 ? ['E', 'B'] as const : ['B', 'E'] as const;
-      for (const solo of order) {
-        if (item.letters?.some(r => r.source === solo)) continue;
-        if (solo === 'E' && pair[0].text === pair[1].text) continue;
-        jobs.push({item, solo, hash: pair[solo === 'B' ? 0 : 1].hash});
+      // A reader judges exactly the visible prose. Count the same prose only
+      // once even across separate batches, including an unanswered attempt.
+      const seen = new Set(item.letters?.map(r => sampleOf(item,r.source)?.text));
+      for (const side of i % 2 ? [1,0] as const : [0,1] as const) {
+        const solo = pairings[key][side];
+        if ((side === 1 && pair[0].text === pair[1].text) || seen.has(pair[side].text)) continue;
+        jobs.push({item, solo, hash: pair[side].hash});
         maximum++;
       }
     }

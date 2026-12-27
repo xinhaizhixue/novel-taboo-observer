@@ -63,6 +63,9 @@ export const pairings = {
   upgrade: ['previous', 'D'],
   native: ['N', 'E'],
   nativeInitial: ['N0', 'D'],
+  nativeFree: ['N', 'freeEdit'],
+  nativeLife: ['N', 'offstage'],
+  nativeLifeInitial: ['N0', 'offstageDraft'],
   craft: ['noSkills', 'D'],
   scene: ['noSkills', 'sceneOnly'],
   narrow: ['sceneOnly', 'D'],
@@ -137,7 +140,7 @@ export function readingPasses(key: Pairing, version?: string) {
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'freeSwapped', 'craft', 'scene', 'narrow', 'edition',
     'sketchFree', 'sketchPath', 'sketchMain',
     'arcFree', 'arcMain', 'arcSketch',
-    'offstageMain', 'offstageFree', 'offstageFirst',
+    'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }
@@ -161,8 +164,9 @@ export type Impression = Pick<Assessment, 'follow' | 'fatigue'> & {
   quote: string;
   letter: string;
 };
+export const soloSources = ['B', 'E', 'freeEdit', 'offstage'] as const;
 export interface SoloReading {
-  source: 'B' | 'E';
+  source: (typeof soloSources)[number];
   hash: string;
   model: string;
   effort: StudyAttempt['effort'];
