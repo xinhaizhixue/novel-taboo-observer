@@ -1,4 +1,5 @@
 import { Select } from '../Select';
+import { duration } from '../../lib/format';
 import { isOpeningExperiment, maySplitDelivery } from '../../shared/writing-study';
 import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -145,7 +146,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
       return api.state(book?.id);
     });
   };
-  const current = book?.items.find((x) => x.attempts.some((a) => a.state === 'running'));
+  const current = work?.id === book?.id && work && !work.judging
+    ? book?.items.find(x => x.attempts.some(a => a.state === 'running'))
+    : undefined;
+  const active = current?.attempts.find(a => a.state === 'running');
+  const ongoing = active?.steps.find(step => step.task.state === 'running')?.task;
+  // The existing batch refresh also updates this clock. Don't time a reused or finished call.
+  const elapsed = ongoing && !ongoing.endedAt ? Date.now() - Date.parse(ongoing.startedAt) : NaN;
   const disabled = !!work || busy;
   return (
     <main className="study">
@@ -233,7 +240,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       <b>
                         {n}　{row.brief.title}
                       </b>
-                      <small>{a ? (readingQuestions(a).length ? '已读待核对' : stateLabel[a.state]) : '待试写'}</small>
+                      <small>{row === current && active && active.method !== chosen
+                        ? '另一组进行中'
+                        : a ? (readingQuestions(a).length ? '已读待核对' : stateLabel[a.state]) : '待试写'}</small>
                     </button>
                   );
                 })}
@@ -313,8 +322,14 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : work ? (
                     <div className="study-row" role="status">
                       <strong>
-                        {work.judging || [current?.brief.title,work.method&&methodLabels[work.method],current?.attempts.at(-1)?.stage].filter(Boolean).join(' · ')} · 另有 {work.remaining} 项
+                        {work.judging || [
+                          current && current.brief.number + '　' + current.brief.title,
+                          active ? methodLabels[active.method] : work.method && methodLabels[work.method],
+                          active?.stage,
+                        ].filter(Boolean).join(' · ')} · 另有 {work.remaining} 项
                       </strong>
+                      {Number.isFinite(elapsed) && elapsed >= 0 &&
+                        <span aria-live="off">本步已用 {duration(elapsed / 1000)}</span>}
                       <button disabled={work.stopping} onClick={() => stop(true)}>
                         {work.stopping ? '正在收尾' : '本项后暂停'}
                       </button>

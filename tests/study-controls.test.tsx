@@ -468,6 +468,29 @@ it('等正文时可看已经发出的两次请求，旧批中断后不再说等�
   expect(holder.textContent).not.toMatch(/等待中|进行中|已交付/);
 });
 
+it('交错写作时标出另一组正在写的篇号，计时不跟随查阅的旧稿', async () => {
+  const book = single();
+  const start = new Date(Date.now() - 125000).toISOString();
+  book.items[0].attempts.push({
+    id: 'b', method: 'B', briefHash: 'sha', model: 'test', effort: 'high', state: 'running',
+    started: start, stage: '通读', steps: [
+      { stage: '通读', task: { id: 'live', role: 'observer', startedAt: start, state: 'running' } },
+    ],
+  }, {
+    id: 'd', method: 'D', briefHash: 'sha', model: 'test', effort: 'high', state: 'completed',
+    started: new Date().toISOString(), stage: '完成', steps: [],
+  });
+  const s: StudyStatus = {
+    books: [{ id: book.id, title: book.title, created: book.created }], book, available: ['D','B'],
+    work: { id: book.id, remaining: 3, stopping: false, method: 'B' },
+  };
+  const api = { state: async () => s } as unknown as StudyApi;
+  await act(async () => root.render(<Workshop api={api} workspace={null} />));
+  expect(holder.querySelector('nav[aria-label="试写篇目"] small')?.textContent).toBe('另一组进行中');
+  expect(holder.textContent).toContain('01　临时 · 通用深写 · 通读 · 另有 3 项');
+  expect(holder.textContent).toContain('本步已用 2 分');
+});
+
 it('查看冻结稿时发起其他批次，也能暂停并隐藏初稿，全文可逐段浏览', async () => {
   const book = single();
   const text = '段落甲。\n\n　段落乙。\n';
