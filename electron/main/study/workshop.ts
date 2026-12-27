@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   methodLabels,
   studyMethods,
+  usesAssistantDraft,
   reuseDraft,
   type Method,
   type StudyApi,
@@ -78,6 +79,7 @@ export const availableMethods: Method[] = [
   'noMemory',
   'noNotes',
   'freeEdit',
+  'sketchEdit',
   'revisit',
   'mapDraft',
   ...openingExperiments,
@@ -85,7 +87,7 @@ export const availableMethods: Method[] = [
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
-  if (context.attempt.method === 'freeEdit') return editDraft(context);
+  if (context.attempt.method === 'freeEdit' || context.attempt.method === 'sketchEdit') return editDraft(context);
   if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'E')
@@ -176,7 +178,7 @@ export class WritingWorkshop implements StudyApi {
       if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
       checkOrder(book, rows, order);
       for (const row of rows) {
-        if (order.method === 'freeEdit' || (order.method === 'E' && reuseDraft(row.brief)))
+        if (usesAssistantDraft(row.brief, order.method))
           sourceDraft(row, order.model, order.effort);
         if (
           ((order.method === 'noPreference' || order.method === 'noNotes') && !row.brief.preference) ||
@@ -228,7 +230,7 @@ export class WritingWorkshop implements StudyApi {
         throw Error('计划或存稿已变，请重新预览。');
       for (const method of new Set(jobs.flatMap((job) => ('method' in job ? [job.method] : [])))) {
         const rows = jobs.filter((job) => 'method' in job && job.method === method).map((job) => job.item);
-        if (order.name === 'selfEdit')
+        if (order.name === 'selfEdit' || order.name === 'sketch')
           for (const item of rows) sourceDraft(item, order.model, order.effort);
         if (!availableMethods.includes(method)) throw Error('当前版本不能执行此组合。');
         checkOrder(book, rows, { ...order, method, numbers: rows.map((row) => row.brief.number) });
@@ -341,7 +343,7 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (['B', 'E', 'freeEdit', 'revisit'].includes(method) || isOpeningExperiment(method)) &&
+          (['B', 'E', 'freeEdit', 'sketchEdit', 'revisit'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )

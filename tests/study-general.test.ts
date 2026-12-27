@@ -481,6 +481,54 @@ it.each(['通过', '拦截', '未改'] as const)('通读自修只用同一初稿
   await expect(launch('freeEdit', true)).rejects.toThrow('重抽');
 });
 
+it.each(['试改', '不改', '存疑', '原句在范围外'])('试笔必须从同一助手初稿另存，编辑的信不进两稿复核 · %s', async state => {
+  const { pairOf, sampleOf, readingPasses } = await import('../src/shared/study-reading');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { calls, launch, service, id } = await fixture((n, prompt) => {
+    if (n === 1) return firstDraft;
+    if (n === 2) return report();
+    if (n === 3) return '改句。';
+    if (n === 4) return report();
+    if (n === 5) return JSON.stringify({ reading: '那一下还没看到', anchor: state === '原句在范围外' ? '前缀' : '改句。', sample: '单写一笔。' });
+    if (n === 6) return state === '不改' ? '改句。' : '再看一眼。';
+    const risk = state === '存疑' ? '关系有疑问' : '';
+    return prompt.indexOf('再看一眼。') < prompt.indexOf('改句。')
+      ? vote('再看一眼。', '改句。', 'left', risk) : vote('改句。', '再看一眼。', 'right', risk);
+  });
+  const plan = async () => batchPlan((await service.state(id)).book!, 'sketch', 'mock', 'medium');
+  await expect(plan()).rejects.toThrow('初稿');
+  await expect(launch('sketchEdit')).rejects.toThrow('相同模型');
+  const first = await launch('D');
+  await launch('E');
+  await launch('freeEdit');
+  expect((await plan()).maximum).toBe(3);
+  const done = await launch('sketchEdit');
+  expect(done.state, done.problem).toBe('completed');
+  expect(done.steps[0]).toMatchObject({ hash: first.finalHash, inherited: first.steps[0].task.id });
+  expect(done.steps[0].copy).not.toBe(first.steps[0].copy);
+  expect(done.steps[1].reviewedHash).toBe(first.finalHash);
+  expect(calls).toHaveLength(state === '不改' ? 6 : 7);
+  expect(calls[4].prompt).toContain('外部资料甲');
+  expect(calls[5].prompt).toContain('全章实计 6 个汉字');
+  expect(calls[5].prompt.includes('单写一笔')).toBe(state !== '原句在范围外');
+  expect(done.steps[2].text).toBe('# 第2章\n\n前缀' + (state === '不改' ? '改句。' : '再看一眼。') + '后缀');
+  if (state !== '不改') {
+    expect(calls[6].prompt).not.toMatch(/单写一笔|那一下还没看到|试笔/);
+    expect(done.steps[3].reviewedHash).toBe(done.finalHash);
+  }
+  expect(done.finalHash).toBe(['不改', '存疑'].includes(state) ? first.finalHash : done.steps[2].hash);
+  const item = (await service.state(id)).book!.items[0];
+  expect((await plan()).jobs).toHaveLength(0);
+  for (const key of ['sketchPath', 'sketchFree'] as const) {
+    expect(pairOf(item, key)?.[1].hash).toBe(done.finalHash);
+    expect(readingPasses(key)).toBe(2);
+  }
+  expect(readingPasses('sketchMain')).toBe(2);
+  item.attempts.at(-1)!.steps[0].inherited = 'other';
+  expect(sampleOf(item, 'sketchEdit')).toBeUndefined();
+  await expect(launch('sketchEdit', true)).rejects.toThrow('重抽');
+});
+
 it('通读自修预览按题交错，同稿与定稿换序、初稿单读，连载分线不能借用另一条线', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const { readingPasses } = await import('../src/shared/study-reading');
@@ -627,6 +675,38 @@ it('通读自修与原审改、通用和初稿按同一预览完整盲读，不�
     expect(turn.prompt).toContain('前文乙');
   }
 });
+it('按预览把试笔送给作者，三组定稿各换序两读，独立读者和复核都看不到试笔', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { service, id, calls } = await fixture((n, prompt) => {
+    if (n <= 6) return ['改句。', '{"revise":false,"reading":"普通组专属读感"}', firstDraft, report(), '改句。', report()][n - 1];
+    if (n === 7) return JSON.stringify({ reading: '读完停了好一会儿', anchor: '改句。', sample: '未入选的细部。' });
+    if (n === 8) return '另文。';
+    if (n === 9) return prompt.indexOf('另文。') < prompt.indexOf('改句。')
+      ? vote('另文。', '改句。') : vote('改句。', '另文。', 'right');
+    return decision(prompt);
+  });
+  const run = async (name: 'editExperiment' | 'sketch' | 'sketchReadings', maximum: number) => {
+    const plan = batchPlan((await service.state(id)).book!, name, 'mock', 'medium');
+    expect(plan.maximum).toBe(maximum);
+    await service.combine({ name, id, model: 'mock', effort: 'medium', observer: true, maximum, manifest: plan.manifest });
+    await service.idle();
+  };
+  await run('editExperiment', 10);
+  await run('sketch', 3);
+  await run('sketchReadings', 6);
+  expect(calls).toHaveLength(15);
+  expect(calls[7].prompt).toContain('未入选的细部');
+  for (const turn of calls.slice(8)) {
+    expect(turn.prompt).toContain('前文乙');
+    expect(turn.prompt).not.toMatch(/普通组专属读感|通读自修|试笔|未入选的细部|读完停了好一会儿|这条理由不会/);
+  }
+  const row = (await service.state(id)).book!.items[0];
+  expect(row.judgments?.map(j => [j.pairing, j.state, j.readings.length])).toEqual([
+    ['sketchFree', 'completed', 2], ['sketchPath', 'completed', 2], ['sketchMain', 'completed', 2],
+  ]);
+  for (const j of row.judgments!) expect(j.readings[0].side).not.toBe(j.readings[1].side);
+});
+
 it('审改复用同条件首次交稿，独立副本上试改并核对判断与最新保存版本', async () => {
   const { calls, launch } = await fixture((n, prompt) => {
     if (n === 1) return firstDraft;

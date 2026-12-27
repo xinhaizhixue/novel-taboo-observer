@@ -83,6 +83,9 @@ export const pairings = {
   freeMain: ['B', 'freeEdit'],
   freeInitial: ['D', 'freeEdit'],
   freeSwapped: ['D', 'freeEdit'],
+  sketchFree: ['freeEdit', 'sketchEdit'],
+  sketchPath: ['E', 'sketchEdit'],
+  sketchMain: ['B', 'sketchEdit'],
   freeCandidate: ['D', 'freeTrial'],
   rehearsed: ['B', 'rehearsal'],
   combined: ['B', 'duet'],
@@ -124,6 +127,7 @@ export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
   return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'freeSwapped', 'craft', 'scene', 'narrow', 'edition',
+    'sketchFree', 'sketchPath', 'sketchMain',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }
@@ -237,7 +241,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
       clone.copy === prior.copy || clone.text !== prior.text ||
       JSON.stringify(origin.priorChapters) !== JSON.stringify(attempt.priorChapters)) return;
   }
-  if (method === 'freeEdit') {
+  if (method === 'freeEdit' || method === 'sketchEdit') {
     const draft = item.attempts.find((a) => a.method === 'D' && a.state === 'completed' && a.briefHash === item.hash);
     const sourceStep = draft?.steps.find((s) => s.stage === '初稿');
     if (
@@ -261,7 +265,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
   if (pick && selection && step.hash !== (source === 'lead' ? selection.hash : selection.otherHash)) return;
   if (
-    ['B', 'E', 'freeEdit', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise'].includes(source) &&
+    ['B', 'E', 'freeEdit', 'sketchEdit', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise'].includes(source) &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;
@@ -280,7 +284,7 @@ export function pairOf(item: StudyItem, key: Pairing) {
   if (key === 'handover' && (!item.conversation?.map || item.conversation.ordinal !== 1)) return;
   const [first, second] = pairings[key].map((x) => sampleOf(item, x));
   if (!first?.text || !second?.text || first.model !== second.model || first.effort !== second.effort) return;
-  if (key === 'editPath') {
+  if (key === 'editPath' || key === 'sketchFree' || key === 'sketchPath') {
     const initial = (s: SampleText) => s.attempt?.steps.find((step) => step.stage === '初稿');
     const a = initial(first), b = initial(second);
     if (!a?.inherited || a.inherited !== b?.inherited || a.hash !== b.hash ||

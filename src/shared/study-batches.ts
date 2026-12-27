@@ -6,6 +6,7 @@ import {
   type StudyOrder,
   isOpeningExperiment,
   reuseDraft,
+  usesAssistantDraft,
   seriesEligible,
   studyReading,
 } from './writing-study.js';
@@ -27,6 +28,8 @@ export const batchTitles = {
   native: '盲读 · 原生客户端与审改换序两读、两边初稿',
   letters: '单章试读 · 通用深写和审改各请一位新读者',
   selfEdit: '通读自修 · 沿用同一份助手初稿',
+  sketch: '读编辑试笔再自修 · 沿用同一份助手初稿',
+  sketchReadings: '盲读 · 看过试笔的定稿和通读自修、审改、通用深写各换序两读',
   technique: '盲读 · 技法、交付、构思开关',
   knowledge: '盲读 · 偏好和原句记录开关',
   editExperiment: '试验 · 通用深写、助手初稿、审改与通读自修',
@@ -53,6 +56,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   core: ['B', 'D', 'E'],
   enhanced: ['D', 'E'],
   selfEdit: ['freeEdit'],
+  sketch: ['sketchEdit'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
   fourContexts: [...contextMethods],
@@ -74,6 +78,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   knowledge: ['preference', 'memory'],
   contextReading: ['preference', 'memory', 'preferenceAlone', 'memoryAlone'],
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
+  sketchReadings: ['sketchFree', 'sketchPath', 'sketchMain'],
   skillReadings: ['craft', 'scene', 'narrow'],
   afterwardReading: ['aftermath', 'aftermathBare'],
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
@@ -96,7 +101,7 @@ function writingCalls(row: StudyItem, m: Method) {
   if (m === 'A' || m === 'noLookup') return 1;
   if (m === 'freeEdit') return 2;
   if (isOpeningExperiment(m)) return 4;
-  if (m === 'E' && reuseDraft(b)) return 3;
+  if (m === 'sketchEdit' || (m === 'E' && reuseDraft(b))) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
   return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
 }
@@ -109,7 +114,7 @@ export const maxSerialLength = 30;
 // This is a preview. The main process also checks the original saved copy,
 // task state and hash before letting a revision reuse any prose.
 export function draftMissing(item: StudyItem, method: Method, model: string, effort: StudyOrder['effort']) {
-  return (method === 'freeEdit' || (method === 'E' && reuseDraft(item.brief))) &&
+  return usesAssistantDraft(item.brief, method) &&
     !item.attempts.some(a => a.method === 'D' && a.model === model && a.effort === effort &&
       a.state === 'completed' && a.finalHash && a.briefHash === item.hash);
 }
@@ -211,6 +216,8 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
+      if (name === 'sketch' && draftMissing(item, method, model, effort))
+        throw Error('请先用相同模型和推理力度完成第 ' + item.brief.number + ' 篇的助手初稿。');
       if (method === 'traceLookup' && !seriesEligible(brief, method)) throw Error('请选需补读的独立续写。');
       if (method === 'mapDraft' && (item.conversation?.turn.model !== model || item.conversation.turn.effort !== effort))
         throw Error('必须沿用同一模型和推理力度。');

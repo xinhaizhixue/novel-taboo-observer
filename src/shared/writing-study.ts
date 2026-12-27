@@ -143,6 +143,7 @@ export const studyMethods = [
   'D',
   'E',
   'freeEdit',
+  'sketchEdit',
   'revisit',
   'previous',
   'noSkills',
@@ -169,6 +170,7 @@ export const methodLabels: Record<Method, string> = {
   D: '写作助手初稿',
   E: '写作与审改',
   freeEdit: '试验 · 通读自修',
+  sketchEdit: '试验 · 读编辑试笔再自修',
   revisit: '另存复查 · 现稿待核对处',
   previous: '上轮交付初稿',
   noSkills: '试验 · 关闭写作技法',
@@ -362,6 +364,10 @@ export function studyReading(brief: WritingBrief) {
     fitAll: !long,
     budget: Math.min(80_000, Math.max(28_000, raw + 8_000)),
   };
+}
+
+export function usesAssistantDraft(brief: WritingBrief, method: Method) {
+  return method === 'freeEdit' || method === 'sketchEdit' || (method === 'E' && reuseDraft(brief));
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
