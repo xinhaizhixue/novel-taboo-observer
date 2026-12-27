@@ -86,6 +86,7 @@ export const pairings = {
   editPath: ['E', 'freeEdit'],
   revisited: ['E', 'revisit'],
   freeMain: ['B', 'freeEdit'],
+  reverseFree: ['B', 'freeEdit'],
   freeInitial: ['D', 'freeEdit'],
   freeSwapped: ['D', 'freeEdit'],
   sketchFree: ['freeEdit', 'sketchEdit'],
@@ -112,7 +113,13 @@ export const pairings = {
 export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
 export const pairingLabel = (key: Pairing) => pairings[key].map((k) => sampleLabels[k]).join(' / ') +
-  (key === 'freeSwapped' ? ' · 换序两读' : '');
+  (key === 'freeSwapped' ? ' · 换序两读' : key === 'reverseFree' ? ' · 位置检验，右稿在前' : '');
+
+/** This diagnostic reuses the original assignment and never replaces its votes. */
+export function positionBaseline(item: StudyItem) {
+  return item.judgments?.find(j => j.pairing === 'freeMain' && j.state === 'completed' &&
+    (j.identical || (j.readings.length === 2 && j.readings.every(r => r.task.promptVersion === 'paired-reader-5'))));
+}
 
 /** Choose before the first model response. Personal reading never locks a ballot. */
 export function passConflict(item: StudyItem, key: Pairing) {
@@ -137,7 +144,7 @@ export const readOnLabels = {
 export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
-  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'freeSwapped', 'craft', 'scene', 'narrow', 'edition',
+  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'reverseFree', 'freeSwapped', 'craft', 'scene', 'narrow', 'edition',
     'sketchFree', 'sketchPath', 'sketchMain',
     'arcFree', 'arcMain', 'arcSketch',
     'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',

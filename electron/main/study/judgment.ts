@@ -6,6 +6,7 @@ import { z } from 'zod';
 import {
   pairingKeys,
   passConflict,
+  positionBaseline,
   pairOf,
   readingPasses,
   sharedConversation,
@@ -22,7 +23,7 @@ import { stepRecord, studyChapter } from './copies.js';
 import { verifyPage } from './edited.js';
 import { withHistory } from './series.js';
 import { rawMaterials } from './manuscript.js';
-import { pairedReader, pairedReaderVersion, readVote } from './reader.js';
+import { pairedReader, rightFirstVersion, readVote } from './reader.js';
 
 const side = z.enum(['left', 'right']);
 const model = z.string().regex(/^[\w.][\w.-]{0,79}$/);
@@ -84,6 +85,7 @@ export function checkJudgments(item: StudyItem) {
     const pair = pairOf(item, trial.pairing);
     if (
       !pair || passConflict(item, trial.pairing) ||
+      (trial.pairing === 'reverseFree' && (!done.has('freeMain') || positionBaseline(item)?.firstSide !== trial.firstSide)) ||
       pair[0].model !== trial.model ||
       pair[0].effort !== trial.effort ||
       pair[0].hash !== trial.sourceHashes[0] ||
@@ -97,6 +99,7 @@ export function checkJudgments(item: StudyItem) {
     for (const [i, r] of trial.readings.entries()) {
       if (
         r.side !== (i ? opposite(trial.firstSide) : trial.firstSide) ||
+        (trial.pairing === 'reverseFree') !== (r.task.promptVersion === rightFirstVersion) ||
         (r.response !== undefined ? hashText(r.response) !== r.responseHash : !!(r.responseHash || r.vote))
       )
         throw Error(issue);
@@ -130,6 +133,7 @@ export function prepareJudging(book: StudyNotebook, order: ReadingOrder) {
   if (rows.length !== order.numbers.length) throw Error('请核对盲读篇目。');
   for (const item of rows) {
     if (passConflict(item, order.pairing)) throw Error('开始盲读后不能更改自修前后的阅读次数。');
+    if (order.pairing === 'reverseFree' && !positionBaseline(item)) throw Error('须先完成通用深写与通读自修的原两读。');
     const pair = pairOf(item, order.pairing);
     if (!pair || pair[0].model !== order.model || pair[0].effort !== order.effort)
       throw Error('未找到同一模型和推理力度、版本完整的两稿。');
@@ -198,13 +202,15 @@ export async function judgePair(job: Job) {
   const { pairing, model, effort } = order;
   const pair = pairOf(item, pairing)!;
   const prior = item.judgments?.filter((j) => j.pairing === pairing).at(-1);
+  const original = pairing === 'reverseFree' ? positionBaseline(item) : undefined;
+  if (pairing === 'reverseFree' && !original) throw Error('没有可供位置检验的原两读。');
   const record: Judgment = {
     id: uid('read'),
     model,
     effort,
     pairing,
     sourceHashes: [pair[0].hash, pair[1].hash],
-    firstSide: prior?.firstSide ?? (randomInt(2) ? 'left' : 'right'),
+    firstSide: prior?.firstSide ?? original?.firstSide ?? (randomInt(2) ? 'left' : 'right'),
     started: now(),
     state: 'running',
     readings: [],
@@ -230,7 +236,9 @@ export async function judgePair(job: Job) {
               sources[l] +
               '\n右稿的原始材料\n' +
               sources[r];
-        const reader = pairedReader(pair[l].text, pair[r].text, notes);
+        const reader = pairedReader(pair[l].text, pair[r].text, notes, !!original);
+        if (original && original.readings[i]?.task.inputHash !== hashText(pairedReader(pair[l].text, pair[r].text, notes).prompt))
+          throw Error('原两读的稿件或核对材料已变化，不能进行位置检验。');
         const existing = prior?.readings[i];
         if (existing?.task.state === 'completed' && existing.vote) {
           if (existing.task.inputHash !== hashText(reader.prompt)) throw Error('已读材料已变化，不能续评。');
@@ -248,7 +256,7 @@ export async function judgePair(job: Job) {
             model,
             effort,
             stage,
-            version: pairedReaderVersion,
+            version: reader.version,
             prompt: reader.prompt,
             schema: reader.schema,
           },

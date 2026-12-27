@@ -696,25 +696,49 @@ it.each(['distinct','same','bad'])('单章试读 %s 与两稿比较隔离，分�
 
 it('通读自修与原审改、通用和初稿按同一预览完整盲读，不泄露来源', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
+  const { checkJudgments, prepareJudging } = await import('../electron/main/study/judgment');
+  const restore = (p: string) =>
+    p.replace(/(右稿全文\n[\s\S]*?)\n\n(左稿全文\n[\s\S]*?)\n\n核对材料\n/, '$2\n\n$1\n\n核对材料\n');
   const { service, id, calls } = await fixture((n, prompt) => {
     if (n <= 5) return ['改句。', '{"revise":false,"reading":"普通组专属读感"}', firstDraft, report(), '另文。'][n - 1];
     if (n === 6) return prompt.indexOf('另文。') < prompt.indexOf('改句。')
       ? vote('另文。', '改句。') : vote('改句。', '另文。', 'right');
-    return decision(prompt);
+    return decision(restore(prompt));
   });
-  const batch = async (name: 'editExperiment' | 'editReadings', maximum: number) => {
+  const batch = async (name: 'editExperiment' | 'editReadings' | 'positionReading', maximum: number) => {
     const plan = batchPlan((await service.state(id)).book!, name, 'mock', 'medium');
     expect(plan.maximum).toBe(maximum);
     await service.combine({ name, id, model: 'mock', effort: 'medium', observer: true, maximum, manifest: plan.manifest });
     await service.idle();
   };
   await batch('editExperiment', 10);
+  const unjudged = (await service.state(id)).book!;
+  expect(() => batchPlan(unjudged, 'positionReading', 'mock', 'medium')).toThrow('原两读');
+  const req = { pairing: 'reverseFree', numbers: ['X'], id, model: 'mock', effort: 'medium', observer: true } as const;
+  expect(() => prepareJudging(unjudged, { ...req, numbers: ['X'] })).toThrow('原两读');
   await batch('editReadings', 5);
   const row = (await service.state(id)).book!.items[0];
   expect(row.judgments?.map(j => [j.pairing, j.state, j.readings.length])).toEqual([
     ['editPath', 'completed', 2], ['freeMain', 'completed', 2], ['freeInitial', 'completed', 1],
   ]);
   expect(calls).toHaveLength(11);
+  await batch('positionReading', 2);
+  const diagnosed = (await service.state(id)).book!;
+  const entries = diagnosed.items[0].judgments!;
+  expect(entries.slice(0, 3)).toEqual(row.judgments);
+  expect(entries[3]).toMatchObject({ pairing: 'reverseFree', firstSide: entries[1].firstSide, state: 'completed' });
+  expect(entries[3].sourceHashes).toEqual(entries[1].sourceHashes);
+  for (const [i, step] of entries[3].readings.entries()) {
+    const prompt = calls[11 + i].prompt;
+    expect(prompt.indexOf('右稿全文')).toBeLessThan(prompt.indexOf('左稿全文'));
+    expect(restore(prompt)).toEqual(calls[8 + i].prompt);
+    expect(step.vote).toEqual(entries[1].readings[i].vote);
+    expect(step.task.promptVersion).toBe('paired-reader-5-right-first');
+  }
+  expect(batchPlan(diagnosed, 'positionReading', 'mock', 'medium').maximum).toBe(0);
+  expect(() => prepareJudging(diagnosed, { ...req, numbers: ['X'], retry: true })).toThrow('重抽');
+  entries[3].readings[0].task.promptVersion = 'paired-reader-5';
+  expect(() => checkJudgments(diagnosed.items[0])).toThrow('评阅记录');
   const reread = (await service.state(id)).book!;
   reread.items[0].judgments!.at(-1)!.pairing = 'freeSwapped';
   expect(() => batchPlan(reread, 'editReadings', 'mock', 'medium')).toThrow(/阅读次数/);

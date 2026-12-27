@@ -1,4 +1,4 @@
-import { invalidBallot, pairings, pairOf, passConflict, readingPasses, sampleOf, type Pairing, type SoloReading } from './study-reading.js';
+import { invalidBallot, pairings, pairOf, passConflict, positionBaseline, readingPasses, sampleOf, type Pairing, type SoloReading } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -42,6 +42,7 @@ export const batchTitles = {
   knowledge: '盲读 · 偏好和原句记录开关',
   editExperiment: '试验 · 通用深写、助手初稿、审改与通读自修',
   editReadings: '盲读 · 通读自修与审改、通用深写各换序两读，初稿单读',
+  positionReading: '位置检验 · 通用深写与通读自修，右稿在前',
   skillTrial: '交错试写 · 原有技法、关技法、只按场景',
   skillReadings: '盲读 · 三种技法两两换序各读两次',
   afterward: '试写 · 人物接下来要办的事',
@@ -90,6 +91,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   knowledge: ['preference', 'memory'],
   contextReading: ['preference', 'memory', 'preferenceAlone', 'memoryAlone'],
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
+  positionReading: ['reverseFree'],
   sketchReadings: ['sketchFree', 'sketchPath', 'sketchMain'],
   arcReadings: ['arcFree', 'arcMain', 'arcSketch'],
   lifeReadings: ['offstageMain', 'offstageFree', 'freeMain', 'offstageFirst'],
@@ -265,6 +267,13 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     for (const item of rows) {
       if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
       if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
+      if (pairing === 'reverseFree' && !positionBaseline(item)) {
+        if (item.judgments?.some(j => j.pairing === 'freeMain' && invalidBallot(j))) {
+          invalid.push({ number: item.brief.number, pairing: 'freeMain' });
+          continue;
+        }
+        throw Error('第 ' + item.brief.number + ' 篇须先完成通用深写与通读自修的原两读。');
+      }
       if (name === 'contextReading' && missing.some(x => x.number === item.brief.number &&
         pairings[pairing].some(source => source === x.method))) {
         if (item.judgments?.some(j => j.pairing === pairing)) throw error(item);

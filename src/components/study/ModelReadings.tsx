@@ -13,6 +13,7 @@ import {
   swappedReading,
   pairOf,
   passConflict,
+  positionBaseline,
   readingPasses,
   readOnLabels,
   resultLabels,
@@ -41,6 +42,7 @@ export function JudgeControls({
 }) {
   const [pairing, setPairing] = useState<Pairing>('main');
   const canRead = (r: StudyItem) => {
+    if (pairing === 'reverseFree' && !positionBaseline(r)) return false;
     const match = pairOf(r, pairing);
     return match && match[0].model === model && match[0].effort === effort && !passConflict(r, pairing);
   };
@@ -94,6 +96,7 @@ export function JudgeControls({
           (passConflict(item, pairing)
             ? '本题已选另一种阅读次数，仍可个人盲读。'
             : '自修前后可单读或换序两读，开始模型盲读后不能改选。')}
+        {pairing === 'reverseFree' && '仅检验已完成原两读的篇目。先呈现右稿，另记结果，不改原票。'}
         {disabled && '请先核对上方审阅开关。'}
       </p>
     </details>
