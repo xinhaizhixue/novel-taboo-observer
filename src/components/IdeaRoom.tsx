@@ -174,9 +174,13 @@ export function IdeaRoom(props: Props) {
     return ()=>{dead=true;window.clearInterval(timer);};
   },[asking,pending]);
   useEffect(()=>{
-    if(page!=='talk'||!book)return;
-    const target=anchor ? log.current?.querySelector('[data-turn="'+anchor+'"]') : latest.current;
-    target?.scrollIntoView?.({block:'start'});
+    const panel = log.current;
+    if(page!=='talk' || !book || !panel) return;
+    const target = anchor
+      ? Array.from(panel.querySelectorAll<HTMLElement>('[data-turn]')).find(t => t.dataset.turn === anchor)
+      : latest.current;
+    // Scrolling the entire dialog hides the tabs and search on small screens.
+    if (target) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
   },[page,anchor,book?.turns.length,book?.working]);
   async function submit(action:IdeaAction) {
     if(!book||operation.current||book.working)return false;
@@ -345,41 +349,50 @@ export function IdeaRoom(props: Props) {
           compare={!study && props.shelf?.chapters.length ? compare : undefined}
           locate={id=>{showMore(book.turns.length);search('');locate(id);view('talk');}}/>
       </fieldset></div>}
-      {book && page==='write' && <fieldset disabled={active} className="idea-log idea-write">
-        <h3>想写到哪里？</h3>
-        {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
-        {book.turns.some(isPractice) && <small>讨论写法的问答和试笔只带上你标记过的文字。</small>}
-        {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
-        {book.turns.some(t=>t.excerpts) && <small>原句对读只带上你标记过的文字。</small>}
-        <label>这次的要求
-          <textarea aria-label="这次的写作要求" value={intent} rows={4} onChange={e=>instruction(e.target.value)}/>
-        </label>
-        {study && <small>多章请用单独一行 --- 分隔，先封存，之后再选择写法和审阅。</small>}
-        <div className="idea-row">
-          {study ? <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
-            : <CarryDiscussion book={book} mode={mode} set={v=>{selectMode(v);save(key+'.mode',v);}}/>}
-          {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</small>}
-          {packet && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
-            <small>长谈优先保留你的原话和这次提到的内容。请核对“就这么写”之类的回应还指不指得清，重要的话可以先标记。</small>}
+      {book && page==='write' && <>
+        <div className="idea-log idea-write" role="region" aria-label="写作要求和材料" tabIndex={0}>
+          <fieldset disabled={active}>
+            <h3>想写到哪里？</h3>
+            {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
+            {book.turns.some(isPractice) && <small>讨论写法的问答和试笔只带上你标记过的文字。</small>}
+            {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
+            {book.turns.some(t=>t.excerpts) && <small>原句对读只带上你标记过的文字。</small>}
+            <label>这次的要求
+              <textarea aria-label="这次的写作要求" value={intent} rows={4} onChange={e=>instruction(e.target.value)}/>
+            </label>
+            {study && <small>多章请用单独一行 --- 分隔，先封存，之后再选择写法和审阅。</small>}
+            <div className="idea-row">
+              {study ? <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
+                : <CarryDiscussion book={book} mode={mode} set={v=>{selectMode(v);save(key+'.mode',v);}}/>}
+              {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</small>}
+              {packet && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
+                <small>长谈优先保留你的原话和这次提到的内容。请核对“就这么写”之类的回应还指不指得清，重要的话可以先标记。</small>}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {packet && <>
+              <IdeaPreview title="预览会送出的材料" text={packet.text} empty="只用本次的写作要求。"
+                recall={study ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision,mode])} term={term}
+                  outgoing={packet.text} book={book} mark={mark}/>}
+                hint="这里只列出将随要求一起带过去的讨论和标记。"/>
+              {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
+              {props.onPlan && packet.text && <small>{packet.oneTime.length ?
+                '单次标记只用于写作。想先推演全书，请先暂停这类标记。' :
+                '推演全书也会带上你填的要求和这里的材料。到下一页核对后再发送。'}</small>}
+              <p>{study?'每条要求会单独保留。':'要求和选中的讨论会放到本章的“未发送的文字”。打开本机暂存后可跨重启找回。发送前请核对范围，随任务保存的要求可能进入作品记录。'}</p>
+            </>}
+          </fieldset>
         </div>
-        {error && <p role="alert">{error}</p>}
-        {packet && <>
-          <IdeaPreview title="预览会送出的材料" text={packet.text} empty="只用本次的写作要求。"
-            recall={study ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision,mode])} term={term}
-              outgoing={packet.text} book={book} mark={mark}/>}
-            hint="这里只列出将随要求一起带过去的讨论和标记。"/>
-          {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
-          {props.onPlan && packet.text && <small>{packet.oneTime.length ?
-            '单次标记只用于写作。想先推演全书，请先暂停这类标记。' :
-            '推演全书也会带上你填的要求和这里的材料。到下一页核对后再发送。'}</small>}
-          <p>现在只准备材料，不调用助手。{study?'每条要求会单独保留。':'要求和选中的讨论会放到本章的“未发送的文字”。打开本机暂存后可跨重启找回。发送前请核对范围，随任务保存的要求可能进入作品记录。'}</p>
-          <div className="idea-row">
-            <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
-            {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}
-            {props.onPlan && <button disabled={!packet.text || !!packet.oneTime.length} onClick={()=>void prepare(packet,true)}>带去推演全书方向</button>}
-          </div>
-        </>}
-      </fieldset>}
+        {packet && (
+          <fieldset disabled={active} className="idea-actions">
+            <div className="idea-row">
+              <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
+              {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}
+              {props.onPlan && <button disabled={!packet.text || !!packet.oneTime.length} onClick={()=>void prepare(packet,true)}>带去推演全书方向</button>}
+              <small>现在只准备材料，不调用助手。</small>
+            </div>
+          </fieldset>
+        )}
+      </>}
     </section>
     {book && beside && !study && props.shelf &&
       <ReadBesideIdea pin={beside} book={book} shelf={props.shelf} close={()=>compare(undefined)}

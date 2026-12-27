@@ -31,6 +31,8 @@ import { WritingHome } from '../../src/components/WritingHome';
 import { DirectionPanel } from '../../src/components/DirectionPanel';
 import { StoryPanel } from '../../src/components/StoryPanel';
 import { ReviewPanel } from '../../src/components/ReviewPanel';
+import { IdeaRoom } from '../../src/components/IdeaRoom';
+import type { IdeaState } from '../../src/shared/ideas';
 import { TasksPanel } from '../../src/components/TasksPanel';
 import { ModelDialog } from '../../src/components/AgentModelSettings';
 import { RoundComparison } from '../../src/components/RoundComparison';
@@ -220,6 +222,15 @@ async function render() {
   report.status = 'findings';
   report.summary = '来信勾起对母亲的记忆，封口的印记让他迟疑。女孩第一句话的位置还可以想一想。';
   project.reviews = [report];
+  if (scene === 'review-questions') {
+    const reading = report.coldReading!.readings[0];
+    const quote = '顾临川送完最后一单';
+    reading.frictions.push({ quote, difficulty: '他把信送给谁了？', suggestion: '说明最后一单送的是别的东西。' });
+    report.coldResolutions = [{
+      filePath: file.path, quote, decision: 'dismiss', reason: '信是他送完货才看见的。',
+      evidence: [{ filePath: file.path, quote: reading.quote }],
+    }];
+  }
   if (scene === 'review-impression') {
     const reading = report.coldReading!.readings[0];
     reading.understanding = '临收工才发现的信，收件人是自己。我想知道他为什么迟迟不拆。';
@@ -760,6 +771,7 @@ async function render() {
     'review-batch': ['review', review],
     'review-citation': ['review', review],
     'review-impression': ['review', review],
+    'review-questions': ['review', review],
     'review-old-proof': ['review', review],
     'author-return': ['review', review],
     versions: ['git', <GitPanel {...common} />],
@@ -813,7 +825,30 @@ async function render() {
   const quote = '信封被雨淋得发软，';
   const startOfQuote = buffer.content.indexOf(quote);
   if (scene === 'reading-choice' && startOfQuote < 0) throw new Error('Missing quote in sample');
+  const letter = '车筐里还有一封没送掉的信。';
+  const ideas: IdeaState = {
+    revision: 'sample',
+    turns: [
+      ['我只有最后一幕，前面怎么写？', letter + '他想带回去，又怕母亲看见。'],
+      ['要是他自己写的呢？', '他看了一眼落款，去找那天收信的人。'],
+      ['还是想看他回家吃饭。', letter + '我也想跟他回去看一看。'],
+    ].map(([author, reply], index) => ({
+      id: 'sample' + index, at: '2026-01-01T12:34:00Z', author, angle: 'talk',
+      answer: { reply, clues: [{ kind: 'gap', text: '他怕母亲看见什么？' }] },
+    })),
+    pins: [{ id: 'p1', turn: 'sample0', source: 'reply', quote: letter, reason: '想看看他会不会拆开。',
+      kind: 'love', scope: 'book', person: '', paused: false }],
+  };
+  const discussion = (
+    <IdeaRoom scope={viewScope(project)} name="寄信人" model="model" effort="high"
+      api={{ read: async () => ideas, change: forbidden, stop: forbidden }}
+      onPlan={forbidden} onPrepare={forbidden} onOwn={forbidden} onClose={forbidden}
+      passage="顾临川送完最后一单" shelf={{ chapters: [file.path], read: forbidden }} />
+  );
   const dialog: Partial<Record<Scene, ReactNode>> = {
+    'idea-discuss': discussion,
+    'idea-notes': discussion,
+    'idea-prepare': discussion,
     'next-chapter':scene==='next-chapter'?<CreateFileDialog request={{category:'manuscript',name:'第一卷/第十三章',submitting:false,epoch:1,error:'',continuation:{from:'manuscript/第一卷/第十二章.md',note:'从等信的人看见湿脚印开始，先别拆开信封。',carry:true}}} update={forbidden} submit={forbidden} close={forbidden}/>:null,
     'passage-inquiry': scene==='passage-inquiry'? <PassageInquiry
      inquiry={prepareInquiry(buffer,{filePath:file.path,hash:draft.hash,start:startOfQuote,end:startOfQuote+quote.length,quote},'读到这里时，会觉得这封信像是刚被人放进去的吗？')}
@@ -1074,6 +1109,10 @@ async function render() {
     versions: '.diff-toolbar',
     feedback: '.feedback-desk',
     'review-impression': '.review-scene-map > .disclosure-trigger',
+    'review-questions': '.review-questions > .disclosure-trigger',
+    'idea-discuss': '.idea-log [data-turn="sample2"]',
+    'idea-notes': '.idea-log [data-turn="sample2"]',
+    'idea-prepare': '.idea-log [data-turn="sample2"]',
     'review-old-proof': '.feedback-desk .past-proof > .disclosure-trigger',
     compare: '.round-changes',
     'compare-read': '.round-read',
@@ -1154,7 +1193,49 @@ async function render() {
   }
   if (scene==='assistant-missing' && !document.querySelector('.run-agent[disabled]'))
     throw new Error('Missing selected chapter must prevent a send');
-  if (scene === 'review-impression' || scene === 'review-old-proof' || scene === 'assistant-reply') {
+  if (scene.startsWith('idea-')) {
+    await later();
+    const panel = document.querySelector<HTMLElement>('.idea-room')!;
+    const nav = panel.querySelector<HTMLElement>('nav')!.getBoundingClientRect();
+    const search = panel.querySelector<HTMLElement>('input[type=search]')!.getBoundingClientRect();
+    const header = panel.closest('.modal')!.querySelector('header')!.getBoundingClientRect();
+    const latest = panel.querySelector<HTMLElement>('[data-turn="sample2"]')!.getBoundingClientRect();
+    const visible = panel.querySelector<HTMLElement>('.idea-log')!.getBoundingClientRect();
+    const send = panel.querySelector<HTMLButtonElement>('.idea-compose .primary')!.getBoundingClientRect();
+    const compose = panel.querySelector<HTMLElement>('.idea-compose')!.getBoundingClientRect();
+    if (nav.top < header.bottom - 1 || search.top < nav.bottom || send.bottom > Math.min(compose.bottom, innerHeight)
+      || latest.top >= visible.bottom || latest.bottom <= visible.top)
+      throw new Error('Discussion must keep the tabs, search, latest turn and send in view · ' + JSON.stringify({
+        header: header.bottom, nav: [nav.top, nav.bottom], search: search.top, send: send.bottom,
+        compose: compose.bottom, latest: [latest.top, latest.bottom], visible: [visible.top, visible.bottom],
+      }));
+  }
+  if (scene === 'idea-notes' || scene === 'idea-prepare') {
+    const notes = scene === 'idea-notes';
+    const tabs = document.querySelectorAll<HTMLButtonElement>('.idea-room nav button');
+    tabs[notes ? 1 : 2].click();
+    await later();
+    const content = document.querySelector<HTMLElement>(notes ? '.idea-again' : '.idea-write .idea-preview');
+    if (!content?.offsetWidth) throw new Error('Missing ' + scene);
+    if (!notes) {
+      const panel = document.querySelector<HTMLElement>('.idea-write')!;
+      const buttons = document.querySelector<HTMLElement>('.idea-actions')!;
+      const actions = buttons.getBoundingClientRect();
+      if (buttons.querySelectorAll('button').length !== 3 || actions.bottom > innerHeight
+        || actions.top < panel.getBoundingClientRect().bottom - 1 || actions.height < 20)
+        throw new Error('The writing options must stay visible below the preview');
+      panel.scrollTop = panel.scrollHeight;
+      await later();
+      const end = panel.querySelector(':scope > fieldset > p:last-child')!.getBoundingClientRect();
+      if (end.bottom > actions.top + 1 || end.height < 1)
+        throw new Error('Unreachable end of preview · ' + JSON.stringify({
+          height: panel.clientHeight, offset: panel.scrollTop, last: end.bottom, actions: actions.top,
+        }));
+      panel.scrollTop = 0;
+      await later();
+    }
+  }
+  if (scene === 'review-impression' || scene === 'review-questions' || scene === 'review-old-proof' || scene === 'assistant-reply') {
     const trigger = document.querySelector<HTMLButtonElement>(expected[scene]!)!;
     trigger.click();
     await later();
@@ -1167,6 +1248,13 @@ async function render() {
         filter: document.querySelector<HTMLSelectElement>('.feedback-desk select')?.value,
         group: trigger.closest('.past-feedback')?.querySelector('button')?.getAttribute('aria-expanded'),
       }));
+    if (scene === 'review-questions') {
+      const evidence = panel.querySelector<HTMLButtonElement>('article > .disclosure > button')!;
+      evidence.click();
+      await later();
+      if (!panel.querySelector<HTMLElement>('[data-evidence="counter-0-0"]')?.offsetWidth)
+        throw new Error('Missing supporting passage');
+    }
     trigger.scrollIntoView({ block: scene === 'assistant-reply' ? 'center' : 'start' });
     await later();
   }
