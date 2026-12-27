@@ -168,6 +168,33 @@ it('作品资料和记录用中文名区分，移动同时给出原位置和新�
   ).toBe('卷一 / 第一章.md → 卷二 / 第一章.md');
 });
 
+it.each(['相同', '有修改', '错章', '无法读取'])('两稿对照在拿到当前章之前不宣称零处改动 · %s', async situation => {
+  const path = 'manuscript/第一章.md';
+  const record = { id: 'pending', changedFiles: [path], state: 'completed' } as AgentTaskRecord;
+  let complete!: () => void;
+  const ready = new Promise<void>(resolve => { complete = resolve; });
+  vi.stubGlobal('workbench', { runVersions: async () => {
+    await ready;
+    if (situation === '无法读取') throw Error('这份稿子没有读到');
+    return { ...versions('最早。', situation === '相同' ? '最早。' : '后来。', situation === '错章' ? '其他.md' : path),
+      current: true, token: 'test' };
+  } });
+  await act(async () => root.render(<RoundComparison record={record}
+    view={{ projectRoot: '/test', projectId: 'p' }} onRestore={vi.fn()} onClose={vi.fn()} />));
+  const dialog = document.querySelector('[role=dialog]')!;
+  expect(dialog.textContent).toContain('正在读取两稿');
+  expect(dialog.textContent).not.toContain('处改动');
+  await act(async () => complete());
+  expect(dialog.textContent).not.toContain('正在读取两稿');
+  if (situation === '有修改') expect(dialog.textContent).toContain('共 1 处改动');
+  else if (situation === '相同') expect(dialog.textContent).toContain('共 0 处改动');
+  else {
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBeTruthy();
+    expect(dialog.textContent).not.toContain('处改动');
+  }
+  expect(dialog.textContent?.includes('恢复所选')).toBe(situation === '有修改');
+});
+
 it('顺读与完整对照只切换展示。选字不打勾，按段恢复及撤销精确保留其他句子', async () => {
   const path = 'manuscript/第一章.md';
   const record = { id: 't1', changedFiles: [path], state: 'completed' } as AgentTaskRecord;

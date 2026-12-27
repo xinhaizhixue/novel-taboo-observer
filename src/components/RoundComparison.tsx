@@ -57,7 +57,8 @@ export function RoundComparison({
   const [file, setFile] = useState(
     record.changedFiles.find((file) => comparisonReady(record, file)) ?? record.changedFiles[0]
   );
-  const [versions, setVersions] = useState<Awaited<ReturnType<WorkbenchApi['runVersions']>>>();
+  const [loaded, setVersions] = useState<Awaited<ReturnType<WorkbenchApi['runVersions']>>>();
+  const versions = loaded?.path === file ? loaded : undefined;
   const [restore, setRestore] = useState(new Set<number>());
   const [error, setError] = useState('');
   const [applied, setApplied] = useState('');
@@ -85,6 +86,7 @@ export function RoundComparison({
     void window.workbench
       .runVersions(record.id, file, view)
       .then((result) => {
+        if (result.path !== file) throw Error('两稿与当前章节不符，请重新打开对照。');
         if (!cancelled) setVersions(result);
       })
       .catch((cause) => {
@@ -132,7 +134,7 @@ export function RoundComparison({
             onChange={(e) => setFile(e.target.value)}
             entries={record.changedFiles.map((name) => ({ value: name, label: chapterLabel(name) }))}
           />
-          <span>共 {changed.length} 处改动</span>
+          {versions && <span>共 {changed.length} 处改动</span>}
           {!full && changed.length > 0 && parts.length > 1 && (
             <button
               className="round-read"
@@ -142,7 +144,7 @@ export function RoundComparison({
               {withContext ? '只看改动' : '顺读前后文'}
             </button>
           )}
-          <button disabled={busy} onClick={() => setFull(!full)}>
+          <button disabled={busy || !versions} onClick={() => setFull(!full)}>
             {full ? '按段选择' : '看完整对照'}
           </button>
         </div>
@@ -163,7 +165,7 @@ export function RoundComparison({
             {error}
           </p>
         )}
-        {!versions && !error && <p>正在读取两稿…</p>}
+        {!versions && !error && <p role="status">正在读取两稿…</p>}
         {versions &&
           (full ? (
             <VersionDiff versions={versions} />
@@ -195,7 +197,7 @@ export function RoundComparison({
             </div>
           ))}
         <div className="modal-actions">
-          {versions?.current && !full && !applied && (
+          {versions?.current && changed.length > 0 && !full && !applied && (
             <button
               disabled={busy}
               onClick={() => setRestore(new Set(restore.size === changed.length ? [] : changed))}
@@ -203,7 +205,7 @@ export function RoundComparison({
               {restore.size === changed.length ? '清空选择' : '全选改动'}
             </button>
           )}
-          {versions?.current && (!full || applied) && (
+          {versions?.current && changed.length > 0 && (!full || applied) && (
             <button
               ref={applyButton}
               className="primary"
