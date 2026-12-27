@@ -1,4 +1,5 @@
 import { characterEdges } from '../shared/prose-break';
+import { phraseLimit, searchableBody } from '../shared/prior-phrases';
 import type { EditorView } from '@codemirror/view';
 import { editorText, sourceSelection } from '../shared/text-position';
 import type { Passage } from '../shared/types';
@@ -10,7 +11,7 @@ import { sha256 } from './format';
 export async function selectedPassage(
   documents: Pick<DocumentSession, 'current' | 'save'>,
   editorRef: { readonly current: EditorView | null },
-  purpose: 'note' | 'writer' | 'read',
+  purpose: 'note' | 'writer' | 'read' | 'practice',
   notify: (message: string) => void
 ): Promise<Passage | undefined> {
   const source = documents.current;
@@ -41,6 +42,11 @@ export async function selectedPassage(
   }
   if (!range.quote.trim()) {
     notify('请先选择要看的文字。');
+    return;
+  }
+  if (purpose === 'practice' && (range.quote.length > phraseLimit ||
+      searchableBody(source.content).slice(range.start,range.end) !== range.quote)) {
+    notify('聊写法请只圈正文，避开章题和批注，最多 ' + phraseLimit + ' 个字符。');
     return;
   }
   if (purpose === 'note' && !(await documents.save())) return;

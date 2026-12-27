@@ -31,6 +31,7 @@
 .idea-pages { margin-bottom:6px; }
 .idea-return { padding:8px 12px; background:var(--paper); border-inline-start:2px solid var(--accent); }
 .idea-return p { margin:0 0 8px; }
+.idea-return .practice-quote {white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;font-family:var(--serif,serif);line-height:1.7}
 .idea-excerpts section { border-top:1px solid var(--line); padding-top:9px; }
 .idea-excerpts section p { font-family:var(--book-font); margin:6px 0 14px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .idea-excerpts mark { color:var(--caution); background:var(--caution-bg); }

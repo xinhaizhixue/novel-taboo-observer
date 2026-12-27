@@ -51,6 +51,7 @@ interface Props {
   prior?: { select(): Promise<Passage | undefined>; go(hit: Mention): void; compare?(refs:LineRef[]): void };
   onSave(): void;
   onAskSelection?(): void;
+  onPractice?(): void;
   onAnalyze(mode: 'manual' | 'selection'): void;
   onRecovery(): void;
   onTogglePreview(): void;
@@ -108,7 +109,9 @@ export function EditorWorkspace(props: Props) {
   const showTools = !find && !focusMode && manuscript && selection.length > 0 && !readOnly && !buffer.composing;
   const hasLookup = props.prior && props.notes && selection.length <= phraseLimit;
   const afterModes = selectionTools.length + (hasLookup ? 1 : 0);
-  const inspectIndex = afterModes + (props.onAskSelection ? 1 : 0);
+  const practice = selection.length <= phraseLimit ? props.onPractice : undefined;
+  const practiceIndex = afterModes + (props.onAskSelection ? 1 : 0);
+  const inspectIndex = practiceIndex + (practice ? 1 : 0);
   const tabAt = (index: number) => ((focus?.index ?? 0) === index ? 0 : -1);
   const prev = chapters[index - 1]?.path;
   const next = chapters[index + 1]?.path;
@@ -400,6 +403,16 @@ export function EditorWorkspace(props: Props) {
               onClick={props.onAskSelection}
             >
               问选段
+            </button>
+          )}
+          {practice && (
+            <button
+              tabIndex={tabAt(practiceIndex)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={practice}
+              title="把选段拿到讨论里，先看原句，再决定怎么问"
+            >
+              聊写法
             </button>
           )}
           <button

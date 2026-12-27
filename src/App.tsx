@@ -73,7 +73,7 @@ import { STORY_PLAN_TEMPLATE, storyPlanPath } from '@/shared/planning-audit';
 import { nextChapterName } from '@/shared/natural-sort';
 import type { AgentAdapterInfo, AgentEvent, AgentRole, AgentTaskRecord, ContextPack, CreativeTask, ImportPreview, StoryFact, ProjectFile, ProjectState, WritingMode, Settings, TrashSummary, TrashKind } from '@/shared/types';
 
-import { DraftProtectionError, DocumentSession, documentScope, sameDocumentScope, type BufferState } from '@/lib/document-session';
+import { DraftProtectionError, DocumentSession, documentScope, sameDocumentScope, sameDraft, type BufferState } from '@/lib/document-session';
 
 function existingStoryPlan(project: ProjectState): string | undefined {
   const target = storyPlanPath(project.manifest);
@@ -147,7 +147,8 @@ export default function App() {
   const [fileMove, setFileMove] = useState<(ProjectFile & {hash:string}) | null>(null);
   const [newWork, setNewWork] = useState<{ title: string; error: string; submitting: boolean } | null>(null);
   const [looseDraft,setLooseDraft]=useState<ImportPreview>();
-  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea;excerpts?:LineRef[]}>();
+  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea;excerpts?:LineRef[];
+    practice?:{source:BufferState;quote:string}}>();
   const opening=useRef(false);
   const [projectHub, setProjectHub] = useState<'home' | StartMode | null>(null);
 
@@ -765,8 +766,17 @@ export default function App() {
     setReadingChoice(undefined);
     return true;
   };
-  const selectedText=(purpose:'read'|'writer'|'note'='writer')=>
+  const selectedText=(purpose:'read'|'writer'|'note'|'practice'='writer')=>
     selectedPassage(documents,editorRef,purpose,text=>setNotice({kind:'info',text}));
+  const practiceWriting=async()=>{
+    const source=documents.current;
+    if(!source || !project || !sameDocumentScope(source,viewScope(project)) ||
+       !project.files.some(f=>f.category==='manuscript' && f.path===source.path))return;
+    const selected=await selectedText('practice');
+    if(!selected || projectSession.switching || !projectSession.owns(project) ||
+       !sameDraft(documents.current,source))return;
+    talk({owner:bookKey,chapter:source.path,practice:{source,quote:selected.quote}});
+  };
   const goToMatch=async(hit:SearchResult|Mention)=>{
     const epoch=projectSession.epoch;
     const before=editorRef.current;
@@ -927,6 +937,7 @@ export default function App() {
             try{await api.copyText(buffer.content);setNotice({kind:'info',text:'已复制编辑器里的内容。请粘贴到安全位置保留。'});}
             catch{setNotice({kind:'error',text:'复制失败，请手动选择并复制。'});}
           }}
+          onPractice={window.ideas ? practiceWriting : undefined}
           onAskSelection={()=>void askSelection()} prior={{select:()=>selectedText('read'),go:goToMatch,
             compare:window.ideas ? excerpts=>talk({owner:bookKey,chapter:buffer?.path,excerpts}) : undefined}}
           notes={{project,select:()=>selectedText('note'),saved:async(paid)=>{
@@ -1043,6 +1054,8 @@ export default function App() {
         api={window.ideas} name={project.manifest.title}
         direction={discussion.direction}
         excerpts={discussion.excerpts}
+        practice={discussion.practice ? (sameDraft(buffer,discussion.practice.source) && !buffer?.composing
+          ? discussion.practice.quote : null) : undefined}
         revisit={discussion.revisit}
         seed={discussion.seed || project.continueCard.goal?.description?.replace(/^让 Navigator 根据现有正文和计划提出建议。$/,'')}
         model={settings.agents.codexWriterModel}
@@ -1058,7 +1071,7 @@ export default function App() {
             return file;
           },
         }}
-        passage={buffer && !buffer.conflict && !buffer.composing && sameDocumentScope(buffer,viewScope(project)) &&
+        passage={!discussion.practice && buffer && !buffer.conflict && !buffer.composing && sameDocumentScope(buffer,viewScope(project)) &&
           project.files.some(f=>f.path===buffer.path && f.category==='manuscript') &&
           (!discussion.chapter || discussion.chapter===buffer.path) ? manuscriptBody(buffer.content).slice(-2800) : undefined}
         onClose={()=>talk(undefined)} onOwn={()=>returnToChapter(discussion.chapter)}

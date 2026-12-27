@@ -136,6 +136,53 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('从编辑器来聊写法，先看到原句，不把章尾、开书意图或未选的内容夹进问题',async()=>{
+  const {props,api}=fixture();
+  const quote='“再说一遍。”',tail='电话那头忽然没了声音。';
+  const open=(practice?:string|null)=>act(async()=>root.render(
+    <IdeaRoom {...props} scope={homeScope} practice={practice} passage={tail} seed="上次的全书想法"/>
+  ));
+  await open(quote);
+  expect(document.querySelector('.practice-quote')?.textContent).toBe(quote);
+  expect(value()).toBe('');
+  expect(localStorage.getItem(pendingKey(homeScope))).toBeNull();
+  expect(document.body.textContent).not.toContain('附上章尾');
+  await open(null);
+  expect(document.body.textContent).toContain('重新选择');
+  expect(document.body.textContent).not.toContain(quote);
+  await open(quote);
+  await put(room,'他还记得这句话吗？');
+  expect(localStorage.getItem(pendingKey(homeScope))).not.toContain(quote);
+  await click('放进问题，聊聊写法');
+  const author='他还记得这句话吗？\n\n我想聊的原文\n'+quote;
+  expect(value()).toBe(author);
+  expect(api.change).not.toHaveBeenCalled();
+  expect(openQuestion(localStorage.getItem(pendingKey(homeScope))!,undefined,'')).toMatchObject({input:author,angle:'learn'});
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledTimes(1);
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'ask',angle:'learn',author,model:'model',effort:'high'});
+  expect(value()).toBe('');
+  expect(localStorage.getItem(pendingKey(homeScope))).toBeNull();
+});
+it('只想先看选段，不会改写上次暂存的问题，太长也不擅自截掉作者的话',async()=>{
+  const {props,api}=fixture(),saved='问'.repeat(5998);
+  localStorage.setItem(pendingKey(homeScope),saved);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} practice="门关了。"/>));
+  expect(document.body.textContent).toContain('放不下了');
+  expect(value()).toBe(saved);
+  await click('不带这段');
+  expect(document.body.textContent).not.toContain('门关了。');
+  expect(localStorage.getItem(pendingKey(homeScope))).toBe(saved);
+  expect(api.change).not.toHaveBeenCalled();
+});
+it('普通入口准确说明会附上章尾，点击后只进问题，不发给搭档',async()=>{
+  const {props,api}=fixture();
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} passage="结尾。"/>));
+  expect(value()).toBe('');
+  await click('附上章尾 · 最多 2800 字符');
+  expect(value()).toBe('我想聊的原文\n结尾。');
+  expect(api.change).not.toHaveBeenCalled();
+});
 function lineReading() {
   const path='manuscript/第一章.md',hash='2'.repeat(64);
   const content='先走。<!--批注-->明天他又来。多说半句。';

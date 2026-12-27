@@ -37,8 +37,9 @@ type Props = {
   model: string;
   effort: 'high' | 'medium';
   outline?: Outline;
-  /** An explicit excerpt offered by the open editor, never attached automatically. */
+  /** End of the open chapter. Neither it nor a selected line is attached automatically. */
   passage?: string;
+  practice?: string | null;
   excerpts?: LineRef[];
   shelf?: DiscussionShelf;
   onClose(): void;
@@ -70,6 +71,10 @@ export function IdeaRoom(props: Props) {
   const [home,leave] = useState(()=>homeIdea(scope));
   const [question,setQuestion] = useState(()=>openQuestion(savedText(key), study ? undefined : props.direction, tryMiddle));
   const {input, angle, direction, pages, resume, checkRoute, broken} = question;
+  const [putAside, dismissPractice] = useState(false);
+  const fromEditor = !study && props.practice !== undefined;
+  const practiceInput = fromEditor && props.practice
+    ? (input ? input + '\n\n' : '') + '我想聊的原文\n' + props.practice : '';
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
   const [mode,selectMode] = useState<IdeaMode>(()=> study ? 'traces' : rememberMode(savedText(key+'.mode')));
   const [problem,fail] = useState('');
@@ -157,7 +162,7 @@ export function IdeaRoom(props: Props) {
         }
       }
       const seed=props.seed;
-      if(!b.turns.length && seed && !props.direction && !savedText(key))
+      if(!fromEditor && !b.turns.length && seed && !props.direction && !savedText(key))
         setQuestion(q=>({...q,input:seed}));
     }).catch(e=>{if(!dead)fail(errorMessage(e));});
     return ()=>{dead=true;};
@@ -318,13 +323,28 @@ export function IdeaRoom(props: Props) {
             }}>只读这一章，听听感受</button>
             <small>用一次 Codex 请求。只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
           </div>}
+          {fromEditor && !putAside && <div className="idea-return">
+            {practiceInput ? <>
+              <p>刚才圈的原文还没放进问题</p>
+              <blockquote className="practice-quote">{props.practice}</blockquote>
+              <div className="idea-row">
+                <button disabled={practiceInput.length>6000} onClick={()=>{
+                  edit({input:practiceInput,angle:'learn'});
+                  dismissPractice(true);
+                }}>放进问题，聊聊写法</button>
+                <button onClick={()=>dismissPractice(true)}>不带这段</button>
+              </div>
+              <small>{practiceInput.length>6000 ? '放不下了，请先缩短问题。' :
+                '原文会接在问题后，和问题一起暂存在本机。可以改好再发，原稿不动。'}</small>
+            </> : <p role="alert">选段所在的稿件有变化，请回到正文重新选择。</p>}
+          </div>}
           {angle==='learn' && <small>贴几句自己写的，或选读正文。搭档可以拿一处试笔说说得失，不动原稿。这轮问答可以接着聊，写作和推演全书只带你标记的字句。</small>}
           <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder={angle==='learn' ? '我写到这儿总想快点跳过去，这一段要多留一会儿吗？' : '我有个想法，还不知道能不能写成长篇……'}
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
             <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={angle=>edit({angle})}/>
-            {props.passage && <button disabled={input.length+props.passage.length+12>6000}
-              onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上眼前这段</button>}
+            {!fromEditor && props.passage && <button disabled={input.length+props.passage.length+12>6000}
+              onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
             <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
               ...(direction ? {direction} : {}),

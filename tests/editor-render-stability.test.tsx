@@ -365,6 +365,24 @@ it('保存后再记线索和查前文均绑定所选的原句。换选区、同�
   expect(notify).toHaveBeenCalledWith(expect.stringContaining('选区已变化'));
 });
 
+it('聊写法只拿圈中的可见原文，不能从章题或批注里截出同一句，也不触发保存', async () => {
+  const content='# 圆圈\n<!--圆圈-->圆圈。'+'啊'.repeat(181);
+  await render({ value:content });
+  const doc={path:'manuscript/1.md',content,editorId:1,version:1,state:'dirty',projectRoot:'/book',projectId:'project'} as BufferState;
+  const documents={current:doc,save:vi.fn(async()=>true)};
+  const pick=async (anchor:number,head:number)=>{
+    await act(async()=>view.dispatch({selection:{anchor,head}}));
+    return selectedPassage(documents,{current:view},'practice',vi.fn());
+  };
+  for (const start of [content.indexOf('圆圈'),content.indexOf('圆圈',5)])
+    expect(await pick(start,start+2)).toBeUndefined();
+  const start=content.lastIndexOf('圆圈');
+  expect(await pick(start,start+2)).toMatchObject({quote:'圆圈',start});
+  expect(await pick(start-1,start+2)).toBeUndefined();
+  expect(await pick(start,start+181)).toBeUndefined();
+  expect(documents.save).not.toHaveBeenCalled();
+});
+
 function clipboardEvent(plain: string | undefined, fallback = '') {
   const event = new Event('paste', { bubbles: true, cancelable: true });
   Object.defineProperty(event, 'clipboardData', {
