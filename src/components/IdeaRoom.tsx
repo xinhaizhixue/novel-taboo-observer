@@ -12,7 +12,7 @@ import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
 import { ReadBesideIdea } from './ReadBesideIdea';
 import { PracticeInChapter } from './PracticeInChapter';
-import { practiceInBook, type PracticePair } from '../shared/try-in-chapter';
+import { practiceInBook, practiceTradeoff, type PracticePair } from '../shared/try-in-chapter';
 import { IdeaPreview } from './IdeaPreview';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
@@ -84,7 +84,7 @@ export function IdeaRoom(props: Props) {
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
   const [beside,compare] = useState<Bookmark>();
-  const [practice, previewPractice] = useState<PracticePair>();
+  const [practice, previewPractice] = useState<{ pair: PracticePair; tradeoff?: string; revision: string }>();
   const [branch, tryPin] = useState('');
   const [unsentTry, recoverTry] = useState('');
   const [busy,lock] = useState(false);
@@ -287,7 +287,10 @@ export function IdeaRoom(props: Props) {
                   setLines(refs);view('excerpts');fail('');
                 } : undefined}/>
               {!study && props.shelf && practiceInBook(book, t) &&
-                <button onClick={() => previewPractice(practiceInBook(book, t))}>把试笔放回原章读</button>}
+                <button onClick={() => {
+                  const pair = practiceInBook(book, t);
+                  if (pair) previewPractice({ pair, tradeoff: practiceTradeoff(book,t), revision: book.revision });
+                }}>把试笔放回原章读</button>}
             </div>)}
           </fieldset>
         </div>
@@ -421,8 +424,13 @@ export function IdeaRoom(props: Props) {
       </>}
     </section>
     {book && practice && !study && props.shelf &&
-      <PracticeInChapter pair={practice} shelf={props.shelf} close={() => previewPractice(undefined)}
-        prepare={props.onReread}/>}
+      <PracticeInChapter pair={practice.pair} tradeoff={practice.tradeoff} shelf={props.shelf} close={() => previewPractice(undefined)}
+        prepare={props.onReread && (async pair => {
+          const current = await api.read(scope);
+          if (current.working || current.revision !== practice.revision)
+            throw Error('讨论已变动，请回去核对试笔和标记后再准备。');
+          await props.onReread!(pair);
+        })}/>}
     {book && beside && !study && props.shelf &&
       <ReadBesideIdea pin={beside} book={book} shelf={props.shelf} close={()=>compare(undefined)}
         prepare={pages.length || resume.length || active ? undefined : chapter=>{

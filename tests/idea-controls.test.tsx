@@ -175,6 +175,22 @@ it('试笔放回原章，点开只读，切换两次前后文不变。明确点�
   expect(props.onPrepare).not.toHaveBeenCalled();
   expect(shelf.read).toHaveBeenCalledOnce();
 });
+it('在原章读试笔时可另带得失，不冒充作者的要求，停用后不能带走旧讨论',async()=>{
+  const {api,render,pair,content,onReread}=spokenExample();
+  await render();
+  await click('把试笔放回原章读');
+  await click('换成试笔读');
+  const pick=document.querySelector<HTMLInputElement>('input[aria-label="也带上这段得失"]')!;
+  expect(pick.checked).toBe(false);
+  await act(async()=>pick.click());
+  await click('带这处去准备整章通读');
+  expect(onReread).toHaveBeenCalledWith({...pair,characters:content.length,tradeoff:'这一句有点怨。'});
+  vi.mocked(api.read).mockResolvedValue({...empty(),revision:'paused'});
+  await click('带这处去准备整章通读');
+  expect(document.body.textContent).toContain('讨论已变动');
+  expect(onReread).toHaveBeenCalledTimes(1);
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('试笔原章尚未保存或另有新版，仍可读讨论，不能套用或带去写作',async()=>{
   const {shelf,render,pair,content,onReread}=spokenExample();
   await render(pair.path);

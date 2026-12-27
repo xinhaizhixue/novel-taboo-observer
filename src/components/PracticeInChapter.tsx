@@ -5,14 +5,16 @@ import type { DiscussionShelf } from './IdeaPages';
 import { errorMessage } from '../lib/format';
 import { Modal } from './Modal';
 
-export function PracticeInChapter({ pair, shelf, close, prepare }: {
+export function PracticeInChapter({ pair, tradeoff, shelf, close, prepare }: {
   pair: PracticePair;
+  tradeoff?: string;
   shelf: DiscussionShelf;
   close(): void;
   prepare?(pair: PracticePair): Promise<void>;
 }) {
   const [page, show] = useState<ReturnType<typeof placePractice>>();
   const [trial, switchText] = useState(false);
+  const [include, choose] = useState(false);
   const [problem, report] = useState('');
   const [busy, lock] = useState(false);
   const marked = useRef<HTMLElement>(null);
@@ -50,11 +52,16 @@ export function PracticeInChapter({ pair, shelf, close, prepare }: {
             {page.before}<mark ref={marked}>{trial ? page.example : page.quote}</mark>{page.after}
           </p>
           {trial && prepare && <>
-            <small>把原句和试笔填入写作要求，不带其他讨论。到写作页确认后，写手可以改动整章，也可保留原稿。</small>
+            {tradeoff && <div className="practice-note">
+              <label><input type="checkbox" aria-label="也带上这段得失" checked={include} disabled={busy}
+                onChange={e=>choose(e.target.checked)}/> 也带上这段得失</label>
+              <p>{tradeoff}</p>
+            </div>}
+            <small>将带上原句、试笔{include && tradeoff ? '和这段得失' : ''}，不带其他讨论。到写作页确认后，写手可以改动整章，也可保留原稿。</small>
             <div className="idea-row">
               <button disabled={busy} onClick={async () => {
                 lock(true);
-                try { await prepare(pair); }
+                try { await prepare(include && tradeoff ? { ...pair, tradeoff } : pair); }
                 catch (e) { report(errorMessage(e)); }
                 finally { lock(false); }
               }}>带这处去准备整章通读</button>

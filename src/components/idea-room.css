@@ -87,6 +87,10 @@
 .beside-letters p {max-height:22vh;overflow:auto;margin:6px 0}
 .beside-idea [role=alert] {color:var(--danger)}
 .beside-idea .practice-page {max-height:45vh;overflow:auto;margin:0;padding:12px 18px;line-height:1.95;font-size:16px}
+.practice-note {padding:10px 14px;background:var(--paper-2);border-radius:8px}
+.practice-note label {display:flex;align-items:center;gap:7px}
+.practice-note input[type=checkbox] {width:auto;accent-color:var(--accent)}
+.practice-note p {margin:5px 0 0;max-height:14vh;overflow:auto;font-size:14px}
 .beside-idea button[aria-pressed=true] {color:var(--accent-2);border-color:var(--accent);background:var(--paper-2)}
 @media (max-height:670px) {
   .idea-room > nav { padding-block:5px; }

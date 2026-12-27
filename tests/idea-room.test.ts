@@ -11,7 +11,7 @@ import {
 } from '../src/shared/ideas';
 import { parseBriefs } from '../src/shared/writing-study';
 import { ideaPrompt, writingPractice } from '../electron/main/agents/idea-partner';
-import { practiceInBook, placePractice, practiceRequest } from '../src/shared/try-in-chapter';
+import { practiceInBook, practiceTradeoff, placePractice, practiceRequest } from '../src/shared/try-in-chapter';
 import { discussionWindow } from '../src/shared/discussion-window';
 import { readLines, readingBlocks, textOfLine, type LineRef } from '../src/shared/idea-lines';
 import { directionExcerpt } from '../src/shared/direction-notes';
@@ -50,6 +50,13 @@ it('作者练笔只送本次选读稿核对原句。后续可讨论，正文与�
   const pair=practiceInBook(again,t)!;
   expect(placePractice(pair,{path,hash,content:value})).toMatchObject({before:'',quote:lesson.quote,example:lesson.example});
   expect(practiceRequest(pair)).toContain(lesson.example);
+  const tradeoff=practiceTradeoff(again,t);
+  expect(tradeoff).toBe(lesson.change);
+  expect(practiceRequest(pair)).not.toContain(lesson.change);
+  expect(practiceRequest({...pair,tradeoff})).toContain(lesson.change);
+  const held={...again,pins:[mark(t,{quote:'早知道',paused:true})]};
+  expect(practiceInBook(held,t)?.example).toEqual(lesson.example);
+  expect(practiceTradeoff(held,t)).toBeUndefined();
   expect(practiceRequest(pair)).not.toMatch(/批注|雨天|这儿太急|他在等|接着下雨/);
   expect(practiceInBook(again,{...t,hidden:true})).toBeUndefined();
   expect(practiceInBook(again,{...t,problem:'未能核对'})).toBeUndefined();
