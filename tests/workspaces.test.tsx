@@ -2203,6 +2203,27 @@ it('保留整段时接受行尾换行，可一次选两句。预览和写入约�
   hasher.mockRestore();
 });
 
+it('新章分次默认关闭，按一次操作计费提示，发送后不沿用。已有正文不可再选',async()=>{
+  const runAgent=vi.fn().mockResolvedValue({id:'written',state:'running'});
+  const createContextPack=vi.fn().mockResolvedValue({id:'fresh',projectId:'a',workId:'one',items:[]});
+  window.workbench={runAgent,createContextPack} as unknown as WorkbenchApi;
+  const props={project:project(),settings:DEFAULT_SETTINGS,agents:[{id:'codex',available:true,name:'测试'}],
+    events:[],contextPack:null,preset:{nonce:77,role:'writer',objective:'续写',checkAfter:'full'},
+    onSave:vi.fn(async()=>true),onRefresh:vi.fn(),onContext:vi.fn(),onShowContext:vi.fn()};
+  const render=(content:string)=>act(async()=>root.render(createElement(AssistPanel,{...props,
+    buffer:{path:filePath,content,savedContent:content,version:2}} as never)));
+  const split=()=>[...host.querySelectorAll('label')].find(l=>l.textContent?.includes('分两次交一份初稿'))?.querySelector('input');
+  await render('# 第一章\n');
+  expect(split()?.checked).toBe(false);
+  await act(async()=>split()!.click());
+  expect(host.textContent).toContain('写作 2 次');
+  await act(async()=>host.querySelector<HTMLButtonElement>('.run-agent')!.click());
+  expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({twoPart:true}));
+  expect(split()?.checked).toBe(false);
+  await render('# 第一章\n\n新内容。');
+  expect(split()).toBeUndefined();
+});
+
 it('按当次预览提示全量章节，短句提示另选，材料变更即撤销', async () => {
   const book=project();
   const path='manuscript/二.md';

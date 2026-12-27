@@ -170,13 +170,14 @@ export class RunFiles {
     this.writes = this.writes.then(() => this.log.writeFile(data)).catch(() => {});
   };
 
-  async prepare(schema: unknown, cold = false) {
+  async prepare(schema: unknown, cold: boolean | 'opening' = false) {
     await this.check();
-    const root = path.join(this.directory, cold ? 'reading' : 'workspace');
+    const label = cold === 'opening' ? 'opening' : cold ? 'reading' : '';
+    const root = path.join(this.directory, label || 'workspace');
     await mkdir(root, { mode: 0o700 });
-    const outputPath = path.join(this.directory, cold ? 'reading.txt' : 'final.txt');
+    const outputPath = path.join(this.directory, (label || 'final') + '.txt');
     const schemaPath = schema
-      ? path.join(this.directory, cold ? 'reading-schema.json' : 'schema.json')
+      ? path.join(this.directory, label ? label + '-schema.json' : 'schema.json')
       : undefined;
     if (schemaPath) await writeJson(schemaPath, schema);
     return { root, outputPath, schemaPath };
@@ -187,15 +188,15 @@ export class RunFiles {
     this.closed = true;
     await this.writes;
     await this.log.close().catch(() => {});
-    // These two paths are temporary adapter handoffs, never the source of
+    // These paths are temporary adapter handoffs, never the source of
     // edits or review history. Leave all pre-existing runs untouched.
     try {
       await this.check();
     } catch {
       return;
     }
-    for (const name of ['final.txt', 'reading.txt'])
+    for (const name of ['final.txt', 'reading.txt', 'opening.txt'])
       await unlink(path.join(this.directory, name)).catch(() => {});
-    for (const name of ['reading', 'workspace']) await rmdir(path.join(this.directory, name)).catch(() => {});
+    for (const name of ['reading', 'workspace', 'opening']) await rmdir(path.join(this.directory, name)).catch(() => {});
   }
 }

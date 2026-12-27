@@ -5,6 +5,7 @@ const baseline = new Set([
   'before-writer',
   'after-writer',
   'revision-candidate',
+  'writer-opening',
   'before-round-restore',
   'before-history-restore',
   'before-conflict-resolution',

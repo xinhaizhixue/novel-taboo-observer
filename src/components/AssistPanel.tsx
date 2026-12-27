@@ -149,6 +149,7 @@ export function AssistPanel(props: Props) {
   const [writeResearch, setWriteResearch] = useState(false);
   const [showScope, setShowScope] = useState(false);
   const [extraReading, setExtraReading] = useState('');
+  const [splitScope, setSplitScope] = useState('');
   const [trackReading, track] = useState('');
   const [repeatScope, setRepeatScope] = useState('');
   const [compareScope, setCompareScope] = useState('');
@@ -325,6 +326,7 @@ export function AssistPanel(props: Props) {
   };
   const resetGrant = () => {
     setExtraReading('');
+    setSplitScope('');
     setCompareScope('');
     setSwitchedToAdvice(false);
     setConfirmWrite(false);
@@ -407,6 +409,13 @@ export function AssistPanel(props: Props) {
     return origin ? currentWritingIntent(origin.objective, true).trim() : '';
   }, [reread, canReread, chapter, records, project.manifest.activeWorkId, buffer]);
   const compareRevision = !!compareKey && (reread || compareScope === compareKey);
+  const splitKey = rereadTarget && buffer && mode==='continue' && !canReread && !passage && !onlyChapter &&
+    !preset?.parentRunId && adapter==='codex'
+    ? JSON.stringify([viewScope(project), chapter, preset?.nonce, buffer.version]) : '';
+  const twoPart = !!splitKey && splitScope===splitKey;
+  useEffect(()=>{
+    if (splitScope && splitScope!==splitKey) setSplitScope('');
+  }, [splitScope, splitKey]);
   useEffect(() => {
     if (compareScope && compareScope !== compareKey) setCompareScope('');
   }, [compareScope, compareKey]);
@@ -628,6 +637,7 @@ export function AssistPanel(props: Props) {
     reads,
     editedReferences,
     historyEnabled ? historyKey : '',
+    twoPart,
     followChanges,
     briefRepeats ? repeatKey : '',
     compareRevision,
@@ -841,6 +851,7 @@ export function AssistPanel(props: Props) {
           passage,
           contextPack: pack,
           compareRevision: compareRevision || undefined,
+          twoPart: twoPart || undefined,
           historyGrant: historyEnabled ? historyOptions.map(({filePath,hash})=>({filePath,hash})) : undefined,
           followChanges: followChanges || undefined,
           briefRepeats: briefRepeats || undefined,
@@ -1329,6 +1340,13 @@ export function AssistPanel(props: Props) {
               本次先匿名比较两稿。试改明确更好才替换，没采用的稿可到本地历史查看。
             </label>
           )}
+          {splitKey && (
+            <label className="check-line">
+              <input type="checkbox" checked={twoPart} disabled={busy}
+                onChange={e=>setSplitScope(e.target.checked ? splitKey : '')} />
+              本次分两次交一份初稿。长章常中断时可试。前段留在本地历史，整章写完才填入正文。
+            </label>
+          )}
           {historyOptions.length > 0 && (
             <label className="check-line">
               <input type="checkbox" checked={historyEnabled} disabled={busy}
@@ -1371,7 +1389,7 @@ export function AssistPanel(props: Props) {
                 </Select>
               </div>
               <small>
-                {compareRevision && checkAfter==='manual' ? '写作 1 次，不另行审阅' : reviewCost(checkAfter, writes.length)}
+                {compareRevision && checkAfter==='manual' ? '写作 1 次，不另行审阅' : reviewCost(checkAfter, writes.length,twoPart)}
                 {compareRevision && ' · 有试改时另用 1 次比较'}
                 {historyEnabled && ' · 另用 1 次补读'}
                 {checkAfter !== 'manual' && (

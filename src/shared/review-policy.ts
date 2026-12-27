@@ -62,11 +62,12 @@ export function previewSettingsChanged(pack: ContextPack | null, settings: Setti
   );
 }
 
-export function reviewCost(check: DeliveryCheck, count: number) {
-  if (check === 'manual') return '只调用写作助手，不自动送审';
-  if (check === 'changes') return '写作 1 次，局部检查 1 次';
-  if (check === 'reader') return '写作 1 次，读者试读本章 1 次';
-  return count > 1 ? '写作 1 次，精读每组 2 次，最多 ' + count + ' 组' : '写作 1 次，整章精读 2 次';
+export function reviewCost(check: DeliveryCheck, count: number, twoPart = false) {
+  const writing = twoPart ? '写作 2 次' : '写作 1 次';
+  if (check === 'manual') return twoPart ? writing+'，不自动送审' : '只调用写作助手，不自动送审';
+  if (check === 'changes') return writing+'，局部检查 1 次';
+  if (check === 'reader') return writing+'，读者试读本章 1 次';
+  return count > 1 ? writing+'，精读每组 2 次，最多 ' + count + ' 组' : writing+'，整章精读 2 次';
 }
 
 /** Actual completed calls only. An estimate of past latency, never a quote

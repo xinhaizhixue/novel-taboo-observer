@@ -21,6 +21,7 @@ const labels: Record<string, string> = {
   'before-writer': '助手动笔前',
   'after-writer': '助手交稿后',
   'revision-candidate': '独立比较前的试改',
+  'writer-opening': '分次写作的前段（未交稿）',
   'before-round-restore': '撤回本轮改动前',
   'before-history-restore': '恢复旧稿前',
   'merge-interrupted': '上次未完成的合并',

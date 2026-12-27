@@ -453,6 +453,8 @@ export interface ModelCall {
 }
 
 export interface AgentTaskRecord {
+  /** A local history entry only. It cannot serve as a Writer delivery or a review. */
+  openingSaved?: { hash: string; han: number; promptHash: string };
   revisionVerdict?:{
     leftQuote:string;rightQuote:string;reason:string;risk:string;stored:boolean;
     choice:import('./reading-votes.js').ReadingChoice;contender:'left'|'right';adopt:boolean;
@@ -707,6 +709,7 @@ export interface FileWriteResult extends FileReadResult { warning?:string; confl
 export type WritingMode = 'continue' | 'polish' | 'rewrite' | 'expand' | 'compress' | 'dialogue' | 'revise' | 'reread' | 'baseline';
 export interface Passage { filePath: string; start: number; end: number; quote: string; hash: string }
 export interface AgentRunRequest {
+  twoPart?: boolean;
   compareRevision?:boolean;
   historyGrant?:import('./history-grant.js').HistoryGrant[];
   followChanges?:boolean;

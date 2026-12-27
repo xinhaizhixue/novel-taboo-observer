@@ -31,6 +31,7 @@ import { ProjectService } from '../project.js';
 import { editableFile, requireEditableFile, validateWritePaths } from '../../../src/shared/work-scope.js';
 import { captureTargets } from './delivery.js';
 import { outputInstructions,prepareWriting } from './writer-output.js';
+import { splitWriting } from './split-writing.js';
 import { SerialQueue, hashText, now, writeJson } from '../utils.js';
 import type { AdapterRunOptions, AgentAdapter } from './adapter.js';
 import { ClaudeAdapter } from './claude.js';
@@ -75,6 +76,7 @@ export function scopesOverlap(left: string[], right: string[]) {
 
 export class AgentHub {
   preserveCandidate?: (edit: import('./delivery.js').FileDelivery) => Promise<void>;
+  preservePart?: (edit: import('./delivery.js').FileDelivery) => Promise<void>;
   afterPublish?: (edits: import('./delivery.js').FileDelivery[]) => Promise<void>;
   draftFor?: (path:string)=>string|undefined;
   beforePublish?: (paths: string[]) => void;
@@ -206,6 +208,9 @@ export class AgentHub {
     if ((input.workId && input.workId !== manifest.activeWorkId) || (input.projectRoot && input.projectRoot !== this.project.activeRoot))
       throw new Error('作品已切换，请重新指定写作目标。');
     checkKeptLines(input,input.writePaths??input.scope);
+    if(input.twoPart && (input.role!=='writer' || input.mode!=='continue' || input.passage ||
+      input.parentRunId || input.creativeTaskId || input.onlyChapter || input.commentIds?.length))
+      throw Error('请直接选择一个空章开始分次写作。');
     if (input.allowNetwork && input.role !== 'researcher') throw new Error('只有作者单独开启的资料研究可以联网。');
     if (!input.objective.trim()) throw new Error('请描述这次要做的事。');
     if (input.chapterReplyId && (!input.onlyChapter || !input.parentRunId || !readsManuscript(input.role)))
@@ -378,6 +383,8 @@ export class AgentHub {
     if (switched()) throw new Error(interrupted);
     launch.check();
     const targets = readOnly ? undefined : await captureTargets(this.project, input);
+    const parts = splitWriting(input,targets,this.preservePart);
+    let deliveryRequest = input;
     if (targets) this.beforePublish?.(input.scope);
     const authorRevision = this.project.authorEditRevision;
     const baselineHashes = await this.project.changeSnapshot(work);
@@ -442,9 +449,14 @@ export class AgentHub {
       networkAccess:!!input.allowNetwork, validateOutput:runtime.check,recordRaw:runtime.record,onSessionId,
       emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs,reconnectGraceMs)
     };
+    const openingPaths = parts && await runtime.prepare(schema,'opening');
+    const openingOptions = (context:string): AdapterRunOptions => {
+      if (!parts || !openingPaths) throw Error('本轮没有选择分次写作。');
+      return {...runOptions, ...openingPaths, prompt:parts.prompt(context), onSessionId:undefined};
+    };
     const firstOptions=desk?
       {...runOptions,...await runtime.prepare(historySchema,true),prompt:desk.prompt,pureText:true,onSessionId:undefined}:twoPass?
-      {...runOptions,prompt:coldReadingPrompt(observer),pureText:true}:runOptions;
+      {...runOptions,prompt:coldReadingPrompt(observer),pureText:true}:parts?openingOptions(''):runOptions;
     if (observer) await this.reading.checkSelectedFiles(observer,true);
     await checkMaterials?.();
     await basis?.verify();
@@ -452,7 +464,7 @@ export class AgentHub {
     if (switched()) throw new Error(interrupted);
     launch.check();
     const run = measuredRun(adapter,firstOptions,record,
-      desk?'查找前文':twoPass?'独立阅读':observer?.reuseReadingId?'依据复核':observer?spotName(observer):targets?'写作交付':'建议');
+      desk?'查找前文':parts?'写作前段':twoPass?'独立阅读':observer?.reuseReadingId?'依据复核':observer?spotName(observer):targets?'写作交付':'建议');
 
     activeTask = { requestId:launch.requestId,process: run.process, record, adapter, settled: Promise.resolve() };
     this.active.set(id, activeTask);
@@ -460,10 +472,11 @@ export class AgentHub {
     this.records.set(id, record);
     this.emit({ taskId: id, type: 'state', at: now(), payload: { state: 'running', role: input.role } });
     const completed = run.completed.then(async (first) => {
-      if ((!twoPass && !desk) || first.exitCode !== 0 || record.state === 'cancelled') return first;
+      if ((!twoPass && !desk && !parts) || first.exitCode !== 0 || record.state === 'cancelled') return first;
       // A project switch is an interruption. Exit 143 is reserved for an
       // explicit stop. Never pass a lookup reply to the writing protocol.
-      if (switched()) return desk ? {...first,exitCode:1} : first;
+      if (switched()) return desk || parts ? {...first,exitCode:1} : first;
+      let extraContext='';
       if(desk){
         const result=desk.resolve(first.finalMessage);
         if(!basis)throw new Error('无法核对补读依据，未继续写作。');
@@ -474,10 +487,43 @@ export class AgentHub {
         if(switched())return {...first,exitCode:1};
         if(this.active.get(id)?.record.state!=='running')return {...first,exitCode:143};
         logHistory(record,desk.prompt,result);
-        const secondPrompt=[taskPrompt(input),result.context,outputInstructions(input)].filter(Boolean).join('\n\n');
-        record.promptDigest=hashText(secondPrompt);
+        extraContext=result.context;
         this.emit({taskId:id,type:'message',at:now(),payload:result.selected.length?
           '补读 '+result.selected.length+' 处原文，正在写作。':'本轮没有补读片段，正在写作。'});
+      }
+      if(parts) {
+        const confirmOpening=()=>{
+          if(switched() || this.active.get(id)?.record.state!=='running')throw Error('本轮已停止，前段不会写入正文。');
+          this.beforePublish?.(input.scope);
+        };
+        confirmOpening();
+        const options=desk ? openingOptions(extraContext) : firstOptions;
+        if(desk) {
+          const opening=measuredRun(adapter,options,record,'写作前段');
+          activeTask!.process=opening.process;
+          this.emit({taskId:id,type:'state',at:now(),payload:{state:'running',role:input.role,phase:'drafting'}});
+          const reply=await opening.completed;
+          first={...reply,raw:[...first.raw,...reply.raw]};
+          if(first.exitCode!==0)return first;
+        }
+        confirmOpening();
+        const held=await parts.hold(first.finalMessage,options.prompt);
+        if(!held)return first; // A validated request for clarification, never a partial edit.
+        deliveryRequest=held.continuation;
+        record.openingSaved=held.saved;
+        confirmOpening();
+        await checkMaterials?.();
+        await basis?.verify();
+        const [file]=input.scope;
+        if((await this.project.readFile(file)).hash!==record.startHashes[file])
+          throw Error('写作中章节已变化。前段留在本地历史，未继续写作。');
+        await runtime.check();
+        confirmOpening();
+        this.emit({taskId:id,type:'message',at:now(),payload:'前段已存入本地历史，正在接着写。整章完成后才写入正文。'});
+      }
+      if(desk || parts) {
+        const secondPrompt=[taskPrompt(deliveryRequest),extraContext,outputInstructions(deliveryRequest)].filter(Boolean).join('\n\n');
+        record.promptDigest=hashText(secondPrompt);
         if(switched())return {...first,exitCode:1};
         if(this.active.get(id)?.record.state!=='running')return {...first,exitCode:143};
         const writer=measuredRun(adapter,{...runOptions,prompt:secondPrompt},record,'写作交付');
@@ -524,7 +570,7 @@ export class AgentHub {
       let advice:EditorialAdvice|undefined;
       if (targets && result.exitCode === 0 && record.state === 'running') {
         await checkMaterials?.();
-        const prepared = prepareWriting(input, targets, result.finalMessage);
+        const prepared = prepareWriting(deliveryRequest, targets, result.finalMessage);
         if(input.compareRevision && !prepared.advice){
           const [edit]=prepared.edits;
           const comparison=revisionGuard(input,edit);

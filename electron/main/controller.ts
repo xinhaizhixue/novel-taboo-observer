@@ -120,6 +120,9 @@ export class WorkbenchController {
     this.hub.preserveCandidate = async edit => {
       await this.recovery.create(this.project.activeManifest.projectId, edit.path, edit.after, 'revision-candidate',false,this.project.localCopyId);
     };
+    this.hub.preservePart = async edit => {
+      await this.recovery.create(this.project.activeManifest.projectId, edit.path, edit.after, 'writer-opening',false,this.project.localCopyId);
+    };
     this.hub.afterPublish = async edits => {
       for (const edit of edits) {
         await this.recovery.create(this.project.activeManifest.projectId, edit.path, edit.after, 'after-writer',false,this.project.localCopyId);

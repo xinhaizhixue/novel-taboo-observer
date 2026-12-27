@@ -11,6 +11,8 @@ import { parseBriefs, studyChapter, type StudyStep } from '../src/shared/writing
 import type { AdapterRunOptions, AgentAdapter } from '../electron/main/agents/adapter';
 import type { AgentRunRequest, ContextPack } from '../src/shared/types';
 import { hashText } from '../electron/main/utils';
+import { recoveryLabel } from '../src/lib/recovery';
+import { isDraftReason } from '../src/shared/backup';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -143,7 +145,7 @@ it('哪怕查找结束时一个词也没点，浏览过的版本变了就不继�
   expect(calls).toHaveLength(1);
 });
 const file = (i: number) => 'manuscript/第' + i + '章.md';
-async function fixture() {
+async function fixture(empty=false) {
   const base = await mkdtemp(path.join(os.tmpdir(), 'desk-'));
   roots.push(base);
   const project = new ProjectService('test');
@@ -156,7 +158,7 @@ async function fixture() {
         i === 0
           ? source
           : i === 12
-            ? '# 第13章\n\n当前稿样本。'
+            ? empty ? '# 第13章\n\n' : '# 第13章\n\n当前稿样本。'
             : i === 13
               ? '完全独立的后文。'
               : '无关内容。'.repeat(700),
@@ -180,6 +182,9 @@ async function fixture() {
   const calls: AdapterRunOptions[] = [];
   let plan = query(['蓝雨靴']);
   let mutation: () => Promise<unknown> = async () => {};
+  let prefix = '半夜里，有人来敲窗。';
+  let tail = '测试已交付。';
+  let leadAction = 'write';
   const adapter: AgentAdapter = {
     id: 'codex',
     info: async () => ({
@@ -199,7 +204,8 @@ async function fixture() {
           return {
             exitCode: 0,
             raw: ['{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":3}}'],
-            finalMessage: first ? plan : JSON.stringify({ action: 'write', text: '测试已交付。' }),
+            finalMessage: first ? plan : JSON.stringify({ action: options.prompt.includes('这次只交前面约四成') ? leadAction : 'write',
+              text: options.prompt.includes('这次只交前面约四成') ? prefix : tail }),
           };
         })(),
       };
@@ -212,6 +218,9 @@ async function fixture() {
     return (await hub.record(task.id))!;
   };
   return {
+    hub,
+    parts:(start:string,end:string)=>{prefix=start;tail=end;},
+    clarify:()=>{leadAction='ask';},
     project,
     source,
     state,
@@ -223,6 +232,78 @@ async function fixture() {
     change: (fn: () => Promise<unknown>) => (mutation = fn),
   };
 }
+it.each([false,true])('作者勾选分次，新章前段只进本地，整稿只交付一回，先补读 %s',async lookup=>{
+  const {run,project,hub,calls,historyGrant}=await fixture(true);
+  const saved:string[]=[];
+  hub.preservePart=async edit=>{
+    expect((await project.readFile(file(13))).content).toBe('# 第13章\n\n');
+    saved.push(edit.after);
+  };
+  const record=await run({twoPart:true,historyGrant:lookup?historyGrant:undefined});
+  expect(record.error).toBeFalsy();
+  expect(record.state).toBe('completed');
+  expect(record.calls?.map(c=>c.phase)).toEqual([...(lookup?['查找前文']:[]),'写作前段','写作交付']);
+  expect(new Set(calls.map(c=>c.outputPath)).size).toBe(calls.length);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toContain('半夜里，有人来敲窗。');
+  expect(record.openingSaved?.hash).toBe(hashText(saved[0]));
+  expect(record.usage?.outputTokens).toBe(calls.length*3);
+  expect(calls.at(-1)?.prompt).toContain('半夜里，有人来敲窗。');
+  expect(calls.at(-1)?.prompt).not.toContain('这次只交前面约四成');
+  for(const option of calls.slice(-2)){
+    expect(option.prompt.includes('蓝雨靴在藤箱底。')).toBe(lookup);
+    expect(option.prompt).not.toContain('不可见的批注');
+  }
+  const text=(await project.readFile(file(13))).content;
+  expect(text.match(/半夜里/g)).toHaveLength(1);
+  expect(text).toContain('半夜里，有人来敲窗。\n\n测试已交付。');
+});
+it('要求作者先澄清、标题或批注都不能作为前段保留；本地前段不冒充作者崩溃前的稿',async()=>{
+  expect(isDraftReason('writer-opening')).toBe(false);
+  expect(recoveryLabel({reason:'writer-opening'})).toContain('未交稿');
+  for (const text of ['先说哪一天？','# 标题\n确认。','正文。<!--意图-->']){
+    const {project,run,parts,hub,clarify,calls}=await fixture(true);
+    let saved=0;
+    hub.preservePart=async()=>{saved++};
+    parts(text,'不该写到这里。');
+    if(text.endsWith('？'))clarify();
+    const result=await run({twoPart:true,historyGrant:undefined});
+    expect(result.state).not.toBe('completed');
+    expect(result.openingSaved).toBeUndefined();
+    expect(saved).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect((await project.readFile(file(13))).content).toBe('# 第13章\n\n');
+  }
+});
+it('已有正文的章禁止另交前段，不得启动补读',async()=>{
+  const {run,hub,calls}=await fixture();
+  hub.preservePart=async()=>{};
+  await expect(run({twoPart:true})).rejects.toThrow(/空章/);
+  expect(calls).toHaveLength(0);
+});
+it('后段重复前段不能充作交稿，前段仍可从本地找到，正文原样',async()=>{
+  const {run,project,hub,parts}=await fixture(true);
+  hub.preservePart=async()=>{};
+  parts('起了风。','起了风。风更大了。');
+  const record=await run({twoPart:true,historyGrant:undefined});
+  expect(record.state).toBe('failed');
+  expect(record.openingSaved).toBeDefined();
+  expect(record.error).toMatch(/重复/);
+  expect((await project.readFile(file(13))).content).toBe('# 第13章\n\n');
+});
+it('前段留存时作者已写，拒绝继续或覆盖；前段未备份成功也停止',async()=>{
+  for(const changed of [true,false]){
+    const {run,project,hub,calls}=await fixture(true);
+    hub.preservePart=async()=>{
+      if(!changed)throw Error('备份失败');
+      await project.writeFile(file(13),'作者新稿。');
+    };
+    const record=await run({twoPart:true,historyGrant:undefined});
+    expect(record.state).toBe('failed');
+    expect(calls).toHaveLength(1);
+    expect((await project.readFile(file(13))).content).toBe(changed?'作者新稿。':'# 第13章\n\n');
+  }
+});
 it('工具只返回原文，按目录号筛选并拒绝构造指令、超额或未知序号', () => {
   const pages = Array.from({ length: 8 }, (_, i) => ({
     source: file(i + 2),
