@@ -440,6 +440,32 @@ it.each([
   expect(holder.textContent).not.toContain('undefined');
 });
 
+it('旧的落选草稿含模型残留时只提示对应版本，展开定位不改变存稿', async () => {
+  const {brief}=single().items[0];
+  const step=(id:string)=>({id,role:'writer' as const,state:'completed' as const,startedAt:'time'});
+  const text='还要出门。\n\n有人等着呢。Final response only. I am a model in analysis.';
+  const attempt:StudyAttempt={id:'b',method:'E',briefHash:'sha',state:'completed',model:'fixture',effort:'high',
+    started:'time',stage:'已核对',finalHash:'saved',steps:[
+      {stage:'初稿',hash:'before',text,task:step('1')},
+      {stage:'审改副本',hash:'before',text,task:step('2')},
+      {stage:'试改',hash:'saved',text:'还要出门。',task:step('3')},
+    ]};
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={attempt}/>));
+  expect(holder.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(holder.querySelector('[role="alert"]')?.textContent).toContain('未入选');
+  expect(holder.textContent).not.toContain('Final response');
+  await click('核对初稿');
+  expect(holder.querySelector('article')?.textContent).toBe(text);
+  expect(holder.querySelector('article mark')?.textContent).toBe('I am a model in analysis');
+  expect(holder.querySelectorAll('article [role=paragraph]')).toHaveLength(3);
+  expect(document.activeElement).toBe(holder.querySelector('article mark'));
+  await click('核对初稿');
+  expect(document.activeElement).toBe(holder.querySelector('article mark'));
+  await click('试改 · 存稿');
+  expect(holder.querySelector('article mark')).toBeNull();
+  expect(holder.querySelector('article')?.textContent).toBe('还要出门。');
+});
+
 it('首次读本轮存稿跳过补读与落选稿，改稿完成时不偷换正在读的页', async () => {
   const { brief } = single().items[0];
   const step = (id: string) => ({ id, role: 'writer' as const, state: 'completed' as const, startedAt: 'time' });

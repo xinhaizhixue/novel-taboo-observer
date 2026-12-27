@@ -1,6 +1,7 @@
 import { readingNotes } from '../../shared/study-memory';
 import { writerOutputLabels } from '../../shared/creative-actions';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { firstModelMarker, markerWarning } from '../../shared/model-markers';
 import { revisionReading } from '../../shared/reading-votes';
 import { completeUsage, stepUsage } from '../../shared/task-usage';
 import { RevisionEvidence, revisionQuotes } from '../RevisionEvidence';
@@ -267,6 +268,25 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   const stepState = chosen?.task.state==='running' && !active ? '未收到终态' :
     chosen?.task.state==='completed' ? '已交付' : chosen?.task.state==='running' ? '进行中' : chosen?.task.state;
   const questions = readingQuestions(attempt);
+  const flagged = useMemo(() => {
+    const seen = new Set<string>();
+    return attempt.steps.flatMap(({ hash, text, stage }, index) => {
+      if (!text || !hash || seen.has(hash)) return [];
+      seen.add(hash);
+      const marker = firstModelMarker(text);
+      return marker ? [{ index, hash, stage, marker }] : [];
+    });
+  }, [attempt.steps]);
+  const marker = flagged.find(entry => entry.hash === chosen?.hash)?.marker;
+  const jump = useRef(false);
+  const currentMark = useRef<HTMLElement | null>(null);
+  const focusMark = (element: HTMLElement | null) => {
+    currentMark.current = element;
+    if (!element || !jump.current) return;
+    jump.current = false;
+    element.focus({ preventScroll: true });
+    element.scrollIntoView?.({ block: 'center' });
+  };
   return (
     <section className="study-attempt">
       <h2>
@@ -294,6 +314,17 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
             : '未做模型审读'}
         </p>
       )}
+      {flagged.map(({ hash, index, stage }) => (
+        <p role="alert" className="study-bad" key={hash}>
+          {!attempt.finalHash ? stage : hash === attempt.finalHash ? '本轮存稿' : '未入选的' + stage}
+          {markerWarning}。保留原始记录。
+          <button onClick={() => {
+            jump.current = true;
+            if (opened === index) focusMark(currentMark.current);
+            else setOpened(index);
+          }}>核对{stage}</button>
+        </p>
+      ))}
       {questions.length > 0 && (
         <section aria-label="等你核对" className="study-questions">
           <strong>等你核对</strong>
@@ -401,9 +432,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
               <StepNotes step={chosen} attempt={attempt} />
               {chosen.text && (
                 <article aria-label={chosen.stage + '正文'}>
-                  {chosen.text.split(/(?<=\n)/u).map((line, i) => (
-                    <span role="paragraph" key={i}>{line}</span>
-                  ))}
+                  {studyParagraphs(chosen.text, marker, focusMark)}
                 </article>
               )}
             </>
@@ -412,4 +441,21 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
       )}
     </section>
   );
+}
+
+function studyParagraphs(text: string, marker: RegExpExecArray | undefined, focus: (el: HTMLElement | null) => void) {
+  let offset = 0;
+  return text.split(/(?<=\n)/u).map((line, i) => {
+    const at = (marker?.index ?? -1) - offset;
+    offset += line.length;
+    if (!marker || at < 0 || at >= line.length) return <span role="paragraph" key={i}>{line}</span>;
+    const end = Math.min(line.length, at + marker[0].length);
+    return (
+      <span role="paragraph" key={i}>
+        {line.slice(0, at)}
+        <mark tabIndex={-1} ref={focus}>{line.slice(at, end)}</mark>
+        {line.slice(end)}
+      </span>
+    );
+  });
 }

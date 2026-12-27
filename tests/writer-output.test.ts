@@ -136,6 +136,8 @@ it('多章、整章非定点改稿和资料员保留逐条编辑校验', () => {
 it.each([
   '[im_end]', '<|im_start|>', '<|endoftext|>', '[IM_SEP]', '<|start_header_id|>', '<|eot_id|>',
   '</think>', '<Analysis>', '<tool_response>', 'final channel invalid', 'Unknown commentary channel',
+  'Final answer only. I am the model in analysis.',
+  'I’m model in the commentary channel. Check word count.',
 ])(
   '写入前核对新出现的模型控制标记 %s，结构合法也不能静默截掉或直接写入',
   (marker) => {
@@ -157,4 +159,11 @@ it('已有文字中的标记不阻断其他编辑，普通英文或括号不受�
   expect(prepareWriting(input, existing, write(next)).edits[0].after).toBe(before + '\r\n\r\n' + next);
   expect(() => prepareWriting(input, existing, write(next + '[im_end]'))).toThrow(/控制标记/);
   expect(() => prepareWriting(input, existing, write(next + '</think>'))).toThrow(/控制标记/);
+});
+it('作者已有的自检引文不影响续写，但原话不能再带回一遍', () => {
+  const note = 'Final answer only. I am the model in analysis.';
+  const before = content + note;
+  const existing = new Map([[path, { ...targets.get(path)!, content: before, hash: hashText(before) }]]);
+  expect(prepareWriting(input, existing, write('下一段。')).edits[0].after).toContain(note);
+  expect(() => prepareWriting(input, existing, write(note))).toThrow(/控制标记/);
 });

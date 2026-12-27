@@ -1,6 +1,22 @@
 import { expect, it } from 'vitest';
 import { proofHints } from '../src/shared/proofreading';
 import { cleanChapter } from '../src/shared/submission';
+import { firstModelMarker, modelMarkers } from '../src/shared/model-markers';
+
+it('无尖括号的交稿自检同时出现身份与答复说明时提示，普通英文仍是正文', () => {
+  const cue = 'I am a model in the analysis channel';
+  const tail = 'Check the word count. ' + cue + '. Final answer only.';
+  const old = '“回来了。”' + tail;
+  const [h] = proofHints(old);
+  expect(old.slice(h.start, h.end)).toBe(cue);
+  expect(cleanChapter(old).warnings.join()).toContain('模型控制标记');
+  expect(firstModelMarker(old + ' [im_end]')?.[0]).toBe(cue);
+  expect([...modelMarkers(old + ' [im_end]')].sort()).toEqual([cue,'[im_end]'].sort());
+  for (const text of [cue, '“The final answer is up to you.”', 'I am a model in a fashion show. Final answer.',
+    'The model in analysis class gave his final answer.', '字数已够。频道切换到了英文。',
+    'Final answer.\n' + cue, 'Final answer. ' + '好'.repeat(520) + cue])
+    expect(firstModelMarker(text)).toBeFalsy();
+});
 
 it.each(['</think>', '<|return|>', 'analysis channel invalid'])('交稿前在原稿中准确指出 %s，保留相邻文字', (token) => {
   const text = '第一章\r\n\r\n　“𠮷。”' + token + '其他文字。';
