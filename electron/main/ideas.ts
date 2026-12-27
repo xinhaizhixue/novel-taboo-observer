@@ -55,7 +55,10 @@ const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('used'), ids: z.array(id).max(500) }).strict(),
 ]);
 const turn = z.object({
-  id: turnId, at: z.string(), author, angle: z.enum(keys(angles)), answer: answerFormat.optional(),
+  id: turnId, at: z.string(), author, angle: z.enum(keys(angles)),
+  answer: answerFormat.extend({ practice: page.extend({
+    quote: z.string().min(1).max(180), example: z.string().min(1).max(600),
+  }).optional() }).optional(),
   aside: z.object({pinId: markId, turnId, hash:key}).strict().optional(),
   excerpts: excerpts.optional(),
   pages: z.array(page.extend({ characters: z.number().int().positive().max(pageRoom) })).min(1).max(pageCount).optional(),

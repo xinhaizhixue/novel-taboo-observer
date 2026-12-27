@@ -11,6 +11,8 @@ import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
 import { TryIdea } from './TryIdea';
 import { ReadBesideIdea } from './ReadBesideIdea';
+import { PracticeInChapter } from './PracticeInChapter';
+import { practiceInBook, type PracticePair } from '../shared/try-in-chapter';
 import { IdeaPreview } from './IdeaPreview';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
@@ -46,6 +48,7 @@ type Props = {
   onOwn?(): void;
   onPlan?(text:string): Promise<boolean>;
   onPrepare(intent:string, packet:IdeaPacket, mode:IdeaMode): Promise<boolean>;
+  onReread?(pair: PracticePair): Promise<void>;
 };
 
 function savedText(key: string) {
@@ -81,6 +84,7 @@ export function IdeaRoom(props: Props) {
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
   const [beside,compare] = useState<Bookmark>();
+  const [practice, previewPractice] = useState<PracticePair>();
   const [branch, tryPin] = useState('');
   const [unsentTry, recoverTry] = useState('');
   const [busy,lock] = useState(false);
@@ -239,7 +243,7 @@ export function IdeaRoom(props: Props) {
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
   const labels = study ? '封存到试写集' : '带到写作页';
-  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch || !!beside} onClose={onClose}>
+  return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch || !!beside || !!practice} onClose={onClose}>
     <section className="idea-room">
       <nav className="idea-row" aria-label="这本书的讨论">
         {Object.entries(tabs).map(([id,text])=>
@@ -282,6 +286,8 @@ export function IdeaRoom(props: Props) {
                   }
                   setLines(refs);view('excerpts');fail('');
                 } : undefined}/>
+              {!study && props.shelf && practiceInBook(book, t) &&
+                <button onClick={() => previewPractice(practiceInBook(book, t))}>把试笔放回原章读</button>}
             </div>)}
           </fieldset>
         </div>
@@ -338,7 +344,7 @@ export function IdeaRoom(props: Props) {
                 '原文会接在问题后，和问题一起暂存在本机。可以改好再发，原稿不动。'}</small>
             </> : <p role="alert">选段所在的稿件有变化，请回到正文重新选择。</p>}
           </div>}
-          {angle==='learn' && <small>贴几句自己写的，或选读正文。搭档可以拿一处试笔说说得失，不动原稿。这轮问答可以接着聊，写作和推演全书只带你标记的字句。</small>}
+          {angle==='learn' && <small>贴几句自己写的，或选读正文。搭档可以拿一处试笔说说得失，不动原稿。{!study && props.shelf && '选读正文后，原句能定位时还可以把试笔放回原章读。'}这轮问答可以接着聊，通常只带你标记的字句去写作和推演。</small>}
           <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder={angle==='learn' ? '我写到这儿总想快点跳过去，这一段要多留一会儿吗？' : '我有个想法，还不知道能不能写成长篇……'}
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
@@ -414,6 +420,9 @@ export function IdeaRoom(props: Props) {
         )}
       </>}
     </section>
+    {book && practice && !study && props.shelf &&
+      <PracticeInChapter pair={practice} shelf={props.shelf} close={() => previewPractice(undefined)}
+        prepare={props.onReread}/>}
     {book && beside && !study && props.shelf &&
       <ReadBesideIdea pin={beside} book={book} shelf={props.shelf} close={()=>compare(undefined)}
         prepare={pages.length || resume.length || active ? undefined : chapter=>{

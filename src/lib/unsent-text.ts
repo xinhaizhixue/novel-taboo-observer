@@ -58,13 +58,13 @@ export class UnsentText {
   }
   // Explicit handoff from the discussion. The packet is plain, editable text.
   // Recovering it must never resubmit the discussion or consume a bookmark again.
-  fromDiscussion(path: string, text: string) {
+  fromDiscussion(path: string, text: string, mode: 'continue' | 'reread' = 'continue') {
     if (!text.trim() || text.length > 200000) throw Error('请填写写作要求，并将连同讨论的总长度控制在 20 万字符内。');
     const same = this.entries.find(row => row.path === path && row.kind === 'intent' &&
-      row.role === 'writer' && row.mode === 'continue' && row.text === text);
+      row.role === 'writer' && row.mode === mode && row.text === text);
     if (same) return same;
     if (this.entries.length >= 24) throw Error('已有 24 份未发送的文字。请先到写作页处理一份，再带过去。');
-    return this.edit(undefined, {path, kind: 'intent', role: 'writer', mode: 'continue', text})!;
+    return this.edit(undefined, {path, kind: 'intent', role: 'writer', mode, text})!;
   }
   // Only a successful rebuild promotes typed text to a material. Preserve subsequent edits on late replies.
   stage(item: PendingText, id: string) {

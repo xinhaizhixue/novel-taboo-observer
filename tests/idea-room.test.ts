@@ -10,7 +10,8 @@ import {
   type Bookmark, type IdeaState, type IdeaTurn,
 } from '../src/shared/ideas';
 import { parseBriefs } from '../src/shared/writing-study';
-import { ideaPrompt } from '../electron/main/agents/idea-partner';
+import { ideaPrompt, writingPractice } from '../electron/main/agents/idea-partner';
+import { practiceInBook, placePractice, practiceRequest } from '../src/shared/try-in-chapter';
 import { discussionWindow } from '../src/shared/discussion-window';
 import { readLines, readingBlocks, textOfLine, type LineRef } from '../src/shared/idea-lines';
 import { directionExcerpt } from '../src/shared/direction-notes';
@@ -45,6 +46,17 @@ it('作者练笔只送本次选读稿核对原句。后续可讨论，正文与�
   expect(t.receipt).toMatchObject({promptVersion:'story-practice-1',state:'completed'});
   expect(t.answer?.reply).toContain('原话 · 雨天\n'+lesson.quote);
   expect(t.answer?.reply).toContain('试笔 · 未改原稿\n'+lesson.example);
+  expect(t.answer?.practice).toEqual({path,hash,quote:lesson.quote,example:lesson.example});
+  const pair=practiceInBook(again,t)!;
+  expect(placePractice(pair,{path,hash,content:value})).toMatchObject({before:'',quote:lesson.quote,example:lesson.example});
+  expect(practiceRequest(pair)).toContain(lesson.example);
+  expect(practiceRequest(pair)).not.toMatch(/批注|雨天|这儿太急|他在等|接着下雨/);
+  expect(practiceInBook(again,{...t,hidden:true})).toBeUndefined();
+  expect(practiceInBook(again,{...t,problem:'未能核对'})).toBeUndefined();
+  expect(practiceInBook(again,{...t,answer:{...t.answer!,reply:'另一种说法'}})).toBeUndefined();
+  expect(practiceInBook({...again,pins:[mark(t,{quote:'撩起',paused:true})]},t)).toBeUndefined();
+  expect(()=>placePractice(pair,{path,hash:two,content:value})).toThrow(/变动/);
+  expect(()=>placePractice(pair,{path,hash,content:value+'<!--'+lesson.quote+'-->'})).toThrow(/唯一/);
   expect(t.answer?.clues).toEqual([]);
   expect(ideaPacket(again,'traces',false).text).toContain('试笔不是正文');
   for(const mode of ['map','chosen','traces'] as const)expect(ideaPacket(again,mode,true).text).toBe('');
@@ -62,12 +74,20 @@ it('作者练笔只送本次选读稿核对原句。后续可讨论，正文与�
   expect(ideaPacket(old,'traces',true).text).toContain('这儿太急');
 });
 
+it('选读中多处相同的原句可以讨论，不能擅自挑一处带回原章',()=>{
+  const book={revision:'',turns:[],pins:[]};
+  const p={path:'manuscript/一.md',hash:one,text:lesson.quote};
+  const raw=JSON.stringify(lesson);
+  expect(writingPractice(book,'读读看',[{...p,text:p.text+p.text}]).parse(raw).practice).toBeUndefined();
+  expect(writingPractice(book,'读读看',[p,{...p,path:'manuscript/二.md',hash:two}]).parse(raw).practice).toBeUndefined();
+});
 it('练笔也可只评不写。摘自本轮输入的原句另标，早先说过或自行拼接的句子不足以证明这次读过',async()=>{
   let response=JSON.stringify(lesson);
   const {store,calls}=await fixture(async()=>response);
   const q={...ask,angle:'learn',author:'这回没贴稿子'};
   let book=await store.change(one,'',{...q,author:'请看一下。'+lesson.quote});
   expect(book.turns[0].answer?.reply).toContain('原话 · 这次我的话');
+  expect(book.turns[0].answer?.practice).toBeUndefined();
   for (const bad of [lesson,{...lesson,quote:'这回贴稿子'},{...lesson,quote:'这回',change:''},
     {...lesson,quote:'这回',example:'这回'},{...lesson,quote:'这回',example:'们'.repeat(601)}]){
     response=JSON.stringify(bad);

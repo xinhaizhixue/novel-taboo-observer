@@ -60,12 +60,17 @@ export function writingPractice(book: IdeaBook, author: string, pages: IdeaPage[
       if (!checked.success) throw Error('这次回复不完整，请回看自己的原话。');
       const { reply, quote, example, change } = checked.data;
       if (!quote && !example && !change) return { reply, clues: [] };
-      const sources = pages.filter(p => p.text.includes(quote)).map(p => chapterLabel(p.path));
+      const hits = pages.filter(p => p.text.includes(quote));
+      const sources = hits.map(p => chapterLabel(p.path));
       if (author.includes(quote)) sources.push('这次我的话');
       if (!sources.length || !/[\p{L}\p{N}]/u.test(quote) || !example || example === quote || !change)
         throw Error('试笔缺少可核对的原句、新写法或得失，未带入讨论。');
-      return { reply: [reply, '原话 · ' + sources.join('、') + '\n' + quote,
-        '试笔 · 未改原稿\n' + example, change].join('\n\n'), clues: [] };
+      const match = hits.length === 1 && hits[0].text.indexOf(quote) === hits[0].text.lastIndexOf(quote) ? hits[0] : undefined;
+      return {
+        reply: [reply, '原话 · ' + sources.join('、') + '\n' + quote,
+          '试笔 · 未改原稿\n' + example, change].join('\n\n'), clues: [],
+        ...(match && { practice: { path: match.path, hash: match.hash, quote, example } }),
+      };
     }
   };
 }

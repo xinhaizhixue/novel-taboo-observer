@@ -24,6 +24,7 @@ import { DirectionPanel } from './components/DirectionPanel';
 import { IdeaRoom } from './components/IdeaRoom';
 import type { RevisitIdea } from './components/IdeaOnReturn';
 import { writingRequest } from './shared/ideas';
+import { placePractice, practiceRequest } from './shared/try-in-chapter';
 import { manuscriptBody } from './shared/manuscript';
 import { TasksPanel } from './components/TasksPanel';
 import { directionMemo, nextScene, type DirectionExcerpt } from './shared/direction-notes';
@@ -1075,6 +1076,23 @@ export default function App() {
           project.files.some(f=>f.path===buffer.path && f.category==='manuscript') &&
           (!discussion.chapter || discussion.chapter===buffer.path) ? manuscriptBody(buffer.content).slice(-2800) : undefined}
         onClose={()=>talk(undefined)} onOwn={()=>returnToChapter(discussion.chapter)}
+        onReread={async pair => {
+          if (!projectSession.owns(project) || !project.files.some(f => f.category === 'manuscript' &&
+              f.path === pair.path && !f.unreadable && editableFile(project.manifest, f.path)))
+            throw Error('请选择本部作品里可以修改的章节。');
+          const active = documents.current;
+          if (active && (active.state !== 'saved' || active.composing || active.conflict ||
+              active.content !== active.savedContent)) throw Error('编辑器里还有改动，请先核对并保存。');
+          const current = await openHomeChapter(pair.path);
+          if (!current || current.state !== 'saved' || current.diskHash !== pair.hash ||
+              current.content !== current.savedContent) throw Error('原章已变化，请重新核对后再准备。');
+          placePractice(pair, {path: current.path, hash: current.diskHash, content: current.content});
+          const request = unsent.fromDiscussion(pair.path, practiceRequest(pair), 'reread');
+          openAgent('writer', request.text, undefined, {
+            writePaths: [pair.path], mode: 'reread', pendingTextToken: request.token,
+          });
+          talk(undefined);
+        }}
         onPlan={async text=>{
           if(!projectSession.owns(project))return false;
           openAgent('architect',text,'work');

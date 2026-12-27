@@ -137,6 +137,58 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+function spokenExample(){
+  const {api,props}=fixture();
+  const path='manuscript/第一章.md',hash='a'.repeat(64);
+  const quote='你来啦。',example='你还知道来。',content='小李在擦桌子。\n'+quote+'\n他没抬头。';
+  const shelf={chapters:[path],read:vi.fn(async()=>({path,hash,content}))};
+  const pair={path,hash,quote,example};
+  const onReread=vi.fn(async()=>{});
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{
+    id:'a',at:'x',author:'可以试试吗？',angle:'learn',pages:[{path,hash,characters:content.length}],
+    receipt:{id:'r',state:'completed',model:'m',startedAt:'x',reasoningEffort:'high',promptVersion:'story-practice-1'},
+    answer:{reply:'原话 · 第一章\n'+quote+'\n\n试笔 · 未改原稿\n'+example+'\n\n这一句有点怨。',practice:pair,clues:[]}
+  }]});
+  const render=(unsaved?:string)=>act(async()=>root.render(
+    <IdeaRoom {...props} scope={homeScope} shelf={{...shelf,unsaved}} onReread={onReread}/>
+  ));
+  return {api,props,pair,content,shelf,render,onReread};
+}
+it('试笔放回原章，点开只读，切换两次前后文不变。明确点选才准备通读，不发送问题',async()=>{
+  const {api,props,pair,content,shelf,render,onReread}=spokenExample();
+  await render();
+  expect(shelf.read).not.toHaveBeenCalled();
+  await click('把试笔放回原章读');
+  const page=()=>document.querySelector('.practice-page')!;
+  expect(page().textContent).toBe(content);
+  expect(page().querySelector('mark')!.textContent).toBe(pair.quote);
+  expect(document.body.textContent).not.toContain('带这处去准备整章通读');
+  await click('换成试笔读');
+  expect(page().textContent).toBe(content.replace(pair.quote,pair.example));
+  await click('读原句');
+  expect(page().textContent).toBe(content);
+  expect(onReread).not.toHaveBeenCalled();
+  await click('换成试笔读');
+  await click('带这处去准备整章通读');
+  expect(onReread).toHaveBeenCalledWith({...pair,characters:content.length});
+  expect(api.change).not.toHaveBeenCalled();
+  expect(props.onPrepare).not.toHaveBeenCalled();
+  expect(shelf.read).toHaveBeenCalledOnce();
+});
+it('试笔原章尚未保存或另有新版，仍可读讨论，不能套用或带去写作',async()=>{
+  const {shelf,render,pair,content,onReread}=spokenExample();
+  await render(pair.path);
+  await click('把试笔放回原章读');
+  expect(document.body.textContent).toContain('未保存的改动');
+  expect(shelf.read).not.toHaveBeenCalled();
+  await click('回到讨论');
+  shelf.read.mockResolvedValueOnce({path:pair.path,hash:'b'.repeat(64),content});
+  await render();
+  await click('把试笔放回原章读');
+  expect(document.body.textContent).toContain('原章已变动');
+  expect(document.body.textContent).not.toContain('换成试笔读');
+  expect(onReread).not.toHaveBeenCalled();
+});
 it('从编辑器来聊写法，先看到原句，不把章尾、开书意图或未选的内容夹进问题',async()=>{
   const {props,api}=fixture();
   const quote='“再说一遍。”',tail='电话那头忽然没了声音。';

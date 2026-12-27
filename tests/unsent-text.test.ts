@@ -20,6 +20,14 @@ it('从讨论带到写作页后可以用原章身份找回整份原话，重复�
   reopen.onSubmission(moved, 'writer', found)();
   expect(reopen.snapshot()).toEqual([]);
 });
+it('带去通读的试笔不能与同文的续写要求混用，恢复仍保留独立任务', () => {
+  const book = new UnsentText();
+  const next = book.fromDiscussion(path, '问问写手');
+  const again = book.fromDiscussion(path, next.text, 'reread');
+  expect(again.mode).toBe('reread');
+  expect(book.fromDiscussion(path, next.text, 'reread')).toBe(again);
+  expect(book.snapshot()).toEqual([again, next]);
+});
 it('带入讨论不静默挤掉已有的手填文字，超长时不带入', () => {
   const book = new UnsentText();
   expect(()=>book.fromDiscussion(path,'字'.repeat(200001))).toThrow(/20 万/);

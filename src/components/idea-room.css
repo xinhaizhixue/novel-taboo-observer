@@ -86,6 +86,8 @@
 .beside-letters summary {color:var(--accent-2);padding:4px 0}
 .beside-letters p {max-height:22vh;overflow:auto;margin:6px 0}
 .beside-idea [role=alert] {color:var(--danger)}
+.beside-idea .practice-page {max-height:45vh;overflow:auto;margin:0;padding:12px 18px;line-height:1.95;font-size:16px}
+.beside-idea button[aria-pressed=true] {color:var(--accent-2);border-color:var(--accent);background:var(--paper-2)}
 @media (max-height:670px) {
   .idea-room > nav { padding-block:5px; }
   .idea-room .idea-compose { padding-block:8px; }

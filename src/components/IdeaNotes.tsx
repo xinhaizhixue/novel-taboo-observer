@@ -77,7 +77,7 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
   const r = turn.receipt;
   const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
-    {isPractice(turn) && <small>讨论写法 · 这轮可以接着聊，动笔时只带你标记的字句</small>}
+    {isPractice(turn) && <small>讨论写法 · 这轮可以接着聊，准备动笔只带标记的字句{turn.answer?.practice && '。想整章试读时可另选这处试笔'}</small>}
     {turn.aside && <small>单独推演 · 之后只带标记的字句 · 当时的材料 {turn.aside.hash.slice(0,12)}</small>}
     {turn.excerpts && <div className="idea-row">
       <small>原句对读 · 只读了选中的 {turn.excerpts.length} 处，之后只带标记的字句</small>

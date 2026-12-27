@@ -39,6 +39,8 @@ export type Trace = { kind: keyof typeof threads; text: string };
 export interface IdeaReply {
   reply: string;
   clues: Trace[];
+  /** An exercise grounded in exactly one selected page. No authority to edit it. */
+  practice?: IdeaReference & { quote: string; example: string };
 }
 export interface IdeaTurn {
   id: string;
