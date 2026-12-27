@@ -4,7 +4,7 @@ import { checkKeptLines } from '../../../src/shared/kept-lines.js';
 import { hasDraftedChapter, manuscriptBody, sameAuthorNotes } from '../../../src/shared/manuscript.js';
 import { editorText, uniqueOriginal } from '../../../src/shared/text-position.js';
 import { canKeep, chapterHeadings, deliveryInstructions, DELIVERY_SCHEMA, prepareDelivery } from './delivery.js';
-import { variantOf } from './writer-variant.js';
+import { firstPartOf, joinParts, nextPart, variantOf } from './writer-variant.js';
 import { parseObject } from './structured-result.js';
 
 const actions = ['write', 'keep', 'ask'] as const;
@@ -48,7 +48,9 @@ export function outputInstructions(input: AgentRunRequest) {
   const format = writingFormat(input);
   if (format === 'edits') return deliveryInstructions(input);
   checkKeptLines(input, input.writePaths ?? input.scope);
+  const first = firstPartOf(input);
   return [
+    first && nextPart(first),
     '交稿选 write，text 里只写可以直接读的正文，保留中文段落，不加说明。',
     format === 'append'
       ? '只写接下来的文字，不重复章题或已有正文。'
@@ -101,7 +103,10 @@ export function prepareWriting(
   )
     throw new Error('交稿缺正文或夹带了标题、代码框，请检查本次回复。原文未动。');
   const quote = input.passage?.quote;
-  const replacement = quote ? preserveEdges(quote, text) : text.trim();
+  const first = firstPartOf(input);
+  if (first && (format !== 'append' || hasDraftedChapter(target.content)))
+    throw Error('接收前段前章内已有正文，未交稿。');
+  const replacement = first ? joinParts(first,text) : quote ? preserveEdges(quote, text) : text.trim();
   if (format === 'chapter') {
     const original = manuscriptBody(target.content);
     if (!input.contextPack?.items.some(row => row.kind === 'current-buffer' && row.included &&

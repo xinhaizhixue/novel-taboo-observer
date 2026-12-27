@@ -237,6 +237,7 @@ export interface StudyStep {
 }
 export interface StudyAttempt {
   id: string;
+  splitDelivery?: boolean;
   method: Method;
   briefHash: string;
   model: string;
@@ -305,6 +306,7 @@ export interface StudyStatus {
 }
 export interface StudyOrder {
   id: string;
+  splitDelivery?: boolean;
   numbers: string[];
   method: Method;
   model: string;
@@ -400,4 +402,9 @@ export function isOpeningExperiment(method: Method): method is (typeof openingEx
  * the two evaluation arms can still share a byte-identical delivery. */
 export function reuseDraft(brief: WritingBrief) {
   return !brief.series || (brief.series.common > 0 && brief.series.chapter === brief.series.common + 1);
+}
+/** No common source draft, passage or independent evaluation can gain an extra writing turn. */
+export function maySplitDelivery(brief: WritingBrief, method: Method) {
+  return !!brief.series && brief.mode === 'continue' && !brief.manuscript && !brief.selection &&
+    !brief.series.common && (method === 'B' || method === 'E');
 }

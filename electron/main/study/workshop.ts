@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   methodLabels,
+  maySplitDelivery,
   studyMethods,
   reuseDraft,
   type Method,
@@ -52,6 +53,7 @@ const orderSchema = z
     model: z.string().regex(/^[\w.][\w.-]{0,79}$/),
     effort: z.enum(['medium', 'high']),
     retry: z.boolean().optional(),
+    splitDelivery: z.boolean().optional(),
   })
   .strict();
 const batchSchema = orderSchema
@@ -176,6 +178,8 @@ export class WritingWorkshop implements StudyApi {
       if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
       checkOrder(book, rows, order);
       for (const row of rows) {
+        if (order.splitDelivery && !maySplitDelivery(row.brief, order.method))
+          throw Error('分段交稿只适用于独立分线的连载写作与审改或通用深写。');
         if (order.method === 'freeEdit' || (order.method === 'E' && reuseDraft(row.brief)))
           sourceDraft(row, order.model, order.effort);
         if (
@@ -184,6 +188,10 @@ export class WritingWorkshop implements StudyApi {
         )
           throw Error('本题没有这类记忆，不能当作关闭后的试验。');
         const prior = row.attempts.filter((attempt) => attempt.method === order.method);
+        if (prior.some(a => !!a.splitDelivery !== !!order.splitDelivery && a.steps.some(s =>
+          (s.stage === '初稿' || s.stage === '初稿前段') &&
+          (s.task.state === 'completed' || s.task.state === 'kept' || s.answerHash || s.hash))))
+          throw Error('前段或初稿已有交付，须沿用当次分段选择和存稿。');
         if (
           (!prior.length && order.retry) ||
           (prior.length &&
@@ -195,7 +203,7 @@ export class WritingWorkshop implements StudyApi {
       }
       return this.launch(
         book,
-        rows.map((item) => ({ item, method: order.method })),
+        rows.map((item) => ({ item, method: order.method, splitDelivery: order.splitDelivery })),
         order
       );
     });
@@ -307,6 +315,7 @@ export class WritingWorkshop implements StudyApi {
       batch.method = method;
       const attempt: StudyAttempt = {
         id: uid('try'),
+        ...(job.splitDelivery ? {splitDelivery: true} : {}),
         method,
         model,
         effort,
