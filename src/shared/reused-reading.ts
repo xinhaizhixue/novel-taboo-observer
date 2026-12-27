@@ -2,15 +2,19 @@ import type { AgentTaskRecord, ReviewReport } from './types.js';
 import { primarySources } from './review-state.js';
 
 // Only the independent, manuscript-only pass is portable to a fresh review.
-// Failed calls, synthetic results, and chains of prior reuses are excluded.
+// A no-output timeout in pass two can only carry its proven first pass.
+// Never reuse a failed first call, a synthetic result or a previous reuse.
 export function reusableReading(
   report: ReviewReport | undefined,
   reader: AgentTaskRecord | undefined,
   workId?: string
 ) {
+  const timeout = report?.status === 'failed' && reader?.state === 'failed' &&
+    !!reader.coldReadAfterTimeout && !reader.changedFiles?.length &&
+    !report.recheckTargets?.length && !reader.finalMessage?.trim();
   if (
     !report ||
-    report.status !== 'incomplete' ||
+    (!timeout && report.status !== 'incomplete') ||
     report.protocolVersion !== 4 ||
     report.windowing !== 'prose-v1' ||
     !report.completedAt ||
@@ -24,7 +28,7 @@ export function reusableReading(
     !reader ||
     reader.id !== report.taskId ||
     reader.role !== 'observer' ||
-    reader.state !== 'completed' ||
+    (!timeout && reader.state !== 'completed') ||
     !reader.endedAt ||
     !workId ||
     reader.workId !== workId ||

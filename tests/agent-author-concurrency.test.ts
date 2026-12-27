@@ -33,7 +33,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function fixture() {
+async function fixture(timeoutSecond?: 'before-reply' | 'after-progress') {
   const base = await mkdtemp(path.join(os.tmpdir(), 'novel-observer-author-concurrency-'));
   roots.push(base);
   const project = new ProjectService('author-concurrency');
@@ -46,7 +46,14 @@ async function fixture() {
       let finish!: (value: Awaited<AdapterRunResult['completed']>) => void;
       const completed = new Promise<Awaited<AdapterRunResult['completed']>>((resolve) => { finish = resolve; });
       const result = (text: string, exitCode = 0) => ({ sessionId: options.sessionId || 'controlled-session', finalMessage: text, exitCode, raw: [] });
-      if (!options.pureText && options.prompt.startsWith('你是独立的中文长篇小说审读者 Observer')) finish(result(cleanReview));
+      if (!options.pureText && options.prompt.startsWith('你是独立的中文长篇小说审读者 Observer')) {
+        if(timeoutSecond){
+          const line=timeoutSecond==='before-reply'
+            ? 'Agent 启动超过 600 秒仍没有模型输出，正在停止本次任务。' : '已 180 秒没有新进展';
+          timeoutSecond=undefined;
+          finish({...result('',124),raw:[line]});
+        }else finish(result(cleanReview));
+      }
       else runs.push({ options, finish: (text = cleanReview) => {
         if (options.pureText) {
           const windows = [...options.prompt.matchAll(/### ([^\n]+?) · 阅读段 (\d+)\/\d+ · UTF-16 \d+-\d+\n([\s\S]*?)(?=\n\n### |$)/g)];
@@ -1235,6 +1242,40 @@ it('模型把依据代号写进规则时保留原建议，仅允许整理后的�
  expect(await confirmed()).toContain('提到往事时留白')
  expect(await confirmed()).not.toMatch(/F1|F2|临时测试/)
 })
+
+it.each(['before-reply','after-progress'] as const)('第二遍超时仍保留失败，只能从已验证的完整首读重新核对 %s',async(mode)=>{
+ const {project,hub,runs,file,observe}=await fixture(mode);
+ const first=await observe();
+ runs[0].finish();
+ await settled(hub);
+ const state=await project.state();
+ const report=state.reviews!.find(r=>r.taskId===first.id)!;
+ const reader=state.agentTasks.find(r=>r.id===first.id)!;
+ expect(report.status).toBe('failed');
+ expect(reader.state).toBe('failed');
+ expect(reader.calls?.map(row=>row.phase)).toEqual(['独立阅读','依据复核']);
+ const {hash,content}=await project.readFile(file);
+ const request={adapterId:'codex' as const,mode:'manual' as const,force:true,expectedHashes:{[file]:hash},referenceHashes:{},
+   snapshot:{id:'retry',filePath:file,content,hash,editorVersion:1,createdAt:new Date().toISOString()},
+   reuseReadingId:report.id};
+ if(mode!=='before-reply'){
+   expect(reader.coldReadAfterTimeout).toBeUndefined();
+   await expect(hub.runObserver(request)).rejects.toThrow('首读');
+   return;
+ }
+ expect(reader.coldReadAfterTimeout).toMatch(/^[a-f0-9]{64}$/);
+ const resumed=await hub.runObserver(request);
+ await settled(hub);
+ const next=await project.state();
+ expect(next.reviews!.find(r=>r.taskId===first.id)?.status).toBe('failed');
+ const current=next.reviews!.find(r=>r.taskId===resumed.id)!;
+ expect(current.reusedReadingId).toBe(report.id);
+ expect(current.coldReading).toEqual(report.coldReading);
+ expect(current.gaps.join('')).not.toContain('独立阅读与资料核对没有全部结束');
+ expect(next.agentTasks.find(r=>r.id===resumed.id)?.calls?.map(c=>c.phase)).toEqual(['依据复核']);
+ await expect(hub.runObserver(request)).rejects.toThrow('首读');
+ expect(runs).toHaveLength(1);
+});
 
 it('沿用本稿的独立初读时，只发起一次资料复核。不能伪造初读、跨版本重用或在失败时偷偷花两次', async()=>{
  const {project,hub,runs,file,observe}=await fixture();

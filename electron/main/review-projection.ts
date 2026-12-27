@@ -10,6 +10,7 @@ import { DIRECTIONS_MATERIAL, STORY_FACTS_MATERIAL } from '../../src/shared/revi
 import type { AgentTaskRecord, ReviewReport, StoryFact, Goal } from '../../src/shared/types.js';
 import { primarySources } from '../../src/shared/review-state.js';
 import { coldReadingGaps, reviewIsStale } from './literary-review.js';
+import { matchesSavedReading } from './reading-recovery.js';
 
 /** Event rows are immutable. Re-check only on a fresh observation, and only
  * after matching all source hashes and chapter order. Never cache a decision
@@ -124,6 +125,7 @@ function completedPasses(report: ReviewReport, task: AgentTaskRecord, context: R
     !!origin &&
     origin.id === id &&
     origin.taskId !== task.id &&
+    matchesSavedReading(origin, context.tasks.get(origin.taskId)) &&
     reusableReading(origin, context.tasks.get(origin.taskId), task.workId) &&
     sameReadingScope(origin, report) &&
     JSON.stringify(report.coldReading) === JSON.stringify(origin.coldReading)
@@ -154,6 +156,7 @@ export function projectReview(report: ReviewReport, context: ReviewContext): Rev
   const result = { ...report, stale };
   delete result.changedMaterials;
   delete result.reuseBlocked;
+  if (task?.coldReadAfterTimeout && !matchesSavedReading(report, task)) result.reuseBlocked = true;
   if (task?.materialSummary && ['clear', 'findings', 'incomplete'].includes(report.status)) {
     const changed = new Set<string>();
     for (const item of task.materialSummary) {

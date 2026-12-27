@@ -2812,6 +2812,33 @@ it('续审不把有缺口的组算作完整，允许只读下一组，切换范�
  expect(reviewBatch).toHaveBeenCalledWith(expect.objectContaining({groups:[paths.slice(1)],includeIncomplete:false}));
 });
 
+it('有完整首读的复核超时可沿用原范围，缺少凭据的失败不提供复用',async()=>{
+ const state=project();
+ const paths=['manuscript/1.md','manuscript/2.md'];
+ state.files=paths.map(path=>({...state.files[0],path,size:120}));
+ state.manuscriptStats.draftedChapterCount=paths.length;
+ const first={...readingFixture(paths),status:'failed' as const,windowing:'prose-v1' as const,reviewWindow:2,summary:'未等到有效回复'};
+ state.reviews=[first];
+ state.tasks=[];
+ const call={phase:'独立阅读',startedAt:'1',endedAt:'2',promptCharacters:350};
+ const task={...state.agentTasks[0],role:'observer' as const,id:first.taskId,state:'failed' as const,endedAt:'2',workId:'one',
+   snapshotHash:'current',promptVersion:'v',scope:paths,calls:[call,{...call,phase:'依据复核'}],changedFiles:[],finalMessage:'',
+   materialSummary:paths.map(source=>({title:'审阅正文',source,hash:'current',characters:40}))};
+ const onRun=vi.fn().mockResolvedValue(undefined);
+ const props={currentFile:paths[1],agents:[{id:'codex',available:true,name:'测试'}],settings:DEFAULT_SETTINGS,actions:{},adapter:'codex',onRefresh:vi.fn(),onRun};
+ const show=async(coldReadAfterTimeout?:string)=>act(async()=>root.render(createElement(ReviewPanel,
+   {...props,project:{...state,agentTasks:[{...task,coldReadAfterTimeout}]}} as never)));
+ const once=()=>[...host.querySelectorAll<HTMLButtonElement>('.review-report button')].find(b=>b.textContent==='沿用首读，只复核 · 1 次');
+ await show();
+ expect(once()).toBeUndefined();
+ await show('a'.repeat(64));
+ expect(host.textContent).toContain('第二遍未收到回复，审阅还没有完成');
+ expect(host.querySelector('header')?.textContent).toContain('0 / 2');
+ await act(async()=>once()!.click());
+ expect(onRun).toHaveBeenCalledTimes(1);
+ expect(onRun).toHaveBeenCalledWith(paths[1],'sequence',2,undefined,paths,true,expect.anything(),first.id);
+});
+
 it('有缺口的分组报告能单独做第二遍，完整重读仍是两遍，复用过程和取舍原话在报告可见',async()=>{
  const state=project();
  const paths=['manuscript/1.md','manuscript/2.md'];

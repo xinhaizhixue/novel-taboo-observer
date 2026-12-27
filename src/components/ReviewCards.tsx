@@ -370,7 +370,8 @@ export function ReportView({
       )}
       {allowSecond && (
         <p className="review-hint">
-          本稿已完成第一遍独立阅读。可保留这次读感，用当前材料再核对一次。正文变化时会停止。
+          {report.status === 'failed' ? '第二遍未收到回复，审阅还没有完成。第一遍已完整保留。' : '本稿已完成第一遍独立阅读。'}
+          可保留这次读感，用当前材料再核对一次。正文变化时会停止。
         </p>
       )}
       <div className="delivery-actions">

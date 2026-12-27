@@ -1,6 +1,12 @@
 import type { EditorialAdvice } from '../../../src/shared/attempts.js';
 import type { AgentTaskRecord } from '../../../src/shared/types.js';
 
+export function initialResponseTimeout(exitCode: number, raw: string[]) {
+  return exitCode === 124 ? raw.find((line) =>
+    /^Agent 启动超过 \d{1,5} 秒仍没有模型输出，正在停止本次任务。$/.test(line)
+  ) : undefined;
+}
+
 // Do not echo a raw provider response into a manuscript event. It can
 // contain part of the prompt, local paths, or details of an account.
 export function adapterFailure(exitCode: number, raw: string[]) {
@@ -11,9 +17,7 @@ export function adapterFailure(exitCode: number, raw: string[]) {
   if (exitCode === 124 && raw.some((line) => line.includes('秒没有新进展')))
     return '助手长时间没有新进展，已结束本轮。请检查网络后在原任务重试。';
   if (exitCode === 124) {
-    const timeout = raw.find((line) =>
-      /^Agent 启动超过 \d{1,5} 秒仍没有模型输出，正在停止本次任务。$/.test(line)
-    );
+    const timeout = initialResponseTimeout(exitCode, raw);
     if (timeout) {
       const seconds = Number(timeout.match(/\d+/)![0]);
       const interval = seconds % 60 ? seconds + ' 秒' : seconds / 60 + ' 分钟';

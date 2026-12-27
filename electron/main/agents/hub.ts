@@ -8,7 +8,8 @@ import {type EditorialAdvice, adviceLabel,revisedPlan} from '../../../src/shared
 import {checkIntent,pinIntent,stageIntent} from './intent.js';
 import { authorGuidance } from '../author-guidance.js';
 import { previousSummary, invocationPreview } from './invocation.js';
-import {classifyOutcome} from './outcome.js';
+import {classifyOutcome, initialResponseTimeout} from './outcome.js';
+import {firstReadingDigest} from '../reading-recovery.js';
 import {ASSISTANTS, editingPaths} from '../../../src/shared/creative-actions.js';
 import {failAttempt, interruptedAttempt, stoppedReport, UnrecordedAttempts} from './attempt-recovery.js';
 import {editedPassages} from './edited-passages.js';
@@ -508,6 +509,10 @@ export class AgentHub {
       const second = measuredRun(adapter,{ ...runOptions, ...reviewPaths, prompt: secondPrompt },record,'依据复核');
       activeTask!.process = second.process;
       const result = await second.completed;
+      if (record.state === 'running' && !switched() && !result.finalMessage.trim() &&
+          initialResponseTimeout(result.exitCode, result.raw) && !observer.recheckTargets?.length) {
+        record.coldReadAfterTimeout = firstReadingDigest(pendingReview(observer, id));
+      }
       return { ...result, raw: [...first.raw, ...result.raw] };
     });
     const settled = completed.then(async (result) => {

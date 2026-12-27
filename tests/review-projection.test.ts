@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { reusableReading } from '../src/shared/reused-reading';
 import { readingFixture } from './reading-fixture';
 import { projectReview } from '../electron/main/review-projection';
+import { firstReadingDigest } from '../electron/main/reading-recovery';
 import type { AgentTaskRecord } from '../src/shared/types';
 const file = 'manuscript/1.md';
 const body = '她打开门，收了伞。';
@@ -199,6 +200,32 @@ it('单独复核的报告必须与原初读的任务、逐字范围、调用记�
    expect(projectReview(report,{...scope,reports}).status).toBe('incomplete');
  }
  expect(projectReview(report,scope).status).toBe('clear');
+});
+
+it('超时的首读凭据须与原文、原报告及任务对应，原失败保留，冒用或替换会阻断复核',()=>{
+  const {report,reader,context}=fixture();
+  const base={...report,id:'initial',status:'failed' as const,windowing:'prose-v1' as const,taskId:'original'};
+  const original={...reader,id:base.taskId,state:'failed' as const,workId:'w',scope:[file],promptVersion:'v',
+    materialSummary:[{source:file,hash:'h',characters:body.length,title:'章',truncated:false}],
+    coldReadAfterTimeout:firstReadingDigest(base)};
+  context.tasks.set(original.id,original);
+  const first=projectReview(base,context);
+  expect(first.status).toBe('failed');
+  expect(reusableReading(first,original,'w')).toBe(true);
+  for(const patch of [{changedFiles:[file]},{finalMessage:'部分返回'},{coldReadAfterTimeout:undefined},
+    {state:'cancelled' as const},{calls:original.calls!.slice(1)}])
+    expect(reusableReading(first,{...original,...patch},'w')).toBe(false);
+  reader.workId='w';
+  reader.calls=reader.calls!.slice(1);
+  reader.reusedReadingId=base.id;
+  report.reusedReadingId=base.id;
+  report.windowing='prose-v1';
+  const scope={...context,reports:new Map([[base.id,base]])};
+  expect(projectReview(report,scope).status).toBe('clear');
+  const altered={...base,coldReading:{readings:[{...base.coldReading!.readings[0],understanding:'改写过的阅读意见'}]}};
+  expect(projectReview(altered,context).reuseBlocked).toBe(true);
+  scope.reports.set(base.id,altered);
+  expect(projectReview({...report,coldReading:altered.coldReading},scope).status).toBe('incomplete');
 });
 
 it('完整报告因证据复原失败产生的缺口不能触发首读复用，原本缺资料的完整首遍仍可用', () => {

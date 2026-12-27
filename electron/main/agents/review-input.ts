@@ -1,5 +1,6 @@
 import { readingQuestion } from '../../../src/shared/reading-question.js';
 import { reusableReading, sameReadingScope } from '../../../src/shared/reused-reading.js';
+import { matchesSavedReading } from '../reading-recovery.js';
 import { bindExplanation } from './explanation.js';
 import { writerComparison } from './writer-comparison.js';
 import { observerPrompt } from './prompts.js';
@@ -91,6 +92,7 @@ export class ReviewInput {
         !previous ||
         readingPaths(previous).some((path) => latest.get(path)?.id !== previous.id) ||
         !reusableReading(previous, reader, state.manifest.activeWorkId) ||
+        !matchesSavedReading(previous, reader) ||
         !sameReadingScope(previous, {
           ...bundle,
           primaryFile: input.snapshot.filePath,

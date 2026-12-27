@@ -488,6 +488,8 @@ export interface AgentTaskRecord {
   explanationKey?:string;
   reviewKey?: string;
   reusedReadingId?: string;
+  /** Verified independent read. Only issued if the following check timed out before any output. */
+  coldReadAfterTimeout?: string;
   observation?:ObserverRunRequest['mode'];
   readingLens?:ObserverRunRequest['lens'];
   reused?:boolean;
