@@ -81,7 +81,7 @@ export interface IdeaState extends IdeaBook {
   working?: string;
 }
 export type IdeaAction =
-  | { type: 'probe'; turn: string; model: string; effort: 'medium' | 'high' }
+  | { type: 'probe'; turn: string; basis?: 'path'; model: string; effort: 'medium' | 'high' }
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
   | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string }
@@ -98,9 +98,11 @@ export interface IdeasApi {
 export const letterVersion = 'reader-letter-1';
 export const practiceVersion = 'story-practice-1';
 export const probeVersion = 'story-probe-1';
+export const pathCheckVersion = 'story-path-check-1';
+export const pathCheckRequest = '不替我预定结果，让故事里的人试试这条路。';
 export const probeRequest = '刚才这处疑问，顺着人物自己的打算再想一步。';
 export function isProbe(t: IdeaTurn) {
-  return t.receipt?.promptVersion === probeVersion;
+  return t.receipt?.promptVersion === probeVersion || t.receipt?.promptVersion === pathCheckVersion;
 }
 export function isLetter(t: IdeaTurn) {
   return t.receipt?.promptVersion === letterVersion;
@@ -123,7 +125,12 @@ export function latestDoubt(book: IdeaBook) {
   if (!t?.answer || t.hidden || t.problem || pinsForWriting(t)) return;
   const visible = visibleParts(book,t.id,false);
   const clue = t.answer.clues.find(c => c.kind === 'gap' && visible(c.text).length === 1);
-  if (clue) return { turn: t.id, text: clue.text };
+  if (clue) return { turn: t.id, text: clue.text, basis: undefined };
+  // A paused question must not silently change into an invitation to
+  // examine a different clue. Only offer a path if there was no question.
+  if (t.answer.clues.some(c => c.kind === 'gap')) return;
+  const path = t.answer.clues.find(c => c.kind === 'path' && visible(c.text).length === 1);
+  if (path) return { turn: t.id, text: path.text, basis: 'path' as const };
 }
 
 export function separateReading(t: IdeaTurn) {
@@ -224,7 +231,8 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
       author: '〔一次单章试读，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
       note: '读者来信　' + visible(t.answer!.reply),
     };
-    const author = (isProbe(t) ? '〔推演搭档提出的疑问。这里没有作者决定。〕\n' : '') +
+    const author = (t.receipt?.promptVersion === pathCheckVersion ? '〔试走搭档的设想。这里没有作者决定。〕\n' :
+      isProbe(t) ? '〔推演搭档提出的疑问。这里没有作者决定。〕\n' : '') +
       (isPractice(t) ? '〔只讨论写法。试笔不是正文，引用的原稿可能已经改过。〕\n' : '') +
       '作者说　' + visible(t.author) +
       (t.direction ? '\n〔这一轮另读过一条设想，本次没有附上。推演不代表作者决定或已经写进正文。〕' : '') +

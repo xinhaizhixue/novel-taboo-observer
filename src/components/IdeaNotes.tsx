@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
-import { isLetter, isPractice, isProbe, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
+import { isLetter, isPractice, isProbe, pathCheckVersion, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
 import { ReadableWords } from './IdeaPreview';
@@ -77,7 +77,8 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
   const r = turn.receipt;
   const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
-    {isProbe(turn) && <small>再想一步 · 推演上轮搭档的疑问，准备动笔只带标记的字句</small>}
+    {isProbe(turn) && <small>再想一步 · {turn.receipt?.promptVersion === pathCheckVersion
+      ? '试走上轮搭档的设想' : '推演上轮搭档的疑问'}，准备动笔只带标记的字句</small>}
     {isPractice(turn) && <small>讨论写法 · 这轮可以接着聊，准备动笔只带标记的字句{turn.answer?.practice && '。想整章试读时可另选这处试笔'}</small>}
     {turn.aside && <small>单独推演 · 之后只带标记的字句 · 当时的材料 {turn.aside.hash.slice(0,12)}</small>}
     {turn.excerpts && <div className="idea-row">

@@ -296,16 +296,17 @@ export function IdeaRoom(props: Props) {
                   if (pair) previewPractice({ pair, tradeoff: practiceTradeoff(book,t), revision: book.revision });
                 }}>把试笔放回原章读</button>}
               {doubt?.turn === t.id && <div className="idea-doubt">
-                <small>搭档还有个疑问</small>
-                <p>{doubt.text}</p>
+                {!doubt.basis && <><small>搭档还有个疑问</small><p>{doubt.text}</p></>}
                 {probing === book.revision ? <>
-                  <small>用一次 Codex 请求。只带这个疑问和下方的讨论与标记，不发输入框、选读正文或另外选的走法。推演可以接着聊，只有标记的句子才随写作带走。</small>
+                  {doubt.basis && <><small>先让故事里的人照自己的打算试试</small><p>{doubt.text}</p></>}
+                  <small>用一次 Codex 请求。只带{doubt.basis ? '这条设想' : '这个疑问'}和下方的讨论与标记，不发输入框、选读正文或另外选的走法。推演可以接着聊，只有标记的句子才随写作带走。</small>
                   <IdeaPreview title="看看这回带的讨论和标记" {...previewDiscussion(book,doubt.text)}/>
                   <div className="idea-row">
-                    <button className="primary" onClick={()=>void submit({type:'probe',turn:t.id,model,effort})}>请搭档推演一次</button>
+                    <button className="primary" onClick={()=>void submit({type:'probe',turn:t.id,model,effort,
+                      ...(doubt.basis ? {basis:doubt.basis} : {})})}>请搭档推演一次</button>
                     <button onClick={()=>previewDoubt(undefined)}>先放放</button>
                   </div>
-                </> : <button onClick={()=>previewDoubt(book.revision)}>再想一步</button>}
+                </> : <button onClick={()=>previewDoubt(book.revision)}>{doubt.basis ? '这条路走得通吗' : '再想一步'}</button>}
               </div>}
             </div>)}
           </fieldset>

@@ -152,6 +152,21 @@ it('看见上次的疑问就能推演，先核对材料，不动作者正在打�
   expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'probe',turn:'last',model:'model',effort:'high'});
   expect(value()).toBe('这句话还没有写完');
 });
+it('最新有走法却没有提出疑问时，不需要作者先知道哪里想错了',async()=>{
+  const {api,props}=fixture();
+  const text='把花送到影剧院。';
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{id:'last',at:'now',author:'不懂啊',angle:'middle',
+    answer:{reply:'明天有一场戏。',clues:[{kind:'path',text}]}}]});
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await put(room,'还有半句话');
+  expect(document.body.textContent).not.toContain('搭档还有个疑问');
+  await click('这条路走得通吗');
+  expect(document.body.textContent).toContain(text);
+  expect(api.change).not.toHaveBeenCalled();
+  await click('请搭档推演一次');
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'probe',basis:'path',turn:'last',model:'model',effort:'high'});
+  expect(value()).toBe('还有半句话');
+});
 function spokenExample(){
   const {api,props}=fixture();
   const path='manuscript/第一章.md',hash='a'.repeat(64);

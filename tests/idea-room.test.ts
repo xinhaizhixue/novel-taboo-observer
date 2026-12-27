@@ -241,6 +241,31 @@ it('沿上轮疑问推演只取本轮可见的摘记。不是作者的新决定�
   await expect(store.change(one,saved.revision,test)).rejects.toThrow(/疑问/);
 });
 
+it('没有明说疑问也能另请搭档试走最新一条路。不能以此重发停用或未选择的材料', async () => {
+  const path='让他自己带着钥匙进去，秋天再来结账。';
+  const {store,calls,base,adapter}=await fixture(async()=>calls.length===1
+    ? JSON.stringify({...content,clues:[{kind:'person',text:'柜缝里的钥匙'},{kind:'path',text:path}]})
+    : JSON.stringify({reply:'要是隔天就走呢？',clues:[]}));
+  const first=await store.change(one,'',ask);
+  const t=first.turns[0];
+  const probe={type:'probe',turn:t.id,model:'local',effort:'high'};
+  await expect(store.change(one,first.revision,probe)).rejects.toThrow('疑问');
+  const tryPath={...probe,basis:'path'};
+  await expect(store.change(one,first.revision,{...tryPath,text:'另一种说法'})).rejects.toThrow();
+  const paused=await store.change(one,first.revision,{type:'mark',pin:mark(t,{source:'clue',quote:'自己带着',paused:true})});
+  await expect(store.change(one,paused.revision,tryPath)).rejects.toThrow('停用');
+  const next=await store.change(one,paused.revision,{type:'remove',id:paused.pins[0].id});
+  await store.change(one,next.revision,tryPath);
+  const saved=await new IdeaStore(base,adapter).read(one);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain(path);
+  expect(calls[1].prompt).not.toMatch(/柜缝|上.+搭档留了一处疑问/);
+  expect(saved.turns[1].receipt).toMatchObject({promptVersion:'story-path-check-1',state:'completed'});
+  expect(ideaPacket(saved,'traces',false).text).toContain('要是隔天就走呢');
+  expect(ideaPacket(saved,'traces',true).text).not.toContain('要是隔天就走呢');
+  await expect(store.change(one,saved.revision,tryPath)).rejects.toThrow('停用');
+});
+
 function linesFixture(){
   const first='manuscript/第二章.md',last='manuscript/第十章.md';
   const raw=new Map([[first,'# 藏起来的题名\r\n\r\n答应了她。<!--旧页手记-->\n\n别急。'],
