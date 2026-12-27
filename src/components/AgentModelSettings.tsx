@@ -36,7 +36,7 @@ export function Connections({ agents, onDetect }: ConnectionProps) {
     }
   };
   return (
-    <section aria-label="助手连接" className="connection-settings">
+    <section role="group" aria-label="助手连接" className="connection-settings">
       <div className="connections-title">
         <h3>助手连接</h3>
         <button type="button" disabled={busy} onClick={() => void detect()}>
@@ -113,7 +113,7 @@ export function AgentModelSettings({
     edit({ ...draft, ...patch });
   };
   return (
-    <section aria-label="模型偏好" className="agent-model-settings">
+    <section role="group" aria-label="模型偏好" className="agent-model-settings">
       <h3>Codex 写作与审阅模型</h3>
       <p>
         适用于这台设备上的所有作品。留空使用默认模型。
@@ -144,8 +144,8 @@ export function AgentModelSettings({
                 onChange={(event) => change({ [name]: event.target.value })}
               />
             </label>
-            <label>
-              {title}推理强度
+            <div>
+              <span>{title}推理强度</span>
               <Select
                 aria-label={title + '推理强度'}
                 value={draft[effort]}
@@ -158,7 +158,7 @@ export function AgentModelSettings({
                   </option>
                 ))}
               </Select>
-            </label>
+            </div>
           </div>
         );
       })}

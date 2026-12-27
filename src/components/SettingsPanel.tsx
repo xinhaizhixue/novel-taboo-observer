@@ -102,7 +102,7 @@ export function SettingsPanel({initialSection='正文排版',project,settings,on
     </section>}
     {section==='模型与连接'&&<>
       <Connections agents={agents} onDetect={onDetect}/>
-      <section aria-label="审阅连接">
+      <section role="group" aria-label="审阅连接">
         <Choice title="审阅使用" note="任务开始前会检查连接，失败时保留原稿。" value={observer.adapter} choices={{codex:'Codex',claude:'Claude Code',traex:'TraeX'}} change={adapter=>observe({adapter})}/>
       </section>
       <AgentModelSettings settings={settings} agents={agents} onChange={onChange}/>

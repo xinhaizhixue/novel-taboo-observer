@@ -1178,6 +1178,29 @@ async function render() {
       await later();
     }
   }
+  if (scene === 'settings-model' || scene === 'model-dialog') {
+    const panel = document.querySelector<HTMLElement>('.agent-model-settings')!;
+    const triggers = panel.querySelectorAll<HTMLButtonElement>('.model-row .choice-trigger');
+    if (triggers.length !== 2) throw new Error('模型推理强度选择缺失');
+    for (const trigger of triggers) {
+      trigger.click();
+      await later();
+      const menu = panel.querySelector<HTMLElement>('.choice-options')!;
+      const row = trigger.closest('.model-row')!;
+      const next = row.nextElementSibling!;
+      if (menu.getBoundingClientRect().bottom > next.getBoundingClientRect().top + 1)
+        throw new Error('推理选项和下一行互相遮挡 ' + scene + ' ' + trigger.getAttribute('aria-label'));
+      for (const option of menu.querySelectorAll<HTMLButtonElement>('[role=option]')) {
+        option.scrollIntoView({block:'nearest'});
+        await later();
+        const {left,top,width,height} = option.getBoundingClientRect();
+        if (!option.contains(document.elementFromPoint(left + width / 2, top + height / 2)))
+          throw new Error('推理选项被遮挡 ' + scene + ' ' + option.textContent);
+      }
+      trigger.click();
+      await later();
+    }
+  }
   if(scene==='assistant-scope'){
     document.querySelector<HTMLButtonElement>('.reference-picker>button')!.click();
     await later();
