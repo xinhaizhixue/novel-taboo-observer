@@ -189,6 +189,23 @@ it('作者要的读感和改稿实际做到的动作分开核实，首读和无�
   );
 });
 
+it('交稿复核带上与编辑器一致的逐章篇幅，首读和无关章节不变', () => {
+  const changed = { ...main, content: '# 第二章\n𠀀 还在。<!--批注-->\n A' };
+  const other = { ...prior, referenceOnly: false };
+  const delivery = { ...input, snapshot: changed, writingRequirements: '这章要三个汉字。',
+    bundle: { ...input.bundle!, sources: [prior, changed] } };
+  const line = primary + ' · 全章 3 个汉字，含标点等共 5 字';
+  expect(observerPrompt(delivery)).toContain(line);
+  expect(observerPrompt(delivery)).not.toContain(intro + ' · 全章');
+  expect(observerPrompt(delivery)).not.toContain('批注-->');
+  expect(readingVersion(delivery)).toBe('2026.12.27.50');
+  const group = { ...delivery, bundle: { ...delivery.bundle, sources: [other, changed] } };
+  expect(observerPrompt({ ...group, alignmentPaths: [primary] })).not.toContain(intro + ' · 全章');
+  expect(observerPrompt({ ...group, alignmentPaths: [intro, primary] })).toContain(intro + ' · 全章 5 个汉字，含标点等共 6 字');
+  expect(coldReadingPrompt(delivery)).not.toContain(line);
+  expect(observerPrompt({ ...delivery, writingRequirements: undefined })).not.toContain(line);
+});
+
 it('明确的作者原话只在资料复核中提供第三种回应。普通盲读不受影响',()=>{
  const cold=structuredClone(input.coldReading!);
  cold.readings[0].frictions.push({quote:'她收好伞。',difficulty:'没有交代伞的来历',suggestion:'补来历'});

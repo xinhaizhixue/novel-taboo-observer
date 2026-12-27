@@ -32,7 +32,8 @@ export function readingVersion(
     (feedback ? 4 : 0) +
     (input.writingRequirements ? 2 : 0) +
     (input.recheckTargets?.length ? 1 : 0);
-  return '2026.12.26.' + (40 + variant);
+  // Only the second reading of a linked delivery now includes manuscript counts.
+  return (input.writingRequirements ? '2026.12.27.' : '2026.12.26.') + (40 + variant);
 }
 export type Skill = { id: string; label: string; text: string };
 

@@ -1,4 +1,5 @@
 import { REVIEW_DIMENSIONS } from '../../../src/shared/constants.js';
+import { manuscriptSize } from '../../../src/shared/manuscript.js';
 import type { ObserverRunRequest, ReviewDimension } from '../../../src/shared/types.js';
 import { readingText, readingWindows } from '../reading-windows.js';
 import { compareClaims } from './quick-read.js';
@@ -56,9 +57,21 @@ const dimensions = (Object.keys(questions) as ReviewDimension[])
 
 function alignment(input: ObserverRunRequest) {
   if (!input.writingRequirements) return '无关联写作任务，taskAlignment 填 not-applicable。';
+  const paths = input.alignmentPaths ?? [input.snapshot.filePath];
+  // Use precisely the snapshots under review, before masking author notes.
+  // A neighbouring chapter may have been included only for context.
+  const sizes = (input.bundle?.sources ?? [input.snapshot])
+    .filter(source => !source.referenceOnly && paths.includes(source.filePath))
+    .map(source => {
+      const { han, count } = manuscriptSize(source.content);
+      return source.filePath + ' · 全章 ' + han + ' 个汉字，含标点等共 ' + count + ' 字';
+    });
   return [
     'taskAlignment 逐章引用现稿原句，核对实际变化。分清换词与重写、补解释与改变场景。作者要求的读感是否出现？涉及节奏、声音或衔接时，连读相邻两句，用两边的用词或停顿说明哪里有改善、哪里仍然不顺。有得失才说，不照抄目标或写手自述作结论。未达到填 unmet，缺证填 insufficient。',
-    JSON.stringify(input.alignmentPaths ?? [input.snapshot.filePath]),
+    JSON.stringify(paths),
+    ...(sizes.length ? [
+      '工作台实计，略去章题、批注和空白。作者有篇幅要求时按其单位与范围核对。全章数不可当作局部改动量或本次新增量，勿自行估算。', ...sizes,
+    ] : []),
     '写作要求\n' + input.writingRequirements,
     '工作台核对的改前后差异\n' + (input.writingComparison || '缺少改前对照，不推断重写程度。'),
   ].join('\n');
