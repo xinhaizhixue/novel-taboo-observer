@@ -121,6 +121,12 @@ it('连载作者指定本批收笔处后，只发到该章，先显示包含查�
   await act(async () => holder.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   await click('从第 1 章起连写 3 章');
   expect(start).toHaveBeenCalledWith(expect.objectContaining({ numbers: ['t1', 't2', 't3'], observer: true, method: 'E' }));
+  const split = holder.querySelector<HTMLInputElement>('input[aria-label="分两次交一份初稿"]')!;
+  expect(split.checked).toBe(false);
+  await act(async()=>split.click());
+  expect(holder.textContent).toContain('t1 至 t3 · 最多 17 次请求');
+  await click('从第 1 章起连写 3 章');
+  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({splitDelivery:true,numbers:['t1','t2','t3']}));
 });
 it.each(['完成', '未选择', '取消勾选', '换批', '警告', '暂停', '停止', '读取失败'])(
   '退出试写版只认勾选的这一批全部存妥 · %s', async mode => {

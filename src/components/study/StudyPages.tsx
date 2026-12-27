@@ -275,7 +275,8 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   const perStep = chosen?.task.calls?.some(c=>c.usage);
   const received = chosen && (perStep ? completeUsage(chosen.task) : chosen.task.usage);
   const stepState = chosen?.task.state==='running' && !active ? '未收到终态' :
-    chosen?.task.state==='completed' ? '已交付' : chosen?.task.state==='running' ? '进行中' : chosen?.task.state;
+    chosen?.task.state==='completed' ? chosen.stage==='初稿前段' ? '收到前段' : '已交付' :
+      chosen?.task.state==='running' ? '进行中' : chosen?.task.state;
   const questions = readingQuestions(attempt);
   const flagged = useMemo(() => {
     const seen = new Set<string>();
@@ -301,6 +302,8 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
       <h2>
         {methodLabels[attempt.method]} · {stateLabel[attempt.state]}
       </h2>
+      {attempt.splitDelivery && <p>分两次交一份初稿 · {attempt.steps.some(s=>s.stage==='初稿' && s.hash)
+        ? '已接成整章' : '前段不计作整章'}</p>}
       <p>
         {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.state!=='running' && attempt.state!=='completed' && '最后记录 · '}{readingStage(attempt)} ·{' '}
         {new Date(attempt.started).toLocaleTimeString()}

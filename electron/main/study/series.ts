@@ -10,6 +10,7 @@ import {
 import { uid } from '../utils.js';
 import { type StudyContext, runStudioWriter, studyChapter } from './copies.js';
 import { editDraft, verifyPage } from './edited.js';
+import { serialStart } from './general.js';
 
 function priorAttempt(row: StudyItem, order: Pick<StudyOrder, 'method' | 'model' | 'effort'>) {
   const serial = row.brief.series!;
@@ -97,7 +98,7 @@ export async function editSeries(ctx: StudyContext) {
     .filter((a) => a.id !== ctx.attempt.id && a.method === ctx.attempt.method)
     .flatMap((a) => a.steps)
     .find((s) => s.stage === '初稿' && ['kept', 'completed'].includes(s.task.state));
-  if (!prior) return editDraft(ctx, await runStudioWriter(ctx));
+  if (!prior) return editDraft(ctx, await runStudioWriter(ctx,await serialStart(ctx)));
   await verifyPage(ctx.base, prior, studyChapter(ctx.item.brief).path);
   const first = {
     ...prior,

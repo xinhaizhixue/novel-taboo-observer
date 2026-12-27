@@ -53,6 +53,7 @@ const stored = z.object({
                 briefHash: digest,
                 state: z.enum(['completed', 'failed', 'interrupted', 'cancelled', 'running']),
                 method: z.enum(studyMethods),
+                splitDelivery: z.boolean().optional(),
                 model: z.string(),
                 effort: z.enum(['medium', 'high']),
                 stage: z.string(),

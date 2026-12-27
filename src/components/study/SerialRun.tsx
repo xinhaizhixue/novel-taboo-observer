@@ -6,10 +6,11 @@ import type { StudyNotebook, StudyOrder } from '../../shared/writing-study';
 type Props = Pick<StudyOrder, 'model' | 'method' | 'effort'> & {
   book: StudyNotebook;
   disabled: boolean;
+  splitDelivery?: boolean;
   start(numbers: string[]): void;
 };
 
-export function SerialRun({ book, model, method, effort, disabled, start }: Props) {
+export function SerialRun({ book, model, method, effort, disabled, start, splitDelivery }: Props) {
   const { choices, blocked, draftNeeded } = serialRun(book, method, model, effort);
   const [end, setEnd] = useState('');
   if (blocked) return <span role="status">请先核对 {blocked} 的存稿与模型条件。中断的章节须单独重试。</span>;
@@ -25,6 +26,6 @@ export function SerialRun({ book, model, method, effort, disabled, start }: Prop
     <button disabled={disabled} onClick={() => start(numbers)}>
       从第 {first.chapter} 章起连写 {numbers.length} 章
     </button>
-    <span role="status">{first.number} 至 {last.number} · 最多 {last.maximum} 次请求</span>
+    <span role="status">{first.number} 至 {last.number} · 最多 {last.maximum + (splitDelivery ? numbers.length : 0)} 次请求</span>
   </>;
 }

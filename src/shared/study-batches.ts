@@ -92,7 +92,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   traceClient: ['traceNative', 'native'],
   milestones: ['main'],
 };
-export type Assignment = { item: StudyItem } & ({ method: Method } | { pairing: Pairing } |
+export type Assignment = { item: StudyItem } & ({ method: Method; splitDelivery?: boolean } | { pairing: Pairing } |
   { solo: 'B' | 'E'; hash: string });
 export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'> & {
   name: BatchName;

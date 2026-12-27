@@ -897,6 +897,60 @@ it('现场核对原稿，被外部修改时不发送旧版本', async () => {
 
 const pair = '\n【试写】X 甲\n【要求】开篇\n【试写】Y 乙\n【要求】接写';
 const start = { observer: true, model: 'mock', effort: 'medium' as const, numbers: ['X', 'Y'] };
+it.each(['B','E'] as const)('连载 %s 的前段只能合成一稿，后段中断保留原段，审读整章才可续写',async method=>{
+  const studio = method==='E';
+  const reviewOnly = studio ? report() : '{"revise":false,"reading":"保留"}';
+  const tail = studio ? firstDraft : '改句。';
+  const lead = '过了桥，他们认出一座旧水塔。';
+  const {service,id,calls}=await fixture(n=>[lead,'',tail,reviewOnly,'雨停了。',tail,reviewOnly][n-1],
+    '【连载】分线'+pair);
+  const order = {...start,method,id,splitDelivery:true};
+  await service.start(order);
+  await service.idle();
+  const first = (await service.state(id)).book!.items[0].attempts[0];
+  expect(first.state).toBe('failed');
+  expect(first.finalHash).toBeUndefined();
+  expect(first.steps[0]).toMatchObject({stage:'初稿前段',answer:lead});
+  expect(first.steps[0].hash).toBeUndefined();
+  expect(calls[1].prompt).toContain(lead);
+  await expect(service.start({...order,numbers:['Y']})).rejects.toThrow('顺序');
+  const retry = {...order,numbers:['X'],retry:true};
+  await expect(service.start({...retry,splitDelivery:false})).rejects.toThrow('前段');
+  await service.start(retry);
+  await service.idle();
+  const draft = (await service.state(id)).book!.items[0].attempts[1];
+  expect(draft.state,draft.problem).toBe('completed');
+  expect(draft.steps[0].inherited).toBe(first.steps[0].task.id);
+  const saved = draft.steps.find(s=>s.stage==='初稿');
+  expect(saved?.text).toContain(lead+'\n\n改句。');
+  expect(saved?.hash).toBe(draft.finalHash);
+  expect(draft.steps.some(s=>s.reviewedHash===draft.finalHash)).toBe(true);
+  expect(calls[3].prompt).toContain(lead);
+  expect(calls[3].prompt).toContain('改句。');
+  await service.start({...order,numbers:['Y']});
+  await service.idle();
+  const last = (await service.state(id)).book!.items[1].attempts.at(-1)!;
+  expect(last.state,last.problem).toBe('completed');
+  expect(last.priorChapters?.[0].hash).toBe(saved?.hash);
+  expect(calls[4].prompt).toContain(lead);
+  expect(calls[5].prompt).toContain('雨停了。');
+  expect(calls).toHaveLength(7);
+});
+it('分段交稿只允许连载续写，不能让后段抄回前段或把试写片段当成初稿',async()=>{
+  const lead='街尾的小卖部交了新的电费单。';
+  const {service,id,calls}=await fixture(n=>[lead,lead+'它被吹跑了。'][n-1],'【连载】分线'+pair);
+  const order = {...start,method:'B' as const,id,splitDelivery:true};
+  await expect(service.start({...order,method:'D'})).rejects.toThrow('连载');
+  const other=await fixture(()=>'',opening);
+  await expect(other.service.start({...order,id:other.id,numbers:['X']})).rejects.toThrow('连载');
+  await service.start(order);
+  await service.idle();
+  const fail=(await service.state(id)).book!.items[0].attempts[0];
+  expect(fail.state).toBe('failed');
+  expect(fail.problem).toContain('前段');
+  expect(fail.finalHash).toBeUndefined();
+  expect(calls).toHaveLength(2);
+});
 it('连载只准单独复查现稿的疑问。重看时核原章和旁证，后文与旧审改不随试改变化',async()=>{
   const {pairOf, readingPasses} = await import('../src/shared/study-reading');
   const {service,id,calls} = await fixture((n,prompt)=>{
