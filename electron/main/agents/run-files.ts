@@ -1,6 +1,6 @@
 import { mkdir, open, rmdir, stat, unlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import type { AgentEvent, AgentTaskRecord } from '../../../src/shared/types.js';
+import type { AgentEvent, AgentTaskRecord, ReviewScope } from '../../../src/shared/types.js';
 import { assertStorageId, checkedPath, now, writeJson } from '../utils.js';
 
 // Only allow known protocol labels into local diagnostics. An arbitrary
@@ -37,11 +37,16 @@ function receipt(line: string) {
 
 // In-depth reading can stay silent throughout the first reasoning pass.
 // The separate idle timeout applies once the assistant starts responding.
-export function initialReplyTimeout(record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort' | 'navigationScope'>) {
+export function initialReplyTimeout(
+  record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort' | 'navigationScope'>,
+  reviewScope?: ReviewScope
+) {
   // A whole chapter may arrive in a single event after several minutes of
   // silent drafting. Use the same deadline in the studio and isolated trials.
   if (record.reasoningEffort === 'high' || record.reasoningEffort === 'xhigh') {
     if (record.role === 'writer') return 18 * 60_000;
+    // A sequence returns evidence for every chapter in one structured response per pass.
+    if (record.role === 'observer' && reviewScope === 'sequence') return 10 * 60_000;
     // Whole-book directions can arrive together as one structured reply.
     if (record.role === 'architect' && record.navigationScope === 'work') return 10 * 60_000;
   }

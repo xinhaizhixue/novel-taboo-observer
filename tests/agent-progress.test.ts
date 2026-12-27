@@ -48,6 +48,20 @@ it('深入写作时作者能看到确切的等待上限', () => {
   expect(log.at(-1)?.payload).toContain('18 分钟');
 });
 
+it('多章精读两遍各自等待首次答复，给深入核对留出十分钟，单章不变', () => {
+  const reader = { role: 'observer', reasoningEffort: 'high' } as const;
+  const ms = initialReplyTimeout(reader, 'sequence');
+  expect(ms).toBe(600_000);
+  expect(initialReplyTimeout({ ...reader, reasoningEffort: 'xhigh' }, 'sequence')).toBe(ms);
+  expect(initialReplyTimeout({ ...reader, reasoningEffort: 'medium' }, 'sequence')).toBe(180_000);
+  expect(initialReplyTimeout(reader, 'chapter')).toBe(300_000);
+  expect(initialReplyTimeout(reader)).toBe(300_000);
+  expect(initialReplyTimeout({ ...reader, role: 'editor' }, 'sequence')).toBe(300_000);
+  const log: AgentEvent[] = [];
+  progressForAuthor('audit', e => log.push(e), ms)(event('raw', { type: 'turn.started' }));
+  expect(log.at(-1)?.payload).toContain('10 分钟');
+});
+
 it('深入推演全书方向可能一次交回多条路，单章建议与其他任务保持原时限', () => {
   const full = {role:'architect', navigationScope:'work'} as const;
   const ms = initialReplyTimeout({...full,reasoningEffort:'high'});

@@ -432,7 +432,7 @@ export class AgentHub {
       });
       this.emit({ taskId: id, type: 'state', at: now(), payload: { state: record.state, role: record.role, phase: 'connected' } });
     };
-    const startupTimeoutMs = initialReplyTimeout(record);
+    const startupTimeoutMs = initialReplyTimeout(record, observer?.reviewScope);
     const runOptions:AdapterRunOptions={
       ...paths,taskId:id,model:record.model,prompt,reasoningEffort:record.reasoningEffort,
       startupTimeoutMs,
