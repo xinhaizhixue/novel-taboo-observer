@@ -11,7 +11,7 @@ function verifyPrior(evidence: string, kind = 'continuity') {
     notes: '前文 11\n' + prior.slice(0, end) + '\n资料\n末句在外。',
     chapters: [{ number: 11, original: prior, start: 0, end }],
   });
-  expect(read.version).toBe('quick-read-7');
+  expect(read.version).toBe('quick-read-13');
   return read.parse(JSON.stringify({
     reading: '印象', keep: '后句。', why: '缘由',
     issues: [{ kind, quote, evidence, impact: '影响', cause: '原因', direction: '建议' }],
@@ -36,6 +36,53 @@ it.each([
 });
 it('单句也应核实出处', () => {
   expect(verifyPrior('第 11 篇：“记录在前。”').request).toContain('旁证 · 前文 11 · 记录在前。');
+});
+it.each(['\n', '\r\n'])('具名旁证可以跨自然段，逐字保留换行和出处 %j', (eol) => {
+  const before = ['三更。', '', '桥上静下来。', '', '第一声响了。'].join(eol);
+  const after = ['天亮了。', '', '又过了一天。'].join(eol);
+  const text = [before, after, quote, '收住。'].join(eol);
+  const earlier = '另一天。' + eol + eol + '另一件事。';
+  const send = (evidence: string, end?: number, kind = 'continuity') =>
+    quickRead({
+      content: text, editable: quote, sources: [earlier],
+      chapters: end ? [{ number: 3, original: earlier, start: 0, end }] : [],
+    }).parse(JSON.stringify({
+      reading: '感受', keep: '收住。', why: '缘由',
+      issues: [{ kind, quote, evidence, impact: '影响', cause: '原因', direction: '方向' }],
+    }));
+  const both = '本章：“' + before + '”另有“' + after + '”';
+  const prior = '前文 3：“' + earlier + '”';
+  const read = send(both);
+  expect(read.accepted).toBe(1);
+  expect(read.request).toContain('旁证 · 本章 · ' + before);
+  expect(read.request).toContain('旁证 · 本章 · ' + after);
+  expect(send(prior + eol + both, earlier.length).request).toContain('旁证 · 前文 3 · ' + earlier);
+  expect(send(prior + both, earlier.length - 1).request).toBe('');
+  expect(send(prior + both).request).toBe('');
+  expect(send(both, earlier.length, 'uncertain').request).toBe('');
+  for (const fake of [
+    both.replace('桥上静下来。', ''), both.replace('又过了一天。', '又过了两天。'),
+    both.replace(after, '三更。'), both.replace(after, after + eol + quote),
+    both + '补述', both + '本章：“收住。”', '本章：“' + before + '”另有“' + after,
+    '本章：“' + before + '”另有“' + after + '”另有“收住。”',
+  ]) expect(send(fake, earlier.length).request, fake).toBe('');
+});
+it('整段引用不能跨过批注，也不能跨过两个不相接的前文摘录', () => {
+  const lines = '已读。\n\n没读。\n\n又读到。';
+  const text = '可见。\n<!-- 保留。 -->\n下一行。';
+  const read = quickRead({
+    content: text + '\n' + quote, editable: quote, sources: [text, lines],
+    chapters: [
+      { number: 2, original: lines, start: 0, end: 3 },
+      { number: 2, original: lines, start: lines.indexOf('又'), end: lines.length },
+    ],
+  });
+  for (const evidence of ['前文 2：“' + lines + '”', '本章：“' + text + '”', '本章：“可见。\n下一行。”']) {
+    expect(read.parse(JSON.stringify({
+      reading: '印象', keep: '可见。', why: '缘由',
+      issues: [{ kind: 'continuity', quote, evidence, impact: '影响', cause: '原因', direction: '方向' }],
+    })).request).toBe('');
+  }
 });
 it('时间先后须对读两篇前文与眼前两处时，逐组按来源完整核对，保留待确认的分歧',()=>{
   const other='后来期限变了。';
@@ -147,7 +194,7 @@ it('完整新章才可指出错失的期待，须有本章依次出现且互不�
   const body = '出门前先找人。人还没来。已经走了。重复。重复。';
   const whole = { content: '# 第一章 标题\n\n' + body, editable: body, sources: [prior], wholeChapter: true };
   const read = quickRead(whole);
-  expect(read.version).toBe('quick-read-10');
+  expect(read.version).toBe('quick-read-14');
   expect(read.schema.properties.issues.items.properties.kind.enum).toContain('missed');
   expect(read.prompt).toContain('最想看的那一下');
   const issue = (evidence: string, quote = '已经走了。') => ({

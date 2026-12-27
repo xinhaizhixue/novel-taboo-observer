@@ -8,6 +8,7 @@ import { RevisionEvidence, revisionQuotes } from '../RevisionEvidence';
 import { CheckQuestion, ReadCitations } from '../TrialReadingNote';
 import { Disclosure } from '../Disclosure';
 import {
+  unassignedReading,
   methodLabels, parseBriefs, studyFrame, type StudyApi, type StudyAttempt, type StudyItem, type StudyStep, type WritingBrief,
 } from '../../shared/writing-study';
 import { hanCharacters, manuscriptCharacters, manuscriptSize, nonSpaceCharacters } from '../../shared/manuscript';
@@ -254,6 +255,14 @@ export function readingQuestions(attempt: StudyAttempt) {
   });
 }
 
+// Reconcile the ambiguous label on older, sealed attempts without rewriting the record.
+function readingStage(attempt: StudyAttempt) {
+  if (attempt.state !== 'completed' || attempt.stage !== '已读现稿，没有送改的意见') return attempt.stage;
+  const last = attempt.steps.at(-1);
+  return last?.task.state === 'completed' && last.reviewedHash && last.reviewedHash === attempt.finalHash &&
+    last.issues?.accepted === 0 ? unassignedReading(last.issues.total) : '请核对审阅记录';
+}
+
 export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: WritingBrief }) {
   // A lookup can precede the first text, and a later decision can retain
   // either draft. Follow the saved version until the reader opens a page.
@@ -293,7 +302,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
         {methodLabels[attempt.method]} · {stateLabel[attempt.state]}
       </h2>
       <p>
-        {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.state!=='running' && attempt.state!=='completed' && '最后记录 · '}{attempt.stage} ·{' '}
+        {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.state!=='running' && attempt.state!=='completed' && '最后记录 · '}{readingStage(attempt)} ·{' '}
         {new Date(attempt.started).toLocaleTimeString()}
       </p>
       {attempt.priorChapters && attempt.priorChapters.length > 0 && (

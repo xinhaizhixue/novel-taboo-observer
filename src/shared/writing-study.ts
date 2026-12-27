@@ -378,6 +378,10 @@ export function seriesEligible(brief: WritingBrief, method: Method) {
     : ['D', 'B', 'E', 'noLookup'].includes(method);
 }
 
+export function unassignedReading(total: number) {
+  return total ? '已读现稿，' + total + ' 处意见等你核对' : '已读现稿，没有提出修改意见';
+}
+
 /** Only questions that still concern the adopted version. A rejected trial isn't the manuscript. */
 export function openReading(row: StudyItem, model: string, effort: string) {
   const a = row.attempts.find(x => x.method === 'E' && x.state === 'completed' &&

@@ -802,6 +802,7 @@ it('两稿复核留下风险时先核实，独立复读可不改，不能因另�
   expect(b.finalHash).toBe(a.finalHash);
   expect(b.steps[0].copy).not.toBe(a.steps[0].copy);
   expect(b.steps.at(-1)?.reviewedHash).toBe(a.finalHash);
+  expect(b.stage).toBe('已读现稿，没有提出修改意见');
   expect(calls).toHaveLength(5);
   expect(calls[4].prompt).toContain('两稿的左右次序有疑问');
   expect(calls[4].prompt).not.toContain('换句。');
@@ -1500,7 +1501,7 @@ it('前文超过通读容量，审改只继承这次初稿实际补读的字句�
   const edited = await launch('E');
   expect(edited.state, edited.problem).toBe('completed');
   expect(calls[2].prompt.includes(signal)).toBe(true);
-  expect(edited.steps[1].task.promptVersion).toBe('quick-read-11/read-2');
+  expect(edited.steps[1].task.promptVersion).toBe('quick-read-15/read-2');
   expect(calls[2].prompt).toContain('最想看的那一下');
   const ranges = editorMaterials(brief, task).chapters.filter((p) => p.number === 1);
   expect(ranges.map(({ start, end }) => [start, end])).toEqual(

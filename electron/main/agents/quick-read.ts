@@ -3,7 +3,7 @@ import { manuscriptBody, visibleQuote } from '../../../src/shared/manuscript.js'
 import { asChinese, chineseNumber } from '../../../src/shared/natural-sort.js';
 import { parseObject } from './structured-result.js';
 
-export const quickReadVersion = 'quick-read-5';
+export const quickReadVersion = 'quick-read-12';
 export const editorQuestion =
   '顺着人物的动作和应答读。哪一步让你不信这个人了？有没有一刻你正想跟他一起试、一起等，却只听到了结果？分清有意不说和缺了来由。直说或跳过更有味道，就留着。';
 export const editorThreshold = '说不清改了能给读者什么具体好处，就让 ';
@@ -102,10 +102,10 @@ function namedPassages(
 ): string[] | undefined {
   if (!/^(?:本章|前文\s*\d+|第\s*[0-9一二两三四五六七八九十百千〇零]+\s*[篇章])\s*[:：]/u.test(evidence))
     return;
-  if (!page.chapters?.length) return [];
   // Consume the entire string, never skip prose between labels. Keep two
-  // passages per source, and never allow aliases to evade the overlap check.
-  const group = /(本章|前文\s*(\d{1,6})|第\s*([0-9一二两三四五六七八九十百千〇零]{1,8})\s*[篇章])\s*[:：]\s*“([^“”\r\n]+)”(?:\s*(?:另有|、|\r?\n)\s*“([^“”\r\n]+)”)?\s*/uy;
+  // passages per source. A paragraph break inside quotes is part of the
+  // verbatim passage, not a separator or permission to join two excerpts.
+  const group = /(本章|前文\s*(\d{1,6})|第\s*([0-9一二两三四五六七八九十百千〇零]{1,8})\s*[篇章])\s*[:：]\s*“([^“”]+)”(?:\s*(?:另有|、|\r?\n)\s*“([^“”]+)”)?\s*/uy;
   const seen = new Set<number>();
   const verified: string[] = [];
   while (group.lastIndex < evidence.length) {
@@ -117,7 +117,7 @@ function namedPassages(
     if (number === undefined || (!local && (!number || (!/^\d+$/u.test(label) && asChinese(number) !== label)))) return [];
     if (seen.has(number)) return [];
     seen.add(number);
-    const sent = page.chapters.filter(c => c.number === number);
+    const sent = page.chapters?.filter(c => c.number === number) ?? [];
     const original = local ? page.content : sent[0]?.original;
     if (!original || sent.some(c => c.original !== original)) return [];
     const body = manuscriptBody(original);
@@ -172,6 +172,7 @@ export function quickRead(page: Page) {
     notes &&
       '再结合写作要求读一次。' + editorQuestion + '留意谁能知道什么，勿将倒叙、误解当错漏。',
     '若本章前后、旧事、设定或知情范围有矛盾，kind 用 continuity，evidence 从本章另一处或所附资料逐字摘出能对照的原话。',
+    '本章旁证可写成 本章：“原话”另有“另一处原话”。引文跨段请保留原有换行，不要把隔开的段落拼成一处。',
     whole && compareClaims,
     page.chapters?.length &&
       '引用前文请写成 前文 2：“原话” 或 前文 2：“原话”另有“另一处原话”。数字换成所附前文的实际序号。多章对照可换行另列前文或本章，最多三组，每章一组。只引看得到的原句。',
@@ -185,8 +186,8 @@ export function quickRead(page: Page) {
     .filter(Boolean)
     .join('\n\n');
   return {
-    version: whole ? (page.chapters?.length ? 'quick-read-11' : 'quick-read-10') :
-      page.chapters?.length ? 'quick-read-7' : quickReadVersion,
+    version: whole ? (page.chapters?.length ? 'quick-read-15' : 'quick-read-14') :
+      page.chapters?.length ? 'quick-read-13' : quickReadVersion,
     prompt,
     schema: whole ? chapterSchema : schema,
     parse(message: string) {

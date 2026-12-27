@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   studyReading,
   openReading,
+  unassignedReading,
   type StudyItem,
   type StudyStep,
   type WritingBrief,
@@ -244,7 +245,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
     return;
   }
   if (!request) {
-    await ctx.update('已读现稿，没有送改的意见');
+    await ctx.update(unassignedReading(total));
     return;
   }
   const second = await studyTurn(

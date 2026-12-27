@@ -656,13 +656,15 @@ it('现稿读过仍有未送改意见，可直接查到原处，未完成的审�
   const task = { id:'check', state:'completed' as const, role:'observer' as const, startedAt:'time' };
   const attempt: StudyAttempt = {
     id:'run', method:'E', briefHash:'sha',model:'fixture', effort:'high', started:'time', state:'completed',
-    stage:'完成', finalHash:'saved', steps:[
+    stage:'已读现稿，没有送改的意见', finalHash:'saved', steps:[
       {stage:'初稿',task:{...task,id:'draft',role:'writer'},text:'留在本地',hash:'saved'},
       {stage:'试读',task,reviewedHash:'saved',explanation:'原句仍有疑问',issues:{accepted:0,total:1}},
     ],
   };
   await act(async()=>root.render(<AttemptView brief={brief} attempt={attempt}/>));
   expect(holder.textContent).toContain('现稿有 1 处意见未送改');
+  expect(holder.textContent).toContain('已读现稿，1 处意见等你核对');
+  expect(holder.textContent).not.toContain('没有送改的意见');
   await click('查看试读的依据');
   expect(holder.textContent).toContain('原句仍有疑问');
   const pending = {...attempt,steps:[attempt.steps[0],{...attempt.steps[1],task:{...task,state:'failed' as const}}]};
