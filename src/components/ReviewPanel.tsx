@@ -26,7 +26,7 @@ import { Select } from './Select';
 import { commentNeedsAction } from '../shared/comments';
 import { FeedbackDesk } from './CommentsPanel';
 import { restoreEvidenceFocus, type ReviewBookmark, type ReviewVisit } from '../lib/evidence-navigation';
-import { DIRECTIONS_MATERIAL, readingCoverage, primarySources, revisedBasis } from '../shared/review-state';
+import { DIRECTIONS_MATERIAL, readingCoverage, previousReadings, primarySources, revisedBasis } from '../shared/review-state';
 import { batchControl, reviewResume } from '../lib/review-resume';
 import { ReviewBatchControls } from './ReviewBatchControls';
 import { ReadingProgress } from './RunningTime';
@@ -128,6 +128,11 @@ export function ReviewPanel(options: Props) {
     [project.files, reports, size, volume, includeChanged, includeIncomplete]
   );
   const evidence = useMemo(() => readingCoverage(project.files), [project.files]);
+  const previous = useMemo(
+    () => previousReadings(reports, index.readings, evidence),
+    [reports, index.readings, evidence]
+  );
+  const earlier = files.filter((f) => f.bodyCharacters && previous.has(f.path));
 
   const affected = files.filter((f) => f.bodyCharacters && evidence(index.readings.get(f.path)) === 'changed');
   const readingCount = files.filter(
@@ -440,13 +445,25 @@ export function ReviewPanel(options: Props) {
         <p>
           {hasManuscript ? (
             <>
-              {coverage} / {project.manuscriptStats.draftedChapterCount} 章有符合当前正文与设定的精读记录。
+              {coverage} / {project.manuscriptStats.draftedChapterCount} 章的最近一次精读已完成，符合当前正文与设定。
               {readingCount > 0 ? readingCount + ' 章正在精读，暂不计入已读。' : '最终取舍由你决定。'}
             </>
           ) : (
             '写几段后可以直接在正文里选段提问。保存好一章，再来这里精读。'
           )}
         </p>
+        {!!earlier.length && (
+          <Disclosure className="review-updates" label={'另有 ' + earlier.length + ' 章可回看同版精读'}>
+            <p>这些章节最近一次精读没有完整结论。这里可回看符合当前正文与设定的先前报告，仍保留本次进度或缺口。</p>
+            <div>
+              {earlier.map((f) => (
+                <button key={f.path} onClick={() => locateReport(previous.get(f.path)!.id)}>
+                  {chapterLabel(f.path)}
+                </button>
+              ))}
+            </div>
+          </Disclosure>
+        )}
         {!!affected.length && (
           <Disclosure
             className="review-updates"

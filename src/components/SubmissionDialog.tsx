@@ -9,7 +9,7 @@ import { commentNeedsAction } from '../shared/comments';
 import { errorMessage } from '../lib/format';
 import { currentWorkTitle } from '../shared/creative-actions';
 import { volumeOf } from '../shared/review-plan';
-import { readingCoverage, latestReadingByChapter } from '../shared/review-state';
+import { readingCoverage, latestReadingByChapter, previousReadings } from '../shared/review-state';
 import { openThread, usableFact } from '../shared/story';
 import { activeWork, viewScope } from '../shared/work-scope';
 import type { SubmissionPreview, SubmissionScope } from '../shared/submission';
@@ -90,6 +90,11 @@ export function SubmissionDialog({ project, onOpen, onClose, onReview, onStory, 
   const total = present.reduce((count, row) => count + row.characters, 0);
   const latest = useMemo(() => latestReadingByChapter(project.reviews ?? []), [project.reviews]);
   const evidence = useMemo(() => readingCoverage(project.files), [project.files]);
+  const previous = useMemo(
+    () => previousReadings(project.reviews ?? [], latest, evidence),
+    [project.reviews, latest, evidence]
+  );
+  const earlier = present.filter((ch) => previous.has(ch.path)).length;
   const inspected = present.filter((ch) => evidence(latest.get(ch.path)) === 'current').length;
   const inReview = present.filter((ch) => latest.get(ch.path)?.status === 'running').length;
   const updates = present.filter((ch) => evidence(latest.get(ch.path)) === 'changed').length;
@@ -242,7 +247,8 @@ export function SubmissionDialog({ project, onOpen, onClose, onReview, onStory, 
                   '预览已过期，前往审改'
                 ) : (
                   <>
-                    有当前精读记录 {inspected}/{present.length} 章 · {pending.length} 条意见待看
+                    最近一次精读完成且符合现稿 {inspected}/{present.length} 章 · {pending.length} 条意见待看
+                    {!!earlier && <> · 另有 {earlier} 章可回看同版精读</>}
                     {!!inReview && <> · {inReview} 章正在精读，暂不计入已读</>}
                     {!!updates && <> · 另有 {updates} 章的设定或约定有更新</>}
                   </>

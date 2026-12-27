@@ -317,6 +317,19 @@ it('选中空章时明示全书列表的范围，不能给空章第一章的结�
   expect(container.querySelector('.review-empty')?.textContent).toContain('第二章');
 });
 
+it('连读失败后可从同版精读回原报告，不重新请求或覆盖缺口', async () => {
+  const book = create([]);
+  const sole = readingFixture([first]);
+  const gap = { ...readingFixture([first, second]), id: 'gap', createdAt: '5', status: 'failed' as const };
+  await render({ ...book, reviews: [sole, gap] });
+  expect(container.querySelector('header')?.textContent).toContain('0 / 2');
+  expect(container.querySelector('#report-gap')).toBeTruthy();
+  await click('header .review-updates button', '另有 1 章可回看同版精读');
+  await click('header .review-updates button', '第一章');
+  expect(container.querySelector('#report-report')).toBeTruthy();
+  expect(container.querySelector('header')?.textContent).toContain('0 / 2');
+  expect(run).not.toHaveBeenCalled();
+});
 it('第二章重读后，早先的联合报告仅能归入第二章历史，能从第一章进入且不可再提交第二章', async () => {
   const book = create([]);
   const joint = readingFixture([first, second]);

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readingFixture } from './reading-fixture';
-import { isFullReading, latestReadingByChapter, currentReport } from '../src/shared/review-state';
+import { isFullReading, latestReadingByChapter, currentReport, readingCoverage, previousReadings } from '../src/shared/review-state';
 import type { ReviewReport } from '../src/shared/types';
 const file = 'manuscript/1.md';
 const next = 'manuscript/2.md';
@@ -61,4 +61,27 @@ it('无正文引文的失败也有明确范围，重试有结果时该失败进�
   expect(currentReport([report(), failed], next, 'writer')?.id).toBe('gap');
   const later = { ...report(), id: 'new', createdAt: '5' };
   expect(latestReadingByChapter([failed, later]).get(file)?.id).toBe('new');
+});
+it('连读中断只回看可核实的同版主读，不把旧读证挪给新一轮', () => {
+  const gap = { ...report(), id: 'gap', status: 'failed' as const, createdAt: '8' };
+  const old = readingFixture([file]);
+  old.sources.unshift({ filePath: next, hash: 'current', referenceOnly: true });
+  const later = { ...old, id: 'recent', createdAt: '5' };
+  const versions = [file, next].map(path => ({ path, hash: 'current' }));
+  function back(rows: ReviewReport[]) {
+    const latest = latestReadingByChapter(rows);
+    const map = previousReadings(rows, latest, readingCoverage(versions));
+    expect(latest.get(file)).toBe(gap);
+    return map;
+  }
+  expect([...back([later, gap, old])]).toEqual([[file, later]]);
+  for (const update of [
+    { stale: true }, { sourceRemoved: true }, { orderChanged: true }, { assessments: [] },
+    { changedMaterials: ['canon/family.md'] }, { createdAt: '8' }
+  ]) expect(back([{ ...old, ...update }, gap]).size).toBe(0);
+  versions[1].hash = 'moved';
+  expect(back([old, gap]).size).toBe(0);
+  const fresh = { ...old, id: 'new', createdAt: '9' };
+  const data = [old, gap, fresh];
+  expect(previousReadings(data, latestReadingByChapter(data), readingCoverage(versions)).size).toBe(0);
 });

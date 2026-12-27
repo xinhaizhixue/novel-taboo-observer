@@ -72,6 +72,31 @@ export function latestReadingByChapter(reports: ReviewReport[]) {
   return index;
 }
 
+// Reading history only. Never substitute it for a later failed or in-flight
+// attempt when checking delivery, planning a retry or deciding on a draft.
+export function previousReadings(
+  reports: ReviewReport[],
+  latest: ReadonlyMap<string, ReviewReport>,
+  evidence: ReturnType<typeof readingCoverage>
+) {
+  const behind = new Map<string, ReviewReport>();
+  const gaps = new Set<string>();
+  for (const [file, report] of latest)
+    if (evidence(report) === 'missing') gaps.add(file);
+  if (!gaps.size) return behind;
+  for (const report of reports) {
+    if (report.stale || report.orderChanged || report.sourceRemoved ||
+        (report.status !== 'clear' && report.status !== 'findings')) continue;
+    for (const source of report.sources) {
+      const file = source.filePath;
+      if (source.referenceOnly || !gaps.has(file) || latest.get(file)!.createdAt <= report.createdAt ||
+          (behind.get(file)?.createdAt ?? '') >= report.createdAt) continue;
+      if (evidence(report) === 'current') behind.set(file, report);
+    }
+  }
+  return behind;
+}
+
 /** Author-facing coverage is versioned independently from the fact that an
  * assistant once read a draft. Resolve long joint readings only once. */
 export function readingCoverage(
