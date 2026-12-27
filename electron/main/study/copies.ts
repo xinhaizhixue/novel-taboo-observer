@@ -10,7 +10,7 @@ import type { AgentRunRequest, AgentTaskRecord, Passage } from '../../../src/sha
 import type { StudyAttempt, StudyItem, StudyStep, WritingBrief } from '../../../src/shared/writing-study.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import { proofHints } from '../../../src/shared/proofreading.js';
-import { withVariant, withFirstPart } from '../agents/writer-variant.js';
+import { withVariant, withFirstPart, withImaginedPast } from '../agents/writer-variant.js';
 import { AgentHub } from '../agents/hub.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import { ProjectService } from '../project.js';
@@ -131,7 +131,7 @@ async function waitForDraft(ctx: StudyContext, hub: AgentHub, task: AgentTaskRec
   if (failure) throw failure.cause;
 }
 
-export async function runStudioWriter(ctx: StudyContext, firstPart?: string) {
+export async function runStudioWriter(ctx: StudyContext, firstPart?: string, imaginedPast?: string) {
   const {
     base,
     item: { brief },
@@ -219,7 +219,8 @@ export async function runStudioWriter(ctx: StudyContext, firstPart?: string) {
     const task = await hub.runTask(
       method === 'noSkills' || method === 'legacyOutput' || method === 'routes' || method === 'sceneOnly' || method === 'afterward'
         ? withVariant(input, method)
-        : firstPart ? withFirstPart(input,firstPart) : input
+        : firstPart ? withFirstPart(input,firstPart)
+        : imaginedPast ? withImaginedPast(input,imaginedPast) : input
     );
     const step: StudyStep = { stage: '初稿', task: structuredClone(stepRecord(task)) };
     attempt.steps.push(step);

@@ -32,6 +32,8 @@ export const batchTitles = {
   sketchReadings: '盲读 · 看过试笔的定稿和通读自修、审改、通用深写各换序两读',
   arc: '读全章来信再自修 · 沿用同一份助手初稿',
   arcReadings: '盲读 · 全章来信与通读自修、通用深写、编辑试笔各换序两读',
+  openingLife: '交错试写 · 场外往事、通读自修与通用深写',
+  lifeReadings: '盲读 · 三种开篇定稿两两换序，另读场外往事和助手初稿',
   technique: '盲读 · 技法、交付、构思开关',
   knowledge: '盲读 · 偏好和原句记录开关',
   editExperiment: '试验 · 通用深写、助手初稿、审改与通读自修',
@@ -60,6 +62,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   selfEdit: ['freeEdit'],
   sketch: ['sketchEdit'],
   arc: ['arcEdit'],
+  openingLife: ['B', 'D', 'freeEdit', 'offstage'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
   fourContexts: [...contextMethods],
@@ -83,6 +86,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
   sketchReadings: ['sketchFree', 'sketchPath', 'sketchMain'],
   arcReadings: ['arcFree', 'arcMain', 'arcSketch'],
+  lifeReadings: ['offstageMain', 'offstageFree', 'freeMain', 'offstageFirst'],
   skillReadings: ['craft', 'scene', 'narrow'],
   afterwardReading: ['aftermath', 'aftermathBare'],
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
@@ -216,6 +220,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         : name === 'fourContexts' ? contextOrders[i % contextOrders.length]
         : name === 'traceTrial' ? lookupOrders[i % lookupOrders.length]
         : name === 'explore' ? openingOrders[i % openingOrders.length]
+        : name === 'openingLife' ? lifeOrders[i % lifeOrders.length]
         : i % 2 === 0 || !methods.includes('B') ? methods
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
@@ -226,7 +231,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if (method === 'mapDraft' && (item.conversation?.turn.model !== model || item.conversation.turn.effort !== effort))
         throw Error('必须沿用同一模型和推理力度。');
       if (!seriesEligible(brief, method)) throw Error(isOpeningExperiment(method)
-        ? '四种写法的比较只用于无前文、无原稿的独立开篇。' : '本组连载不适用这种组合。');
+        ? '这组比较只用于无前文、无原稿的独立开篇。' : '本组连载不适用这种组合。');
       const prior = item.attempts.filter((x) => x.method === method);
       if (prior.length) {
         if (name === 'fourContexts') continue;
@@ -285,6 +290,14 @@ const skillOrders: Method[][] = [
   ['noSkills', 'D', 'sceneOnly'],
 ];
 
+const lifeOrders: Method[][] = [
+  ['B','D','freeEdit','offstage'],
+  ['D','freeEdit','offstage','B'],
+  ['offstage','B','D','freeEdit'],
+  ['offstage','D','freeEdit','B'],
+  ['D','freeEdit','B','offstage'],
+  ['B','offstage','D','freeEdit'],
+];
 const openingOrders: Method[][] = [
   ['B', 'rehearsal', 'improvise', 'duet'],
   ['rehearsal', 'duet', 'B', 'improvise'],

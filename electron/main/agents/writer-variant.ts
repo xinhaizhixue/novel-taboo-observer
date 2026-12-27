@@ -5,7 +5,17 @@ import type { AgentRunRequest } from '../../../src/shared/types.js';
 const variant = Symbol('writing study');
 type Condition = 'noSkills' | 'legacyOutput' | 'routes' | 'sceneOnly' | 'afterward';
 const segment = Symbol('serial first part');
-type WritingTrial = AgentRunRequest & { [variant]?: Condition; [segment]?: string };
+const imagined = Symbol('imagined encounter');
+type WritingTrial = AgentRunRequest & { [variant]?: Condition; [segment]?: string; [imagined]?: string };
+
+export function withImaginedPast(input: AgentRunRequest, past: string): WritingTrial {
+  if (!past.trim() || input.role !== 'writer' || input.mode !== 'continue' || input.passage ||
+    input.historyGrant?.length || input.writePaths?.length !== 1) throw Error('场外往事只用于独立开篇。');
+  return { ...input, [imagined]: past };
+}
+export function imaginedPastOf(input: WritingTrial) {
+  return input[imagined];
+}
 
 export function withFirstPart(input: AgentRunRequest, first: string): WritingTrial {
   if (!first.trim() || input.role!=='writer' || input.mode!=='continue' || input.passage ||

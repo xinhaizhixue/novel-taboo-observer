@@ -6,7 +6,7 @@ import { readingSchema } from './reading.js';
 import { navigationSchema, observerSchema, styleSchema } from './prompts.js';
 import { outputSchema, writingFormat } from './writer-output.js';
 import { hashText, now } from '../utils.js';
-import { variantOf } from './writer-variant.js';
+import { imaginedPastOf, variantOf } from './writer-variant.js';
 import type { AgentRunRequest, AgentTaskRecord, ObserverRunRequest } from '../../../src/shared/types.js';
 
 export type StructuredResult = 'navigation' | 'reading' | 'style';
@@ -94,7 +94,8 @@ export function planAttempt({
       .map((item) => item.content),
     promptVersion: observer
       ? readingVersion(observer)
-      : [CAPABILITY_VERSION, variantOf(input), input.historyGrant && input.briefRepeats === true && 'brief-repeats-1',
+      : [CAPABILITY_VERSION, variantOf(input), imaginedPastOf(input) && 'offstage-1',
+          input.historyGrant && input.briefRepeats === true && 'brief-repeats-1',
           input.historyGrant && (input.followChanges === true ? trailVersion : historyVersion)].filter(Boolean).join('/'),
     promptDigest: input.role==='writer'?hashText(prompt):undefined,
     inputHash: input.contextPack?.inputHash,

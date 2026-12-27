@@ -93,12 +93,12 @@ export async function withHistory(
   return { ...item, brief: { ...item.brief, history } };
 }
 
-export async function editSeries(ctx: StudyContext) {
+export async function writeThenEdit(ctx: StudyContext, imaginedPast?: string) {
   const prior = ctx.item.attempts
     .filter((a) => a.id !== ctx.attempt.id && a.method === ctx.attempt.method)
     .flatMap((a) => a.steps)
     .find((s) => s.stage === '初稿' && ['kept', 'completed'].includes(s.task.state));
-  if (!prior) return editDraft(ctx, await runStudioWriter(ctx,await serialStart(ctx)));
+  if (!prior) return editDraft(ctx, await runStudioWriter(ctx,await serialStart(ctx),imaginedPast));
   await verifyPage(ctx.base, prior, studyChapter(ctx.item.brief).path);
   const first = {
     ...prior,

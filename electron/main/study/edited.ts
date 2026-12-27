@@ -182,7 +182,8 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
     copyFolder: basename(project.activeRoot),
     inherited: step.task.id,
     task: { ...step.task, id: uid('reuse'), usage: undefined, calls: [], promptCharacters: 0 },
-    explanation: revisit ? '另存原审改的现稿。沿用同一组前文，原连载不随复查改动。' : ownDraft
+    explanation: revisit ? '另存原审改的现稿。沿用同一组前文，原连载不随复查改动。'
+      : attempt.method === 'offstage' ? '另存本次初稿，通读时不再附上自行想象的往事。' : ownDraft
       ? '逐字沿用本条连载的首次交稿。'
       : '逐字沿用本题写作助手的首次交稿。写作费用计在初稿。',
   };
@@ -192,7 +193,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
   const window = permittedWindow(brief, draft);
   const editable = window.quote;
   const { materials, sources, chapters, version } = editorMaterials(brief, revisit?.history ?? step.task);
-  const free = attempt.method === 'freeEdit';
+  const free = attempt.method === 'freeEdit' || attempt.method === 'offstage';
   const sketch = attempt.method === 'sketchEdit';
   const arc = attempt.method === 'arcEdit';
   if (free || sketch || arc) {

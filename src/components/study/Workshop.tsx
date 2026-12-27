@@ -340,6 +340,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                               rehearsal: '先比较不同走法、试写关键片段，再写整章。试读意见另存。',
                               duet: '两份同题独立初稿，匿名选出主稿并酌情吸收另一稿长处，有改动时复核取舍，否则试读。',
                               improvise: '从人物处境即兴写作，读完一封读者来信再自由重写。改过则另作复核。',
+                              offstage: '先想象一个人开篇以前的一件事。只给写初稿的人看，写完照常通读自修、独立复核。',
                             })[chosen]
                           : chosen === 'E' && !reuseDraft(item.brief)
                           ? '先依本组前文创作一稿，再试读并按需试改与复核。每章 2 至 4 次请求。'

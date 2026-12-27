@@ -6,6 +6,7 @@ import { studyCopy, type StudyContext } from './copies.js';
 import { compareTrial, format, skilledRequest } from './general.js';
 import { assignment, permittedWindow, publishProse, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
+import { writeThenEdit } from './series.js';
 
 const version = 'opening-1';
 const arrange = (parts: string[]) => parts.filter(Boolean).join('\n\n');
@@ -128,8 +129,22 @@ async function improvise(ctx: StudyContext, materials: string) {
   await compareTrial(ctx, project, page, materials, second);
 }
 
+async function offstage(ctx: StudyContext, materials: string) {
+  const past = await studyTurn(ctx, {
+    role: 'writer', stage: '场外往事', version: 'offstage-1',
+    prompt: arrange([
+      '先替这本书里一个有自己打算的人过一回日子。借他的口气讲一件开篇以前的小事，哪怕书里一个字也不会写到。要是另一个当事人听见这段话，他大概记得很不一样。你最爱听谁讲，就让谁来讲。三四百字即可。别替作者安排接下来的情节，别写本章。以下委托只读来了解这本书。',
+      materials,
+    ]),
+  }, (message) => z.string().trim().min(1).max(3000).parse(message));
+  past.step.explanation = past.value;
+  await ctx.update('已留存场外往事，只供起草');
+  ctx.signal.throwIfAborted();
+  await writeThenEdit(ctx, past.value);
+}
+
 export async function openingExperiment(ctx: StudyContext) {
   const { method } = ctx.attempt;
   if (!isOpeningExperiment(method) || !seriesEligible(ctx.item.brief, method)) throw Error('请选独立开篇。');
-  return { rehearsal, duet, improvise }[method](ctx, rawMaterials(ctx.item.brief));
+  return { rehearsal, duet, improvise, offstage }[method](ctx, rawMaterials(ctx.item.brief));
 }

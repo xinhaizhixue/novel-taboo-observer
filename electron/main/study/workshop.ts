@@ -22,7 +22,7 @@ import { generalWriting } from './general.js';
 import { openingExperiment } from './openings.js';
 import { attachConversation } from './conversation-source.js';
 import { isOpeningExperiment, openingExperiments } from '../../../src/shared/writing-study.js';
-import { checkOrder, editSeries, withHistory } from './series.js';
+import { checkOrder, writeThenEdit, withHistory } from './series.js';
 import {
   batchNames,
   batchPlan,
@@ -95,7 +95,7 @@ async function perform(context: StudyContext) {
   if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'E')
-    return reuseDraft(context.item.brief) ? editDraft(context) : editSeries(context);
+    return reuseDraft(context.item.brief) ? editDraft(context) : writeThenEdit(context);
   if (['A', 'B'].includes(context.attempt.method)) return generalWriting(context);
   const initial = await runStudioWriter(context);
   context.attempt.finalHash = initial.hash;

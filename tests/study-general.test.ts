@@ -64,6 +64,53 @@ const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
 const opening = '【试写】X 独立开篇\n【要求】写第一章。';
+it('场外往事只供第一稿想象，重写和同版复核不接受未写入正文的事实',async()=>{
+  const { sampleOf, pairOf, readingPasses } = await import('../src/shared/study-reading');
+  const {calls, launch, service}=await fixture((n,p)=>[
+    '场外的旧衣。',firstDraft,'改得更好。',vote('L1','R1',p.indexOf('改得更好。')<p.indexOf('改句。')?'left':'right')
+  ][n-1],opening);
+  const a=await launch('offstage');
+  expect(a.state,a.problem).toBe('completed');
+  expect(a.steps.map(s=>s.stage)).toEqual(['场外往事','初稿','审改副本','试改','复核两稿']);
+  expect(calls).toHaveLength(4);
+  expect(calls[0].prompt).toContain('写第一章。');
+  expect(calls[1].prompt).toContain('场外的旧衣。');
+  expect(calls[1].prompt).toContain('自行虚构');
+  expect(calls[2].prompt).toContain('改句。');
+  expect(calls.slice(2).map(c=>c.prompt).join('')).not.toContain('场外的旧衣');
+  expect(a.steps[1].task.promptVersion).toContain('offstage-1');
+  const item=(await service.state()).book!.items[0];
+  expect(sampleOf(item,'offstageDraft')?.text).toBe('改句。');
+  expect(sampleOf(item,'offstage')?.text).toBe('改得更好。');
+  expect(pairOf(item,'offstageMain')).toBeUndefined();
+  expect(readingPasses('offstageFree')).toBe(2);
+  item.attempts[0].steps.at(-1)!.reviewedHash=undefined;
+  expect(sampleOf(item,'offstage')).toBeUndefined();
+  await expect(launch('offstage',true)).rejects.toThrow('重抽');
+});
+it('场外往事的试改断开后只续未交付一步，不重写往事和初稿',async()=>{
+  const {calls, launch}=await fixture(n=>
+    ['场外记号。',firstDraft,'','改句。',report()][n-1],opening);
+  const a=await launch('offstage');
+  expect(a.state).toBe('failed');
+  const b=await launch('offstage',true);
+  expect(b.state,b.problem).toBe('completed');
+  expect(b.steps.slice(0,2).map(s=>s.inherited)).toEqual(a.steps.slice(0,2).map(s=>s.task.id));
+  expect(calls).toHaveLength(5);
+  expect(b.steps.at(-1)?.reviewedHash).toBe(b.finalHash);
+  const other=await fixture(()=>'');
+  await expect(other.launch('offstage')).rejects.toThrow('独立开篇');
+  expect(other.calls).toHaveLength(0);
+});
+it('独立开篇三种写法轮流先写，题内自修只跟本题初稿',async()=>{
+  const { batchPlan }=await import('../src/shared/study-batches');
+  const {service}=await fixture(()=>'',Array.from({length:4},(_,i)=>opening.replace('X','X'+i)).join('\n'));
+  const b=(await service.state()).book!;
+  const plan=batchPlan(b,'openingLife','mock','medium');
+  expect(plan.maximum).toBe(44);
+  const order=plan.manifest.map(x=>x.split('/').at(-1));
+  expect(order.slice(0,12)).toEqual(['B','D','freeEdit','offstage','D','freeEdit','offstage','B','offstage','B','D','freeEdit']);
+});
 it('四种写法逐题换序，计划同一上限，并拦住非开篇与超额任务', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const briefs = (n: number) => Array.from({ length: n }, (_,i) => opening.replace('X', 'X' + i)).join('\n');
