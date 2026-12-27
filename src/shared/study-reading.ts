@@ -82,6 +82,7 @@ export const pairings = {
   revisited: ['E', 'revisit'],
   freeMain: ['B', 'freeEdit'],
   freeInitial: ['D', 'freeEdit'],
+  freeSwapped: ['D', 'freeEdit'],
   freeCandidate: ['D', 'freeTrial'],
   rehearsed: ['B', 'rehearsal'],
   combined: ['B', 'duet'],
@@ -96,7 +97,14 @@ export const pairings = {
 } as const satisfies Record<string, readonly [Sample, Sample]>;
 export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
-export const pairingLabel = (key: Pairing) => pairings[key].map((k) => sampleLabels[k]).join(' / ');
+export const pairingLabel = (key: Pairing) => pairings[key].map((k) => sampleLabels[k]).join(' / ') +
+  (key === 'freeSwapped' ? ' · 换序两读' : '');
+
+/** Choose before the first model response. Personal reading never locks a ballot. */
+export function passConflict(item: StudyItem, key: Pairing) {
+  const other = key === 'freeSwapped' ? 'freeInitial' : key === 'freeInitial' ? 'freeSwapped' : undefined;
+  return !!other && !!item.judgments?.some(j => j.pairing === other);
+}
 export function sharedConversation(item: StudyItem, key: Pairing) {
   if (!['coauthorInitial', 'coauthor', 'handover'].includes(key)) return;
   if (!item.conversation) throw Error('缺少共创原始回执。');
@@ -115,7 +123,7 @@ export const readOnLabels = {
 export function readingPasses(key: Pairing, version?: string) {
   if (key === 'native' && version && /^paired-reader-[123]$/.test(version)) return 1;
   if (key === 'craft' && version && /^paired-reader-[1234]$/.test(version)) return 1;
-  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'craft', 'scene', 'narrow', 'edition',
+  return ['main', 'upgrade', 'native', 'editPath', 'freeMain', 'freeSwapped', 'craft', 'scene', 'narrow', 'edition',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }

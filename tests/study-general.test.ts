@@ -495,6 +495,38 @@ it('通读自修预览按题交错，同稿与定稿换序、初稿单读，连�
   expect(() => batchPlan(book, 'editExperiment', 'mock', 'medium')).toThrow('连载');
 });
 
+it.each(['freeSwapped', 'freeInitial'] as const)('同一初稿自修前后，事先选择的阅读次数不能事后更改 · %s', async pairing => {
+  const { pairingLabel, pairOf } = await import('../src/shared/study-reading');
+  const { service, id, calls, launch, base } = await fixture((n,prompt) => {
+    if (n === 1) return firstDraft;
+    if (n === 2) return '另文。';
+    if (n === 3) return prompt.indexOf('另文。') < prompt.indexOf('改句。')
+      ? vote('另文。', '改句。') : vote('改句。', '另文。', 'right');
+    return decision(prompt);
+  });
+  const draft = await launch('D');
+  const final = await launch('freeEdit');
+  expect(draft.finalHash).not.toEqual(final.finalHash);
+  const order = { id, model: 'mock', effort: 'medium' as const, numbers: ['X'], pairing };
+  const other = pairing === 'freeSwapped' ? 'freeInitial' : 'freeSwapped';
+  expect(pairingLabel('freeSwapped')).toContain('换序');
+  expect(pairingLabel(pairing)).not.toEqual(pairingLabel(other));
+  await service.judge(order);
+  await service.idle();
+  const row = (await new Notebooks(base).get(id)).items[0];
+  const result = row.judgments![0];
+  const count = pairing === 'freeSwapped' ? 2 : 1;
+  expect(result.state, result.problem).toBe('completed');
+  expect(result.sourceHashes).toEqual([draft.finalHash, final.finalHash]);
+  expect(new Set(result.readings.map(r => r.side)).size).toBe(count);
+  expect(pairOf(row, other)).toBeDefined(); // Personal reading is always available.
+  const { checkJudgments } = await import('../electron/main/study/judgment');
+  expect(() => checkJudgments({ ...row, judgments: [result, { ...result, pairing: other }] })).toThrow(/记录/);
+  await expect(service.judge({ ...order, pairing: other })).rejects.toThrow(/次数/);
+  await expect(service.judge({ ...order, pairing: other, retry: true })).rejects.toThrow(/次数/);
+  expect(calls).toHaveLength(3 + count);
+});
+
 it('通读自修复核中断不重写，两次取舍核对的是同一份候选', async () => {
   const { calls, launch } = await fixture((n) => [firstDraft, '另文。', '', vote('前缀', '前缀', 'tie')][n - 1]);
   const original = await launch('D');
@@ -587,6 +619,9 @@ it('通读自修与原审改、通用和初稿按同一预览完整盲读，不�
     ['editPath', 'completed', 2], ['freeMain', 'completed', 2], ['freeInitial', 'completed', 1],
   ]);
   expect(calls).toHaveLength(11);
+  const reread = (await service.state(id)).book!;
+  reread.items[0].judgments!.at(-1)!.pairing = 'freeSwapped';
+  expect(() => batchPlan(reread, 'editReadings', 'mock', 'medium')).toThrow(/阅读次数/);
   for (const turn of calls.slice(6)) {
     expect(turn.prompt).not.toMatch(/普通组专属读感|通读自修|通用深写|写作与审改|这条理由不会/);
     expect(turn.prompt).toContain('前文乙');

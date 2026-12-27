@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import {
   pairingKeys,
+  passConflict,
   pairOf,
   readingPasses,
   sharedConversation,
@@ -82,7 +83,7 @@ export function checkJudgments(item: StudyItem) {
   for (const trial of item.judgments ?? []) {
     const pair = pairOf(item, trial.pairing);
     if (
-      !pair ||
+      !pair || passConflict(item, trial.pairing) ||
       pair[0].model !== trial.model ||
       pair[0].effort !== trial.effort ||
       pair[0].hash !== trial.sourceHashes[0] ||
@@ -128,6 +129,7 @@ export function prepareJudging(book: StudyNotebook, order: ReadingOrder) {
   const rows = book.items.filter((r) => order.numbers.includes(r.brief.number));
   if (rows.length !== order.numbers.length) throw Error('请核对盲读篇目。');
   for (const item of rows) {
+    if (passConflict(item, order.pairing)) throw Error('开始盲读后不能更改自修前后的阅读次数。');
     const pair = pairOf(item, order.pairing);
     if (!pair || pair[0].model !== order.model || pair[0].effort !== order.effort)
       throw Error('未找到同一模型和推理力度、版本完整的两稿。');

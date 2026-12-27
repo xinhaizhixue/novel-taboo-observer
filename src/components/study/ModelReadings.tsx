@@ -11,6 +11,7 @@ import {
   pairings,
   sampleLabels,
   pairOf,
+  passConflict,
   readingPasses,
   readOnLabels,
   resultLabels,
@@ -40,7 +41,7 @@ export function JudgeControls({
   const [pairing, setPairing] = useState<Pairing>('main');
   const canRead = (r: StudyItem) => {
     const match = pairOf(r, pairing);
-    return match && match[0].model === model && match[0].effort === effort;
+    return match && match[0].model === model && match[0].effort === effort && !passConflict(r, pairing);
   };
   const prior = (r: StudyItem) => r.judgments?.filter((j) => j.pairing === pairing) ?? [];
   const last = prior(item).at(-1);
@@ -88,6 +89,10 @@ export function JudgeControls({
       <p>
         每题{readingPasses(pairing) === 2 ? '两次独立阅读，第二次交换次序' : '一次独立阅读'}
         ，同文记相当。无效票保留为失败，继续未评的项目。仅列入同条件下未评的完整稿。
+        {(pairing === 'freeSwapped' || pairing === 'freeInitial') &&
+          (passConflict(item, pairing)
+            ? '本题已选另一种阅读次数，仍可个人盲读。'
+            : '自修前后可单读或换序两读，开始模型盲读后不能改选。')}
         {disabled && '请先核对上方审阅开关。'}
       </p>
     </details>

@@ -1,4 +1,4 @@
-import { invalidBallot, pairOf, readingPasses, type Pairing } from './study-reading.js';
+import { invalidBallot, pairOf, passConflict, readingPasses, type Pairing } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -209,6 +209,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   for (const pairing of readings[name] ?? []) {
     for (const item of rows) {
       if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
+      if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
       const pair = pairOf(item, pairing);
       if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
       if (name === 'discussReading' && pairing === 'coauthor' && item.conversation?.ordinal === 1 &&
