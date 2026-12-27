@@ -314,6 +314,36 @@ function keptTrial(): ProjectState['agentTasks'][number] {
   };
 }
 
+it('引文各在一处时跳到后页不代选，换位置不清空已有的选择', async () => {
+  const copy = (side: boolean) => Array.from({length: 32}, (_, i) =>
+    '过门' + i + '\n' + (side ? '旧' : '新') + i + '。\n').join('');
+  const {props, click, select} = await compareCandidate(copy(true), copy(false));
+  const record = keptTrial();
+  Object.assign(record.revisionVerdict!, { contender: 'left', choice: 'left', leftQuote: '新30。', rightQuote: '旧1。' });
+  const render = (locked = false) => act(async () => root.render(
+    <RecoveryDialog {...props} records={[record]} locked={locked} />));
+  await render();
+  await click('把复核引文放回两稿');
+  const cited = () => modal().querySelector('.trial-citations')!;
+  expect(cited().textContent).toContain('原稿引文在第 2 处，试改引文在第 31 处');
+  expect([...cited().querySelectorAll('mark')].map(m => m.textContent?.trim())).toEqual(['旧1。','新1。','旧30。','新30。']);
+  await render(true);
+  expect(cited().querySelector('button')).toBeNull();
+  await render();
+  await click('去选段核对第 31 处');
+  expect(document.activeElement?.textContent).toContain('用试改的第 31 处');
+  expect(modal().querySelectorAll('input:checked')).toHaveLength(0);
+  await select(30);
+  await click('把复核引文放回两稿');
+  await click('去选段核对第 2 处');
+  expect(document.activeElement?.textContent).toContain('用试改的第 2 处');
+  expect(modal().querySelectorAll('input:checked')).toHaveLength(1);
+  await click('预览合并');
+  expect(cited().querySelector('button')).toBeNull();
+  expect(modal().querySelector('textarea')?.value).toBe(copy(true).replace('旧30。', '新30。'));
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
+
 it('挑改时对照两稿里留下的疑问，随勾选核对第三份，批注不作命中', async () => {
   const same = '\n<!-- 蓝布是留给自己的批注 -->\n蓝布还摊着。\n';
   const {props,click,select}=await compareCandidate('他把灯挪近了。'+same+'他回来。','他挪灯。'+same+'他出门。');
@@ -345,6 +375,7 @@ it('挑改时对照两稿里留下的疑问，随勾选核对第三份，批注�
   await act(async () => root.render(<RecoveryDialog {...props} records={records} buffer={{...props.buffer,version:2}} />));
   expect(modal().textContent).not.toContain('两稿都提到');
   expect(modal().textContent).toContain('原稿后来改动过');
+  expect(modal().textContent).not.toContain('把复核引文放回两稿');
   expect(props.onRestore).not.toHaveBeenCalled();
 });
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hasDraftedChapter, sameAuthorNotes, withoutAuthorNotes } from '../shared/manuscript';
 import { readingContext, type RoundPiece } from '../shared/round-diff';
 import type { TrialReading } from '../lib/recovery';
@@ -34,7 +34,8 @@ function Paragraph({ pieces, index, side }: {
 
 /** State belongs to one inspected snapshot. Never materialize a new draft
  * on disk until the author has read the assembled text and chosen to save. */
-export function TrialPassages({ original, candidate, reading, pieces, stale, locked, busy, back, save }: {
+export function TrialPassages({ original, candidate, reading, pieces, stale, locked, busy, back, save, startAt }: {
+  startAt: number;
   original: string;
   candidate: string;
   reading: TrialReading;
@@ -47,12 +48,23 @@ export function TrialPassages({ original, candidate, reading, pieces, stale, loc
 }) {
   const [chosen, setChosen] = useState(new Set<number>());
   const [full, show] = useState(false);
-  const [limit, setLimit] = useState(24);
+  const [limit, setLimit] = useState(Math.max(24, startAt));
+  const [destination, go] = useState(startAt);
+  const target = useRef<HTMLElement>(null);
   const indexes = useMemo(() => pieces.flatMap((p, i) => p.changed ? [i] : []), [pieces]);
   const result = useMemo(() => pieces.map((p, i) => chosen.has(i) ? p.after : p.before).join(''), [pieces, chosen]);
   const warning = stale ? '当前稿有变化或尚未保存，请重新比较。' :
     locked ? '助手还在改这一章，交稿后再比较。' : chosen.size ? problemWith(original, result) : '';
   const blocked = busy || !!warning || !chosen.size;
+  const canLocate = !busy && !stale && !locked && !full;
+  useLayoutEffect(() => {
+    if (!destination) return;
+    if (canLocate) {
+      target.current?.focus({ preventScroll: true });
+      target.current?.scrollIntoView?.({ block: 'center' });
+    }
+    go(0);
+  }, [destination, canLocate]);
   return (
     <div className="round-comparison history-comparison trial-passages">
       <div className="round-tools">
@@ -62,13 +74,17 @@ export function TrialPassages({ original, candidate, reading, pieces, stale, loc
         <b>从试改里挑几处</b>
       </div>
       <p role="status">选了 {chosen.size} / {indexes.length} 处。没选的地方沿用当前稿。</p>
-      <TrialReadingNote reading={reading} original={original} candidate={candidate} assembled={result} />
+      <TrialReadingNote reading={reading} original={original} candidate={candidate} assembled={result}
+        pieces={pieces} locate={canLocate ? number => {
+          setLimit(current => Math.max(current, number));
+          go(number);
+        } : undefined} />
       {full ? (
         <textarea readOnly aria-label="合并后全文预览" value={result} />
       ) : (
         <div className="round-changes">
           {indexes.slice(0, limit).map((index, i) =>
-            <article key={index}>
+            <article key={index} tabIndex={-1} ref={i + 1 === destination ? target : undefined}>
               <label>
                 <input type="checkbox" checked={chosen.has(index)} disabled={busy || stale || locked}
                   onChange={(e) => {

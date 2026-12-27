@@ -356,6 +356,12 @@
 .trial-hits > div { padding:10px; background:var(--paper-2); }
 .trial-hits p { white-space:pre-line; font:16px/1.8 'Songti SC',serif; color:var(--ink); margin:6px 0; }
 .trial-hits mark { background:var(--caution-bg); color:inherit; border-bottom:1px solid var(--accent); }
+.trial-citations { overflow-wrap:anywhere; user-select:text; }
+.trial-citations button { margin:0 0 0 8px; }
+.trial-citations .trial-hits { margin:6px 0 12px; max-height:34vh; overflow:auto; }
+.trial-citations .trial-hits p { white-space:pre-wrap; }
+.trial-citations .round-join { border-left:2px solid var(--accent); }
+.trial-passages .round-changes article:focus-within { outline:2px solid var(--accent); outline-offset:-2px; }
 .recovery-list article {background:var(--paper)}
 .recovery-list article button {min-height:32px;font-size:14px;}
 .recovery-list article button:hover {text-decoration:underline}

@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import type { TrialReading } from '../lib/recovery';
 import { searchableProse } from '../shared/manuscript';
 import { revisionReading } from '../shared/reading-votes';
+import { citedChanges, roundDiff, type RoundPiece } from '../shared/round-diff';
 import { Disclosure } from './Disclosure';
-import { RevisionEvidence } from './RevisionEvidence';
+import { RevisionEvidence, revisionQuotes } from './RevisionEvidence';
 
 interface Drafts {
   original: string;
@@ -75,7 +76,42 @@ export function CheckQuestion(props: Drafts & { question: string }) {
   return <Disclosure label="回两稿找这处疑问"><ReadTogether {...props} /></Disclosure>;
 }
 
-export function TrialReadingNote({ reading, ...texts }: Drafts & { reading: TrialReading }) {
+type Citations = Drafts & {
+  pieces?: RoundPiece[];
+  locate?: (number: number) => void;
+  originalQuote: string;
+  candidateQuote: string;
+};
+
+function ContextOfChange({ original, candidate, pieces, locate, originalQuote, candidateQuote }: Citations) {
+  const found = useMemo(() => citedChanges(pieces ?? roundDiff(original, candidate), originalQuote, candidateQuote),
+    [original, candidate, pieces, originalQuote, candidateQuote]);
+  const link = (number?: number) => number === undefined ? '无法唯一定位' :
+    number === 0 ? '在未改动的段落里' : '在第 ' + number + ' 处';
+  return <div className="trial-citations">
+    <p>共 {found.total} 处变化。原稿引文{link(found.before)}，试改引文{link(found.after)}。</p>
+    {found.rows.map(({ number, before, after }) => <section key={number}>
+      <b>第 {number} 处</b>
+      {locate && <button type="button" onClick={() => locate(number)}>去选段核对第 {number} 处</button>}
+      <div className="trial-hits">
+        {[before, after].map(({ lead, text, tail }, i) => <div key={i}>
+          <b>{i ? '试改' : '原稿'}</b>
+          <p>{lead}{text ? <mark>{text}</mark> : <span className="round-join" aria-label="衔接处" />}{tail}</p>
+        </div>)}
+      </div>
+    </section>)}
+  </div>;
+}
+
+export function ReadCitations(props: Citations) {
+  return <Disclosure label="把复核引文放回两稿"><ContextOfChange {...props} /></Disclosure>;
+}
+
+export function TrialReadingNote({ reading, pieces, locate, ...texts }: Drafts & {
+  reading: TrialReading;
+  pieces: RoundPiece[];
+  locate?: (number: number) => void;
+}) {
   if (!reading) return null;
   if (reading === 'stale')
     return <p className="warning-copy">原稿后来改动过。这里与当前稿比较，先前的读者意见只对应当时的两稿。</p>;
@@ -87,6 +123,7 @@ export function TrialReadingNote({ reading, ...texts }: Drafts & { reading: Tria
         <RevisionEvidence vote={reading} contender={reading.contender} concern="" />
       </Disclosure>
       {concern && <p className="warning-copy"><strong>还要核对</strong>　{concern}</p>}
+      <ReadCitations {...texts} pieces={pieces} locate={locate} {...revisionQuotes(reading, reading.contender)} />
       {reading.risk && <CheckQuestion {...texts} question={reading.risk} />}
     </div>
   );

@@ -511,6 +511,10 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   expect(section?.textContent).not.toContain('旧版合并说明');
   expect(section?.querySelectorAll('blockquote')[0].textContent).toContain('原稿（右稿 R）　初稿原句');
   expect(section?.querySelectorAll('blockquote')[1].textContent).toContain('试改（左稿 L）　候选原句');
+  await click('把复核引文放回两稿');
+  expect(section?.querySelector('.trial-citations')?.textContent).toContain('原稿引文在第 1 处，试改引文在第 1 处');
+  expect(section?.textContent).not.toContain('去选段核对');
+  await click('把复核引文放回两稿');
   expect(section?.textContent?.includes('回两稿找这处疑问')).toBe(!adopt);
   if (!adopt) {
     await click('回两稿找这处疑问');
@@ -518,6 +522,7 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   }
   await render({ ...attempt, state: 'interrupted' });
   expect(holder.textContent).not.toContain('回两稿找这处疑问');
+  expect(holder.textContent).not.toContain('把复核引文放回两稿');
   expect(holder.textContent).toContain('存稿待核对');
   expect(holder.textContent).not.toContain('采用试改');
   await render({ ...attempt, finalHash: 'stale' });

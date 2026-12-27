@@ -3,8 +3,8 @@ import { writerOutputLabels } from '../../shared/creative-actions';
 import { useState } from 'react';
 import { revisionReading } from '../../shared/reading-votes';
 import { completeUsage, stepUsage } from '../../shared/task-usage';
-import { RevisionEvidence } from '../RevisionEvidence';
-import { CheckQuestion } from '../TrialReadingNote';
+import { RevisionEvidence, revisionQuotes } from '../RevisionEvidence';
+import { CheckQuestion, ReadCitations } from '../TrialReadingNote';
 import { Disclosure } from '../Disclosure';
 import {
   methodLabels, parseBriefs, studyFrame, type StudyApi, type StudyAttempt, type StudyItem, type StudyStep, type WritingBrief,
@@ -223,14 +223,15 @@ function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }
     expected && attempt.finalHash === expected && step.reviewedHash === expected;
   const text = (hash: string) => attempt.steps.find(item => item.hash === hash &&
     item.text && item.task.state === 'completed')?.text;
-  const before = checked && vote.risk && text(original);
-  const after = checked && vote.risk && text(candidate);
+  const before = checked && text(original);
+  const after = checked && text(candidate);
   return (
     <section aria-label="两稿复核意见">
       {attempt.method === 'duet' && <p>这里的原稿为两份候选中选出的主稿，摘要 {original.slice(0,12)}。</p>}
       <h3>独立比较 · {preference} · {checked ? decision : '存稿待核对'}</h3>
       <RevisionEvidence vote={vote} contender={contender} concern={concern} />
-      {before && after && <CheckQuestion original={before} candidate={after} question={vote.risk} />}
+      {before && after && <ReadCitations original={before} candidate={after} {...revisionQuotes(vote, contender)} />}
+      {before && after && vote.risk && <CheckQuestion original={before} candidate={after} question={vote.risk} />}
     </section>
   );
 }

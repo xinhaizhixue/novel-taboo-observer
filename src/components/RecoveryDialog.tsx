@@ -40,7 +40,9 @@ export function RecoveryDialog({
   const [preview, setPreview] = useState<Preview>();
   const [blind, setBlind] = useState(false);
   const [full, setFull] = useState(false);
-  const [picking, setPicking] = useState(false);
+  // Zero opens the list at its start. A positive number reveals one
+  // change, without selecting it or authorizing any change to the book.
+  const [picking, setPicking] = useState<number>();
   const [limit, setLimit] = useState(16);
   const list = useRef<HTMLDivElement>(null);
   const returnTo = useRef<string | undefined>(undefined);
@@ -85,7 +87,7 @@ export function RecoveryDialog({
       setBlind(anonymous);
       setPreview({ entry, content: restored.content, baseline: buffer });
       setFull(false);
-      setPicking(false);
+      setPicking(undefined);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -119,9 +121,15 @@ export function RecoveryDialog({
   const mayPick = !!preview && preview.entry.reason === 'revision-candidate' &&
     !preview.entry.legacy && !preview.entry.detached && preview.entry.path === buffer.path &&
     buffer.path.startsWith('manuscript/') && changes.length > 1;
+  const canPick = mayPick && !busy && !locked && preview?.baseline === buffer && buffer.state === 'saved';
+  function startPicking(number: number) {
+    if (!canPick) return;
+    setPicking(number);
+    setError('');
+  }
   async function restore(selection?: string) {
     if (!preview || preview.baseline !== buffer || busy || locked || buffer.state !== 'saved') return;
-    if (selection !== undefined && (!picking || !mayPick)) return;
+    if (selection !== undefined && (picking === undefined || !mayPick)) return;
     setBusy(true);
     setError('');
     try {
@@ -156,11 +164,11 @@ export function RecoveryDialog({
             }}
           />
         )
-      ) : preview && picking && mayPick ? (
-        <TrialPassages key={preview.entry.id} original={preview.baseline.content} pieces={pieces}
+      ) : preview && picking !== undefined && mayPick ? (
+        <TrialPassages key={preview.entry.id} original={preview.baseline.content} pieces={pieces} startAt={picking}
           candidate={preview.content} reading={reading}
           stale={preview.baseline !== buffer || buffer.state !== 'saved'} locked={locked} busy={busy}
-          back={() => { setPicking(false); setError(''); }} save={text => void restore(text)} />
+          back={() => { setPicking(undefined); setError(''); }} save={text => void restore(text)} />
       ) : preview ? (
         <div className="round-comparison history-comparison">
           <div className="round-tools">
@@ -186,15 +194,16 @@ export function RecoveryDialog({
               <p className="warning-copy">这是早期备份，无法区分同一作品的多个本机副本。恢复前请核对全文。</p>
             )}
             <button onClick={() => setFull((value) => !value)}>{full ? '只看变化' : '读备份全文'}</button>
-            {mayPick && <button disabled={busy || locked || preview.baseline !== buffer || buffer.state !== 'saved'}
-              onClick={() => { setPicking(true); setError(''); }}>从试改里挑几处</button>}
+            {mayPick && <button disabled={!canPick}
+              onClick={() => startPicking(0)}>从试改里挑几处</button>}
           </div>
           <p role="status">
             当前稿 {characters(preview.baseline.content).toLocaleString()} 字 · 备份{' '}
             {characters(preview.content).toLocaleString()} 字 ·{' '}
             {changes.length ? changes.length + ' 处变化' : '与当前内容相同'}
           </p>
-          <TrialReadingNote reading={reading} original={preview.baseline.content} candidate={preview.content} />
+          <TrialReadingNote reading={reading} original={preview.baseline.content} candidate={preview.content}
+            pieces={pieces} locate={canPick ? startPicking : undefined} />
           {full ? (
             <textarea readOnly aria-label="备份全文" value={preview.content} />
           ) : (
