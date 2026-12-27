@@ -75,6 +75,14 @@ export interface TrialRef {
   originalHash: string;
 }
 
+export type DraftRef = TrialRef | { path: string; openingHash: string };
+
+export function matchesDraft(entry: BackupEntry, ref: DraftRef) {
+  if ('candidateHash' in ref) return matchesTrial(entry, ref);
+  return entry.reason === 'writer-opening' && !entry.legacy && !entry.detached &&
+    entry.path === ref.path && !!ref.openingHash && entry.contentHash === ref.openingHash;
+}
+
 export function matchesTrial(entry: BackupEntry, ref: Pick<TrialRef, 'path' | 'candidateHash'>) {
   return entry.reason === 'revision-candidate' && !entry.legacy && !entry.detached &&
     entry.path === ref.path && !!ref.candidateHash && entry.contentHash === ref.candidateHash;

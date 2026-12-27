@@ -12,7 +12,7 @@ import { Clock3, Square } from 'lucide-react';
 import { readingProgress, readingTitle, readingTarget, agentEventText } from '../lib/agent-progress';
 import { errorMessage } from '../lib/format';
 import type { BufferState } from '../lib/document-session';
-import type { TrialRef } from '../lib/recovery';
+import type { DraftRef } from '../lib/recovery';
 import { RunningTime } from './RunningTime';
 import { ASSISTANTS, WRITING_ACTIONS } from '../shared/creative-actions';
 import type { AgentEvent, AgentTaskRecord, ProjectState } from '../shared/types';
@@ -25,7 +25,7 @@ export interface RunCardOptions {
   onRefresh(): Promise<void>;
   onSettings(): void;
   onCompare(record: AgentTaskRecord): void;
-  onCompareTrial?(ref: TrialRef): void;
+  onCompareTrial?(ref: DraftRef): void;
   onReview(): void;
   onRoutes(): void;
   onStory(runId: string): void;
@@ -94,6 +94,8 @@ export function RunCard({
   const writer = record.role === 'writer';
   const trial = record.revisionVerdict;
   const trialPath = record.writePaths?.length === 1 && record.writePaths[0];
+  const opening = writer && record.openingSaved;
+  const writingFirst = writer && active && record.calls?.at(-1)?.phase === '写作前段';
   const preference = record.role === 'memory-curator' && record.state === 'completed';
   const partial = observer && ['automatic', 'selection', 'explain'].includes(record.observation || '');
   const report = observer ? index.reports.get(record.id) : undefined;
@@ -180,6 +182,12 @@ export function RunCard({
               本轮交稿后 · {({ manual: '由我自己读', reader: '读者试读本章', changes: '只看改动片段', full: '整章精读' })[record.reviewAfter.check]}
             </small>
           )}
+          {active && (opening || writingFirst) && <small>
+            {opening ? '前段 ' + opening.han + ' 汉字已另存，正在接着写。' : '正在写前段。'}
+            整章写完才填入正文。
+          </small>}
+          {!active && opening && !record.deliveryHashes && !archived &&
+            <small>前段 {opening.han} 汉字已另存。重试会重新起笔，想保留前段可先查看备份。</small>}
           {record.readingQuestion && <p className="inquiry-text">你问　{record.readingQuestion}</p>}
           {progress && !record.error && !/^\s*[{[]/.test(progress) && (
             <p
@@ -255,6 +263,13 @@ export function RunCard({
                 <button onClick={() => options.onCompareTrial?.({path: trialPath, runId: record.id,
                   originalHash: trial.originalHash, candidateHash: trial.candidateHash})}>
                   对照另存的试改
+                </button>
+              )}
+            {opening && !record.retiredScope && !record.removedFiles?.length && trialPath &&
+              trialPath.startsWith('manuscript/') && trialPath === options.buffer?.path &&
+              !options.buffer.conflict && options.onCompareTrial && (
+                <button onClick={() => options.onCompareTrial?.({path: trialPath, openingHash: opening.hash})}>
+                  查看另存的前段
                 </button>
               )}
             {changedTarget && <button onClick={() => options.onOpen(changedTarget)}>查看当前稿</button>}

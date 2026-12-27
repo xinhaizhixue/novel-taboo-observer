@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { documentScope, type BufferState } from '../lib/document-session';
 import { characters, errorMessage } from '../lib/format';
 import { roundDiff } from '../shared/round-diff';
-import { backupRef, recoveryLabel as label, matchingBackup, recoveryList, matchesTrial, trialReading, type TrialRef } from '../lib/recovery';
+import { backupRef, recoveryLabel as label, matchingBackup, recoveryList, matchesDraft, trialReading, type DraftRef } from '../lib/recovery';
 import type { AgentTaskRecord, BackupRef, WorkbenchApi } from '../shared/types';
 import { Modal } from './Modal';
 import { manuscriptBody } from '../shared/manuscript';
@@ -27,7 +27,7 @@ export function RecoveryDialog({
   records = [],
 }: {
   records?: AgentTaskRecord[];
-  preselect?: BackupRef | TrialRef;
+  preselect?: BackupRef | DraftRef;
   buffer: BufferState;
   locked: boolean;
   onClose(): void;
@@ -98,11 +98,12 @@ export function RecoveryDialog({
   const requested = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!preselect || !entries) return;
-    const key = 'candidateHash' in preselect ? 'trial-' + preselect.candidateHash : preselect.id;
+    const key = 'candidateHash' in preselect ? 'trial-' + preselect.candidateHash :
+      'openingHash' in preselect ? 'opening-' + preselect.openingHash : preselect.id;
     if (requested.current === key) return;
     requested.current = key;
     const selected = preselect.path === buffer.path && entries.find((candidate) =>
-      'candidateHash' in preselect ? matchesTrial(candidate, preselect) : matchingBackup(candidate, preselect));
+      'id' in preselect ? matchingBackup(candidate, preselect) : matchesDraft(candidate, preselect));
     if (selected) void inspect(selected);
     else setError('这份备份有变化或已清理，请重新选择。');
   }, [entries, preselect, buffer.path]);
@@ -202,6 +203,11 @@ export function RecoveryDialog({
             {characters(preview.content).toLocaleString()} 字 ·{' '}
             {changes.length ? changes.length + ' 处变化' : '与当前内容相同'}
           </p>
+          {preview.entry.reason === 'writer-opening' && <p className="warning-copy">
+            这份备份只有前段。{manuscriptBody(preview.baseline.content)
+              ? '恢复会替换当前稿，也会拿掉已写的后文。'
+              : '想从这里接下去，可以先恢复这份备份，再从正文里选“接着写”。'}
+          </p>}
           <TrialReadingNote reading={reading} original={preview.baseline.content} candidate={preview.content}
             pieces={pieces} locate={canPick ? startPicking : undefined} />
           {full ? (

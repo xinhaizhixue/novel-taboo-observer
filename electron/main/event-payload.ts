@@ -162,6 +162,11 @@ function run(value: Fields, row: NovelEvent) {
     if(!object(choice)||!['choice','leftQuote','rightQuote','reason','risk','originalHash','candidateHash','requestHash'].every(k=>text(choice[k]))||
       !['left','right'].includes(String(choice.contender))||typeof choice.adopt!=='boolean'||typeof choice.stored!=='boolean') invalid(label);
   }
+  if (value.openingSaved !== undefined) {
+    const opening = value.openingSaved;
+    if (!object(opening) || !text(opening.hash) || !text(opening.promptHash) ||
+        !Number.isSafeInteger(opening.han) || Number(opening.han) < 0) invalid(label);
+  }
   if (value.historyReading !== undefined) {
     const history = value.historyReading;
     if (!object(history) || !texts(history.terms) || !Array.isArray(history.chapters) ||

@@ -43,7 +43,7 @@ import { followupPlan,type AssistantPreset } from '@/lib/agent-followup';
 import { SubmissionDialog } from '@/components/SubmissionDialog';
 import type { BackupRef } from './shared/types';
 import { RecoveryDialog } from '@/components/RecoveryDialog';
-import type { TrialRef } from './lib/recovery';
+import type { DraftRef } from './lib/recovery';
 import { RoundComparison } from '@/components/RoundComparison';
 import { writingResume } from './lib/writing-resume';
 import { editingTask } from '@/shared/creative-actions';
@@ -121,7 +121,7 @@ export default function App() {
   const [preview, setPreview] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [submissionOpen,setSubmissionOpen] = useState(false);
-  const [recoveryOpen, setRecoveryOpen] = useState<boolean | BackupRef | TrialRef>(false);
+  const [recoveryOpen, setRecoveryOpen] = useState<boolean | BackupRef | DraftRef>(false);
   const [agentPreset, setAgentPreset] = useState<AssistantPreset | null>(null);
   const [evidenceReturn,setEvidenceReturn]=useState<EvidenceReturn>();
   const [storyEntry,setStoryEntry]=useState<{runId?:string;threadsThrough?:string;nonce:number}>();

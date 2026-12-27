@@ -454,6 +454,52 @@ it.each([{legacy:true},{detached:true},{reason:'before-writer'}])('未绑定的�
   expect(button('从试改里挑几处')).toBeUndefined();
 });
 
+it('接写卡片在等待及中断时显示前段并只打开本章对应的本地历史',async()=>{
+  const book = project(), run = book.agentTasks[1];
+  book.agentTasks=[run];
+  run.state='running';run.changedFiles=[];run.writePaths=[filePath];
+  run.openingSaved={hash:'opening',han:711,promptHash:'prompt'};
+  const onCompareTrial=vi.fn();
+  const buffer={projectRoot:'test',path:filePath,version:1,content:'',savedContent:'',diskHash:'before',state:'saved' as const};
+  const props={project:book,settings:DEFAULT_SETTINGS,agents:[],events:[],preset:null,onCompareTrial,contextPack:null};
+  const render=async(path:string)=>act(async()=>root.render(createElement(AssistPanel,{...props,buffer:{...buffer,path}} as never)));
+  const link=()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('查看另存的前段'));
+  await render(filePath);
+  expect(host.textContent).toContain('前段 711 汉字已另存');
+  expect(host.textContent).toContain('整章写完才填入正文');
+  await act(async()=>link()!.click());
+  expect(onCompareTrial).toHaveBeenCalledExactlyOnceWith({path:filePath,openingHash:'opening'});
+  run.state='failed';delete run.deliveryHashes;
+  book.agentTasks=[{...run}];
+  await render(filePath);
+  expect(host.textContent).toContain('重试会重新起笔');
+  expect(link()).toBeTruthy();
+  await render('manuscript/二.md');
+  expect(link()).toBeUndefined();
+});
+
+it.each([true,false])('前段入口不匹配相同内容的试改、别章或过期备份，查看不会恢复 · %s',async(available)=>{
+  const preselect={path:filePath,openingHash:'target'};
+  const buffer={projectRoot:'root',path:filePath,version:1,content:'现在',savedContent:'现在',diskHash:'new',state:'saved' as const};
+  const entry={path:filePath,id:'match',createdAt:'2026-12-15',reason:'writer-opening',size:12,contentHash:'target'};
+  const list=[{...entry,id:'other',contentHash:'other'},{...entry,id:'moved',detached:true},
+    {...entry,id:'legacy',legacy:true},{...entry,id:'revision',reason:'revision-candidate'},
+    {...entry,id:'elsewhere',path:'manuscript/二.md'},...(available?[entry]:[])];
+  const restoreRecovery=vi.fn(async()=>({path:filePath,hash:'new',content:'前段'})),onRestore=vi.fn();
+  window.workbench={listRecovery:async()=>list,restoreRecovery} as unknown as WorkbenchApi;
+  await act(async()=>root.render(<RecoveryDialog {...{buffer,preselect,onRestore}} locked onClose={vi.fn()}/>));
+  if (available) {
+    expect(restoreRecovery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id:'match'}),expect.anything());
+    expect(modal().textContent).toContain('这份备份只有前段');
+    expect(modal().textContent).toContain('交稿后再恢复');
+    expect(Array.from(modal().querySelectorAll('button')).find(b=>b.textContent?.includes('备份当前稿并恢复'))?.disabled).toBe(true);
+  } else {
+    expect(restoreRecovery).not.toHaveBeenCalled();
+    expect(modal().textContent).toContain('这份备份有变化或已清理');
+  }
+  expect(onRestore).not.toHaveBeenCalled();
+});
+
 it('保留原稿的写作卡片只对本章试改打开比较，不替作者恢复',async()=>{
   const book = project(), run = book.agentTasks[1];
   book.agentTasks=[run];
