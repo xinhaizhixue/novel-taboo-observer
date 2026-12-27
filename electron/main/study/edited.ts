@@ -13,6 +13,7 @@ import { historyVersion, previousTrail, readingDesk, trailVersion } from '../age
 import { taskText } from '../materials.js';
 import { quickRead } from '../agents/quick-read.js';
 import { chapterLength, passageSketch } from '../agents/passage-sketch.js';
+import { chapterLetter } from '../agents/chapter-letter.js';
 import { parseObject } from '../agents/structured-result.js';
 import { craft } from '../agents/writer-craft.js';
 import { readLimitedText } from '../limited-text.js';
@@ -193,19 +194,20 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
   const { materials, sources, chapters, version } = editorMaterials(brief, revisit?.history ?? step.task);
   const free = attempt.method === 'freeEdit';
   const sketch = attempt.method === 'sketchEdit';
-  if (free || sketch) {
+  const arc = attempt.method === 'arcEdit';
+  if (free || sketch || arc) {
     let letter = '';
-    if (sketch) {
-      const reader = passageSketch(text, window, materials);
+    if (sketch || arc) {
+      const reader = arc ? chapterLetter(text, materials, editable) : passageSketch(text, window, materials);
       const read = await studyTurn(ctx, {
-        stage: '编辑试笔', role: 'observer', prompt: reader.prompt, schema: reader.schema,
+        stage: arc ? '全章来信' : '编辑试笔', role: 'observer', prompt: reader.prompt, schema: reader.schema,
         version: reader.version + version,
       }, reader.parse);
       if ((await project.readFile(draft.path)).hash !== draft.hash) throw Error('编辑读稿时原稿已变化，请重新核对。');
       read.step.explanation = read.value.explanation;
       read.step.reviewedHash = draft.hash;
       letter = read.value.note;
-      await ctx.update(letter ? '编辑已读，交给写手取舍' : '试笔未通过核对，写手自行通读');
+      await ctx.update(letter ? '编辑已读，交给写手取舍' : '来信未通过核对，写手自行通读');
       signal.throwIfAborted();
     }
     const second = await studyTurn(
@@ -213,13 +215,14 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
       {
         role: 'writer',
         stage: '试改',
-        version: (sketch ? 'sketch-edit-1' : 'free-edit-1') + version,
+        version: (sketch ? 'sketch-edit-1' : arc ? 'arc-edit-1' : 'free-edit-1') + version,
         prompt: [
           craft.reread,
           materials,
           '本章交稿全文\n' + text,
-          ...(sketch ? [chapterLength(text)] : []),
-          ...(letter ? ['有一位编辑读完写了封信。信里的试笔只是一种可能，不能当作已经发生的事。你可以另写、借用或完全不用。想想它放回整章以后，你自己还愿意往下读吗？\n' + letter] : []),
+          ...(sketch || arc ? [chapterLength(text)] : []),
+          ...(letter && sketch ? ['有一位编辑读完写了封信。信里的试笔只是一种可能，不能当作已经发生的事。你可以另写、借用或完全不用。想想它放回整章以后，你自己还愿意往下读吗？\n' + letter] : []),
+          ...(letter && arc ? ['有位搭档读完整章写了信。只当作一个人的读感和猜想，不能当成事实或要求。你有自己的故事，可以从头重想，也可以不采纳。改过之后，你自己最舍不得的那一点还在吗？\n' + letter] : []),
           '只交还下面这部分的完整正文，不带标题、说明、代码框，其他文字将保持不变。\n' + editable,
         ].join('\n\n'),
       },
@@ -227,7 +230,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
     );
     signal.throwIfAborted();
     await compareTrial(ctx, project, draft, materials, second);
-    if (sketch || second.step.hash !== draft.hash) return;
+    if (sketch || arc || second.step.hash !== draft.hash) return;
     // A writer retaining the original cannot also certify its independent review.
   }
   const cold = !brief.history.length && !brief.references && !brief.manuscript && !brief.preference;

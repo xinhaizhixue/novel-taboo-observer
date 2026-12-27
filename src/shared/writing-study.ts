@@ -144,6 +144,7 @@ export const studyMethods = [
   'E',
   'freeEdit',
   'sketchEdit',
+  'arcEdit',
   'revisit',
   'previous',
   'noSkills',
@@ -171,6 +172,7 @@ export const methodLabels: Record<Method, string> = {
   E: '写作与审改',
   freeEdit: '试验 · 通读自修',
   sketchEdit: '试验 · 读编辑试笔再自修',
+  arcEdit: '试验 · 读全章来信再自修',
   revisit: '另存复查 · 现稿待核对处',
   previous: '上轮交付初稿',
   noSkills: '试验 · 关闭写作技法',
@@ -366,8 +368,12 @@ export function studyReading(brief: WritingBrief) {
   };
 }
 
+export function selfRevision(method: string) {
+  return method === 'freeEdit' || method === 'sketchEdit' || method === 'arcEdit';
+}
+
 export function usesAssistantDraft(brief: WritingBrief, method: Method) {
-  return method === 'freeEdit' || method === 'sketchEdit' || (method === 'E' && reuseDraft(brief));
+  return selfRevision(method) || (method === 'E' && reuseDraft(brief));
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {

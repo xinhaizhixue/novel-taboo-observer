@@ -30,6 +30,8 @@ export const batchTitles = {
   selfEdit: '通读自修 · 沿用同一份助手初稿',
   sketch: '读编辑试笔再自修 · 沿用同一份助手初稿',
   sketchReadings: '盲读 · 看过试笔的定稿和通读自修、审改、通用深写各换序两读',
+  arc: '读全章来信再自修 · 沿用同一份助手初稿',
+  arcReadings: '盲读 · 全章来信与通读自修、通用深写、编辑试笔各换序两读',
   technique: '盲读 · 技法、交付、构思开关',
   knowledge: '盲读 · 偏好和原句记录开关',
   editExperiment: '试验 · 通用深写、助手初稿、审改与通读自修',
@@ -57,6 +59,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   enhanced: ['D', 'E'],
   selfEdit: ['freeEdit'],
   sketch: ['sketchEdit'],
+  arc: ['arcEdit'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
   fourContexts: [...contextMethods],
@@ -79,6 +82,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   contextReading: ['preference', 'memory', 'preferenceAlone', 'memoryAlone'],
   editReadings: ['editPath', 'freeMain', 'freeInitial'],
   sketchReadings: ['sketchFree', 'sketchPath', 'sketchMain'],
+  arcReadings: ['arcFree', 'arcMain', 'arcSketch'],
   skillReadings: ['craft', 'scene', 'narrow'],
   afterwardReading: ['aftermath', 'aftermathBare'],
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
@@ -101,7 +105,7 @@ function writingCalls(row: StudyItem, m: Method) {
   if (m === 'A' || m === 'noLookup') return 1;
   if (m === 'freeEdit') return 2;
   if (isOpeningExperiment(m)) return 4;
-  if (m === 'sketchEdit' || (m === 'E' && reuseDraft(b))) return 3;
+  if (m === 'sketchEdit' || m === 'arcEdit' || (m === 'E' && reuseDraft(b))) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
   return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
 }
@@ -216,7 +220,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
-      if (name === 'sketch' && draftMissing(item, method, model, effort))
+      if ((name === 'sketch' || name === 'arc') && draftMissing(item, method, model, effort))
         throw Error('请先用相同模型和推理力度完成第 ' + item.brief.number + ' 篇的助手初稿。');
       if (method === 'traceLookup' && !seriesEligible(brief, method)) throw Error('请选需补读的独立续写。');
       if (method === 'mapDraft' && (item.conversation?.turn.model !== model || item.conversation.turn.effort !== effort))
