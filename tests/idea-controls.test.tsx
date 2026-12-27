@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { IdeaRoom } from '../src/components/IdeaRoom';
+import { TryIdea } from '../src/components/TryIdea';
 import { Pins, QuoteEditor } from '../src/components/IdeaNotes';
 import { IdeaOnReturn, homeIdea, setHomeIdea, visibleIdea } from '../src/components/IdeaOnReturn';
 import { IdeaPreview } from '../src/components/IdeaPreview';
@@ -564,6 +565,51 @@ it('单独试一条标记，预览先于发送，不夹带或清空常规输入'
     type:'ask',tryPin:'p1',author:'她有别的办法吗？',angle:'doubt',model:'model',effort:'high',
   });
   expect(value()).toBe('我还没想好说什么');
+});
+
+it('单独试试能从我说过的话补前情，先看后选，仍能改回去',async()=>{
+  const book=remembered(), send=vi.fn();
+  book.turns[0].author='只有开着灯才能进站。我还没想好收尾。';
+  await act(async()=>root.render(<TryIdea book={book} pin="abc" cancel={vi.fn()} send={send}/>));
+  const question=()=>document.querySelector<HTMLTextAreaElement>('.idea-quote textarea')!;
+  await click('我说不清哪里别扭，帮我开个头');
+  const first=question().value;
+  await click('从我说过的话里补前情');
+  expect(question().value).toBe(first);
+  expect(document.querySelector('.idea-material')?.textContent).not.toContain('开着灯');
+  await click('添到问题里');
+  expect(question().value).toContain('只有开着灯才能进站。');
+  expect(question().value).toContain(first);
+  expect(document.activeElement).toBe(question());
+  expect(send).not.toHaveBeenCalled();
+  await put('.idea-quote textarea',first);
+  await click('只试这条');
+  expect(send).toHaveBeenCalledWith(first,'doubt');
+});
+
+it('补前情不露出停用、单次和单独提问，不能越过省略处拼句或截断输入',async()=>{
+  const book=remembered();
+  book.turns[0].author='前段。不想带。后段。';
+  book.turns[1].hidden=true;
+  book.turns[2].author='本章用完';
+  book.turns[3].excerpts=[];
+  book.turns[4].aside={turnId:'t0',pinId:'x',hash:'x'};
+  book.turns[5].answer=undefined;
+  book.pins.push({...book.pins[0],id:'x',turn:'t0',quote:'不想带。',source:'author',paused:true},
+    {...book.pins[0],id:'y',turn:'t2',quote:'本章用完',source:'author',scope:'once'},
+    {...book.pins[0],id:'z',turn:'t7',quote:'可选的原话7'});
+  await act(async()=>root.render(<TryIdea book={book} pin="z" cancel={vi.fn()} send={vi.fn()}/>));
+  await click('从我说过的话里补前情');
+  await act(async()=>document.querySelector<HTMLButtonElement>('button[aria-label="我说过的前情"]')!.click());
+  const options=Array.from(document.querySelectorAll('[role="option"]'),x=>x.textContent);
+  expect(options).toHaveLength(4);
+  expect(options.join('')).not.toMatch(/不想带|前段。后段|本章用完|讨论[1-5]|可选的原话/);
+  await click('第 1 轮 · 后段。');
+  await click('添到问题里');
+  expect(document.querySelector<HTMLTextAreaElement>('.idea-quote textarea')!.value).toBe('后段。');
+  await put('.idea-quote textarea','字'.repeat(6000));
+  expect(document.body.textContent).toContain('放不下');
+  expect(Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='添到问题里')?.disabled).toBe(true);
 });
 
 it('讨论可只为这次选已保存的正文，预览及移除不发请求，换轮不再默认携带',async()=>{
