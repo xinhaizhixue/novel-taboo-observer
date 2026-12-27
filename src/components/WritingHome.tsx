@@ -8,7 +8,7 @@ import {
   CircleAlert,
   Compass,
   Eye,
-  LoaderCircle,
+  Clock3,
   PencilLine,
   Sparkles,
 } from 'lucide-react';
@@ -268,7 +268,7 @@ export function WritingHome(props: Props) {
         )}
         {batch && (batch.status === 'running' || (batch.status === 'paused' && !active)) ? (
           <button className="home-row" onClick={props.onReview}>
-            {batch.status === 'running' ? <LoaderCircle className="spin" size={17} /> : <Eye size={17} />}
+            {batch.status === 'running' ? <Clock3 size={17} /> : <Eye size={17} />}
             <b>
               分组审阅{batch.status === 'paused' ? '已暂停' : ''} · {batch.done}/{batch.total} 组
             </b>
@@ -293,7 +293,7 @@ export function WritingHome(props: Props) {
                   : props.onAssist
               }
             >
-              <LoaderCircle className="spin" size={17} />
+              <Clock3 size={17} />
               <b>
                 {active.role === 'observer'
                   ? readingTitle(active, currentReading)

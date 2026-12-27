@@ -84,7 +84,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .fatal-screen pre { max-height: 180px; overflow: auto; white-space: pre-wrap; padding: 10px; border: 1px solid #4b4237; border-radius: 5px; background: #1b1814; color: #d9cdbd; font: 12px/1.55 ui-monospace, monospace; }
 .fatal-screen code { color: #f0c4a9; }
 .fatal-screen button { display: inline-flex; align-items: center; gap: 6px; margin-top: 9px; border: 1px solid #a55a39; border-radius: 5px; background: #a95733; color: #fff7ec; padding: 9px 13px; cursor: pointer; }
-.spin { animation: spin .9s linear infinite; }
+.spin { animation: spin .9s linear 4; }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .app { height: 100%; display: grid; grid-template-columns: var(--rail) var(--directory) minmax(0,1fr) var(--side); grid-template-rows: minmax(0, 1fr) 32px; background: var(--paper); }

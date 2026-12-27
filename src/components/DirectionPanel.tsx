@@ -2,7 +2,7 @@ import { useNavigationNames } from '../lib/file-names';
 import { directionExcerpt, directionRoom, mergedDirection, type DirectionExcerpt } from '../shared/direction-notes';
 import { viewScope } from '../shared/work-scope';
 import { useState } from 'react';
-import { Compass, Lightbulb, LoaderCircle } from 'lucide-react';
+import { Clock3, Compass, Lightbulb } from 'lucide-react';
 import { Modal } from './Modal';
 import { Select } from './Select';
 import { errorMessage } from '../lib/format';
@@ -290,7 +290,7 @@ export function DirectionPanel(props: Props) {
       </header>
       {active ? (
         <div className="direction-actions" role="status">
-          <LoaderCircle className="spin" size={16} />
+          <Clock3 size={16} />
           {ASSISTANTS[active.role].name}正在进行<button onClick={props.onInspect}>查看进度</button>
         </div>
       ) : (

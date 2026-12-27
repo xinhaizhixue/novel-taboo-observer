@@ -8,7 +8,7 @@ import { pendingChange } from '../shared/change-review';
 import { viewScope } from '../shared/work-scope';
 import { ManuscriptFindings, type FollowReading } from './ManuscriptFindings';
 import { useEffect, useRef, useState } from 'react';
-import { LoaderCircle, Square } from 'lucide-react';
+import { Clock3, Square } from 'lucide-react';
 import { readingProgress, readingTitle, readingTarget, agentEventText } from '../lib/agent-progress';
 import { errorMessage } from '../lib/format';
 import type { BufferState } from '../lib/document-session';
@@ -186,7 +186,7 @@ export function RunCard({
               className={record.findings ? 'consultation-summary' : undefined}
               role={active ? 'status' : undefined}
             >
-              {active && <LoaderCircle className="spin" size={13} />} {progress}
+              {active && <Clock3 size={13} />} {progress}
             </p>
           )}
           {record.findings && (

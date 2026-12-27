@@ -2504,6 +2504,10 @@ it('首页保留已写稿和独立的核对失败入口。同一任务重新检�
   };
   await act(async () => render([{ ...task, latestRunId: again.id, status: 'now' }], [check, again]));
   expect(host.textContent).toContain('核对设定正在进行');
+  // While a long task runs, even a covered window must not continuously
+  // paint an animated status icon through the discussion dialog.
+  expect(row()?.querySelector('.spin')).toBeNull();
+  expect(row()?.querySelector('svg')).toBeTruthy();
   expect(host.textContent).not.toContain('未完成');
   await act(async () =>
     render([{ ...task, latestRunId: again.id, status: 'completed' }], [check, { ...again, state: 'completed' }])
