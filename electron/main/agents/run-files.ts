@@ -2,6 +2,7 @@ import { mkdir, open, rmdir, stat, unlink, type FileHandle } from 'node:fs/promi
 import path from 'node:path';
 import type { AgentEvent, AgentTaskRecord, ReviewScope } from '../../../src/shared/types.js';
 import { assertStorageId, checkedPath, now, writeJson } from '../utils.js';
+import { reconnectNotice } from './adapter.js';
 
 // Only allow known protocol labels into local diagnostics. An arbitrary
 // provider field may include a prompt, a whole chapter or account details.
@@ -25,8 +26,9 @@ function receipt(line: string) {
     event = 'response';
     if (bytes <= 16384) {
       try {
-        const type = JSON.parse(line)?.type;
-        if (events.has(type)) event = type;
+        const frame = JSON.parse(line);
+        if (events.has(frame?.type)) event = frame.type;
+        if (reconnectNotice(frame)) event = 'reconnecting';
       } catch {
         /* Keep the byte count only. */
       }
@@ -55,14 +57,24 @@ export function initialReplyTimeout(
     : 180_000;
 }
 
+export function reconnectGrace(record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort'>) {
+  return record.role === 'writer' && (record.reasoningEffort === 'high' || record.reasoningEffort === 'xhigh')
+    ? 8 * 60_000 : 0;
+}
+
 /** A CLI cannot publish saves, reviews, task status or arbitrary text into
  * the renderer. The main process emits those only after checking the result. */
 export function progressForAuthor(
   taskId: string,
   notify: (event: AgentEvent) => void,
-  startupTimeoutMs: number
+  startupTimeoutMs: number,
+  reconnectGraceMs = 0
 ) {
-  const until = '若 ' + Math.ceil(startupTimeoutMs / 60_000) + ' 分钟内没有进展，会自动停止。';
+  const until = '若 ' + Math.ceil(startupTimeoutMs / 60_000) + ' 分钟内没有进展，会自动停止。' +
+    (reconnectGraceMs ? '遇到重连，首次等待最多延长 ' + Math.ceil(reconnectGraceMs / 60_000) + ' 分钟。' : '');
+  const reconnect = reconnectGraceMs
+    ? '本次从发出请求起最多等待 ' + Math.ceil((startupTimeoutMs + reconnectGraceMs) / 60_000) + ' 分钟，不重复延长。'
+    : until;
   let previous = '',
     responded = false;
   return (event: AgentEvent) => {
@@ -86,8 +98,8 @@ export function progressForAuthor(
           : '正在整理回复，尚未交付。';
     } else if (event.type === 'error') {
       if (data?.type === 'turn.failed') message = '本次回复中断，正在核对结果。';
-      else if (typeof data?.message === 'string' && /^Reconnecting\b/i.test(data.message))
-        message = '连接中断，助手正在重连。' + (responded ? '' : until);
+      else if (reconnectNotice(data))
+        message = '连接中断，助手正在重连。' + (responded ? '' : reconnect);
       else message = '助手返回了异常提示，尚未交付。' + (responded ? '' : until);
     }
     if (!message || message === previous) return;

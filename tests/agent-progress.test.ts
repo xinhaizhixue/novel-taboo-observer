@@ -1,4 +1,4 @@
-import { initialReplyTimeout, progressForAuthor } from '../electron/main/agents/run-files.js';
+import { initialReplyTimeout, progressForAuthor, reconnectGrace } from '../electron/main/agents/run-files.js';
 import { describe, expect, it } from 'vitest';
 import { agentEventText, readingProgress, readingTitle } from '../src/lib/agent-progress.js';
 import type { AgentEvent, AgentTaskRecord } from '../src/shared/types.js';
@@ -48,6 +48,21 @@ it('深入写作时作者能看到确切的等待上限', () => {
   expect(log.at(-1)?.payload).toContain('18 分钟');
 });
 
+it('深入写作遇到明确重连才延长一次，显示总等待上限而非从现在计时', () => {
+  const log: AgentEvent[] = [];
+  const w = {role:'writer',reasoningEffort:'high'} as const;
+  const grace = reconnectGrace(w);
+  expect(grace).toBe(480_000);
+  expect(reconnectGrace({...w,reasoningEffort:'xhigh'})).toBe(grace);
+  expect(reconnectGrace({...w,role:'observer'})).toBe(0);
+  expect(reconnectGrace({...w,reasoningEffort:'medium'})).toBe(0);
+  const publish = progressForAuthor('s',e=>log.push(e),initialReplyTimeout(w),grace);
+  publish(event('raw',{type:'turn.started'}));
+  expect(log[0].payload).toMatch(/18 分钟.*8 分钟/);
+  publish(event('error',{type:'error',message:'Reconnecting... 2/5 private'}));
+  expect(log[1].payload).toContain('从发出请求起最多等待 26 分钟');
+  expect(JSON.stringify(log)).not.toContain('private');
+});
 it('多章精读两遍各自等待首次答复，给深入核对留出十分钟，单章不变', () => {
   const reader = { role: 'observer', reasoningEffort: 'high' } as const;
   const ms = initialReplyTimeout(reader, 'sequence');

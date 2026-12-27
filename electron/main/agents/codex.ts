@@ -6,7 +6,7 @@ import { monitorCli, type ProviderDecoder } from './cli-output.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentAdapterInfo, AgentEvent } from '../../../src/shared/types.js';
-import type { AdapterRunOptions, AdapterRunResult, AgentAdapter } from './adapter.js';
+import { reconnectNotice, type AdapterRunOptions, type AdapterRunResult, type AgentAdapter } from './adapter.js';
 import { exec, now } from '../utils.js';
 
 const decodeCodex: ProviderDecoder = (event) => {
@@ -21,6 +21,7 @@ const decodeCodex: ProviderDecoder = (event) => {
   const session = event.thread_id ?? event.session_id;
   return {
     type: mapped,
+    reconnecting: reconnectNotice(event),
     failed: type === 'turn.failed',
     sessionId: typeof session === 'string' ? session : undefined,
     progress: ['message', 'command', 'file-change', 'usage'].includes(mapped) || item?.type === 'reasoning',

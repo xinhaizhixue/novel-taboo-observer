@@ -22,7 +22,7 @@ import { spotName } from './spot-check.js';
 import { measuredRun } from './usage.js';
 import { includedFeedback, selectedRuleEvidence } from './author-memory.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import {RunFiles,progressForAuthor,initialReplyTimeout} from './run-files.js';
+import {RunFiles,progressForAuthor,initialReplyTimeout,reconnectGrace} from './run-files.js';
 import {planAttempt,type StructuredResult} from './attempt-plan.js';
 import path from 'node:path';
 import type { AgentAdapterInfo, AgentEvent, AgentRunRequest, AgentTaskRecord, ObserverRunRequest } from '../../../src/shared/types.js';
@@ -433,12 +433,13 @@ export class AgentHub {
       this.emit({ taskId: id, type: 'state', at: now(), payload: { state: record.state, role: record.role, phase: 'connected' } });
     };
     const startupTimeoutMs = initialReplyTimeout(record, observer?.reviewScope);
+    const reconnectGraceMs = adapter.id === 'codex' ? reconnectGrace(record) : 0;
     const runOptions:AdapterRunOptions={
       ...paths,taskId:id,model:record.model,prompt,reasoningEffort:record.reasoningEffort,
-      startupTimeoutMs,
+      startupTimeoutMs,reconnectGraceMs,
       env:{...process.env,GIT_TERMINAL_PROMPT:'0'},readOnly:true,isolateTools:true,ignoreUserConfig:true,
       networkAccess:!!input.allowNetwork, validateOutput:runtime.check,recordRaw:runtime.record,onSessionId,
-      emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs)
+      emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs,reconnectGraceMs)
     };
     const firstOptions=desk?
       {...runOptions,...await runtime.prepare(historySchema,true),prompt:desk.prompt,pureText:true,onSessionId:undefined}:twoPass?

@@ -1,6 +1,10 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AgentAdapterInfo, AgentEvent } from '../../../src/shared/types.js';
 
+export function reconnectNotice(frame?: { type?: unknown; message?: unknown } | null) {
+  return frame?.type === 'error' && typeof frame.message === 'string' && /^Reconnecting\b/i.test(frame.message);
+}
+
 export interface AdapterRunOptions {
   pureText?: boolean;
   /** All production tasks run outside the project. Only the workbench may publish verified changes. */
@@ -17,6 +21,9 @@ export interface AdapterRunOptions {
   env?: NodeJS.ProcessEnv;
   /** Maximum time to wait for the first meaningful model output before terminating a stuck startup. */
   startupTimeoutMs?: number;
+  /** One fixed grace period for a confirmed reconnect before the first output.
+   * Never restarts the adapter or extends an active response. */
+  reconnectGraceMs?: number;
   /** Restarted only by structured progress, never by a heartbeat on stderr. */
   activityTimeoutMs?: number;
   terminationGraceMs?: number;
