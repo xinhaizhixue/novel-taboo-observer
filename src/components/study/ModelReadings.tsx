@@ -10,6 +10,7 @@ import {
   pairingLabel,
   pairings,
   sampleLabels,
+  swappedReading,
   pairOf,
   passConflict,
   readingPasses,
@@ -160,8 +161,11 @@ export function ModelReadings({ item }: { item: StudyItem }) {
 }
 
 export function JudgmentDetails({ judgment: j }: { judgment: Judgment }) {
+  const position = swappedReading(j)?.choice;
   return <>
     <p>按上方顺序核对两份存稿　{j.sourceHashes.map(h => h.slice(0, 12)).join(' / ')}</p>
+    {(position === 'left' || position === 'right') &&
+      <p>两次都选{position === 'left' ? '左' : '右'}边，选中的稿件不同。可对照下面的引句和理由。</p>}
     {j.identical && <p>两稿正文相同，没有另请模型阅读。</p>}
     {j.problem && <p className="study-bad">{j.problem}</p>}
     {j.readings.map((r, i) => (

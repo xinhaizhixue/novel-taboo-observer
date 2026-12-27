@@ -260,6 +260,20 @@
   outline: 2px solid var(--accent-2);
   outline-offset: -3px;
 }
+.study-order {
+  margin: 18px 0;
+  padding: 8px 16px 14px;
+  border-left: 3px solid var(--good-line);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.study-order h2 {
+  color: var(--good);
+}
+.study-order small {
+  display: block;
+  line-height: 1.65;
+}
 .study .study-ballots {
   margin-block: 9px;
 }

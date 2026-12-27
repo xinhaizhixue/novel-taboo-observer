@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { invalidBallot, pairOf, pairingKeys, pairingLabel, type Judgment, type Pairing } from '../../shared/study-reading';
+import {
+  invalidBallot, pairOf, pairingKeys, pairingLabel, pairings, sampleLabels, swappedReading,
+  type Judgment, type Pairing,
+} from '../../shared/study-reading';
 import { methodLabels, type StudyItem, type StudyNotebook } from '../../shared/writing-study';
 import { JudgmentDetails, readingSummary } from './ModelReadings';
 
@@ -37,6 +40,28 @@ function group(book: StudyNotebook, key: Pairing) {
   return { key, rows, tally: [...counts].map(([status,n]) => status + ' ' + n).join(' · ') };
 }
 
+function PositionSummary({ rows, pairing }: { rows: ReturnType<typeof firstReading>[]; pairing: Pairing }) {
+  const pairs = rows.flatMap(({ first, current }) => {
+    const record = current && first && swappedReading(first);
+    return record ? [record] : [];
+  });
+  if (!pairs.length) return null;
+  const count = (choice: 'left' | 'right' | 'same' | 'other') => pairs.filter(r => r.choice === choice).length;
+  function both(i: number, name: 'page' | 'follow' | 'keep') {
+    const available = pairs.map(row => row.samples[i][name]).filter(v => v !== undefined);
+    return available.length ? available.filter(Boolean).length + '/' + available.length : '未询问';
+  }
+  return <section className="study-order" aria-label="换序与追读">
+    <h2>左右换过以后 · {pairs.length} 对</h2>
+    <p>仍选同一稿 {count('same')} · 都选左边 {count('left')} · 都选右边 {count('right')} · 其他 {count('other')}</p>
+    <small>只看已核对存稿、换序读完的首次对读。选同一边时选中的是不同稿。其他含相当、各有所长或均不接受。</small>
+    {pairings[pairing].map((name, i) => <p key={name}>
+      {sampleLabels[name]}　想再读一页 {both(i, 'page')} · 愿长期追更 {both(i, 'follow')} · 可直接用 {both(i, 'keep')}
+    </p>)}
+    <small>每项列出两次都肯定的篇数 / 两次都回答过的篇数。采用意愿为模型估计。</small>
+  </section>;
+}
+
 /** Only mounted after an explicit reveal. No model requests and no write access. */
 export function ReadingLedger({ book, close }: { book: StudyNotebook; close(): void }) {
   const groups = pairingKeys.filter(k => book.items.some(item => item.judgments?.some(j => j.pairing === k)))
@@ -64,6 +89,7 @@ export function ReadingLedger({ book, close }: { book: StudyNotebook; close(): v
         <p>{current.tally}</p>
         <p>按全组 {book.items.length} 篇列出。无记录包括未安排的题目。这里只数首次对读，补读另列。
           若写作曾中断，读者看到的是后来交付的稿件。连载各章属于同一本书。以上均为模型意见。</p>
+        <PositionSummary rows={current.rows} pairing={chosen} />
         {current.rows.map(({item, records, first, current: matches, retried}) => (
           <section key={item.brief.number} className="study-attempt">
             <h2>{item.brief.number}　{item.brief.title} · {first ? readingSummary(first) : '无记录'}</h2>

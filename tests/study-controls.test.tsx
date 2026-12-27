@@ -14,7 +14,7 @@ import {
   type StudyStatus,
 } from '../src/shared/writing-study';
 import { batchTitles } from '../src/shared/study-batches';
-import { lenses, type Answer, type Judgment } from '../src/shared/study-reading';
+import { lenses, swappedReading, type Answer, type Judgment } from '../src/shared/study-reading';
 
 let holder: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -269,12 +269,31 @@ it.each([
     state: 'completed', sourceHashes: ['a', 'b'], firstSide: 'left',
     readings: [reading('left', first), reading('right', second)],
   }];
+  const record = item.judgments[0];
+  const [a, b] = record.readings;
+  expect(swappedReading(record)?.samples[0].page).toBeUndefined();
+  for (const changed of [
+    { readings: [a] },
+    { readings: [a, { ...b, vote: undefined }] },
+    { readings: [a, { ...b, task: a.task }] },
+    { readings: [a, { ...b, side: a.side }] },
+    { readings: [a, { ...b, task: { ...b.task, state: 'failed' as const } }] },
+    { readings: [b, a] },
+    { identical: true as const },
+    { pairing: 'initial' as const },
+    { pairing: 'craft' as const, readings: [{ ...a, task: { ...a.task, promptVersion: 'paired-reader-4' } }, b] },
+  ]) expect(swappedReading({ ...record, ...changed })).toBeUndefined();
   await act(async () => root.render(<ModelReadings item={item} />));
   await click('模型阅读记录');
   expect(holder.textContent).toContain('通用深写 / 写作与审改 · ' + expected);
   expect(holder.textContent).not.toContain('阅读理由');
   expect(holder.textContent).not.toContain('左稿为');
   await click('查看通用深写 / 写作与审改');
+  if (first === second && (first === 'left' || first === 'right')) {
+    expect(holder.textContent).toContain('两次都选' + (first === 'left' ? '左' : '右') + '边，选中的稿件不同');
+  } else {
+    expect(holder.textContent).not.toContain('选中的稿件不同');
+  }
   expect(holder.textContent).toContain('左稿为写作与审改　·　右稿为通用深写');
   expect(holder.textContent).toContain('左稿为通用深写　·　右稿为写作与审改');
   expect(holder.textContent).toContain('阅读理由');
@@ -285,6 +304,61 @@ it.each([
   expect(holder.textContent).not.toContain('阅读理由');
   await click('查看模型阅读记录');
   expect(holder.textContent).not.toContain('左稿为');
+});
+
+it('只在揭晓后按存稿而非位置展示两读追更、直接采用和同侧选择，保留原有总数', async () => {
+  const book = single();
+  const yes = { follow: 'follow', edit: 'keep', fatigue: 'fresh' } as const;
+  const no = { follow: 'sample', edit: 'touch', fatigue: 'some' } as const;
+  const item = book.items[0];
+  for (const method of ['B', 'E'] as const) {
+    const task = { id: method, state: 'completed', role: 'writer', startedAt: 'time' } as const;
+    item.attempts.push({
+      id: method, method, started: 'time', briefHash: item.hash, model: 'm', effort: 'high',
+      state: 'completed', finalHash: method, stage: '交稿', steps: [
+        { stage: '初稿', text: method, hash: method, task, copy: method },
+        { stage: '复核', reviewedHash: method, task: { ...task, id: method + '-review', role: 'observer' } },
+      ],
+    });
+  }
+  const pair = (id: string, first: Answer['choice'], second: Answer['choice']): Judgment => ({
+    id, state: 'completed', model: 'm', effort: 'high', pairing: 'main', started: 'time',
+    firstSide: 'right', sourceHashes: ['B', 'E'],
+    readings: (['right', 'left'] as const).map((side, i) => ({
+      side, task: { id: id + i, role: 'observer', state: 'completed', startedAt: 'time' },
+      vote: {
+        choice: i ? second : first, leftQuote: '甲', rightQuote: '乙', dimensions: {} as Answer['dimensions'],
+        reason: '未展开', readOn: { left: 'next', right: i ? 'next' : 'stop' },
+        assessment: i ? { left: yes, right: no } : { left: no, right: yes },
+      },
+    })),
+  });
+  const add = (...judgments: Judgment[]) => book.items.push({
+    ...item, brief: { ...item.brief, number: judgments[0].id }, judgments,
+  });
+  item.judgments = [pair('a', 'right', 'right'), pair('again', 'left', 'left')];
+  const old = pair('old', 'right', 'left');
+  for (const r of old.readings) { delete r.vote!.assessment; delete r.vote!.readOn; }
+  add(old);
+  add(pair('neutral', 'tie', 'mixed'));
+  add({ ...pair('changed', 'left', 'left'), sourceHashes: ['B', 'other'] });
+  add({ ...pair('bad', 'left', 'left'), state: 'interrupted' }, pair('retry', 'left', 'left'));
+  const api: StudyApi = { state: async () => ({ books: [book], book, available: ['B'] }),
+    start: vi.fn(), register: vi.fn(), stop: vi.fn(), judge: vi.fn(), combine: vi.fn(), attach: vi.fn() };
+  await act(async () => root.render(<Workshop api={api} workspace={null} />));
+  expect(holder.textContent).not.toContain('左右换过以后');
+  await click('揭晓全组模型判断');
+  expect(holder.textContent).toContain('按全组 5 篇列出');
+  expect(holder.textContent).toContain('原稿待核 1');
+  expect(holder.textContent).toContain('左右换过以后 · 3 对');
+  expect(holder.textContent).toContain('仍选同一稿 1 · 都选左边 0 · 都选右边 1 · 其他 1');
+  expect(holder.textContent).toContain('通用深写　想再读一页 2/2 · 愿长期追更 0/2 · 可直接用 0/2');
+  expect(holder.textContent).toContain('写作与审改　想再读一页 0/2 · 愿长期追更 2/2 · 可直接用 2/2');
+  expect(holder.textContent).not.toContain('未展开');
+  await click('收起并返回试写');
+  expect(holder.textContent).not.toContain('左右换过以后');
+  expect(api.judge).not.toHaveBeenCalled();
+  expect(api.start).not.toHaveBeenCalled();
 });
 
 it('本组首次对读需主动揭晓，失败不被补读替代，未安排和缺稿都保留，不发请求', async () => {

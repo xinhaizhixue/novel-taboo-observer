@@ -308,6 +308,33 @@ export function judgeOutcome(judgment: Judgment): Outcome {
     readingPasses(judgment.pairing, judgment.readings[0]?.task.promptVersion) === 2
   );
 }
+
+/** Describe two recorded passes. Never repair a missing pass or change the verdict. */
+export function swappedReading(j: Judgment) {
+  const [a, b] = j.readings;
+  if (j.state !== 'completed' || j.identical || j.readings.length !== 2 ||
+      !a.vote || !b.vote || a.side !== j.firstSide || a.side === b.side ||
+      readingPasses(j.pairing, a.task.promptVersion) !== 2 ||
+      judgeOutcome(j) === 'missing') return;
+  const first = a.vote, second = b.vote;
+  const choice = (first.choice === 'left' || first.choice === 'right') &&
+      (second.choice === 'left' || second.choice === 'right')
+    ? first.choice === second.choice ? first.choice : 'same'
+    : 'other';
+  // In each pass "side" belongs to the second manuscript. Old ballots may
+  // lack some questions. Keep absence distinct from a recorded negative.
+  const responses = (sa: typeof a.side, sb: typeof b.side) => {
+    const ca = first.assessment?.[sa], cb = second.assessment?.[sb];
+    const pa = first.readOn?.[sa], pb = second.readOn?.[sb];
+    return {
+      page: pa && pb ? pa === 'next' && pb === 'next' : undefined,
+      follow: ca && cb ? ca.follow === 'follow' && cb.follow === 'follow' : undefined,
+      keep: ca && cb ? ca.edit === 'keep' && cb.edit === 'keep' : undefined,
+    };
+  };
+  return { choice, samples: [responses(b.side, a.side), responses(a.side, b.side)] };
+}
+
 export const resultLabels: Record<Outcome, string> = {
   win: '后者胜',
   loss: '前者胜',
