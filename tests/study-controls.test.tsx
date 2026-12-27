@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BatchPreview } from '../src/components/study/BatchPreview';
 import { AttemptView, BriefEditor } from '../src/components/study/StudyPages';
+import { CheckQuestion } from '../src/components/TrialReadingNote';
 import { Workshop } from '../src/components/study/Workshop';
 import { ModelReadings, SingleReadings } from '../src/components/study/ModelReadings';
 import {
@@ -684,6 +685,16 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   if (!adopt) {
     await click('回两稿找这处疑问');
     expect(section?.querySelectorAll('.trial-hits mark')).toHaveLength(2);
+    const last = attempt.steps.at(-1)!;
+    last.comparison!.vote.risk = 'L1 改完后，R1 还有吗？L1。';
+    await render({ ...attempt });
+    expect(holder.textContent).not.toContain('指向未采用');
+    last.task.promptVersion = 'choose-2';
+    await render({ ...attempt });
+    expect(holder.textContent).toContain('L1 指向未采用的试改，请核对存稿');
+    const addresses = section?.querySelector('.trial-addresses')?.textContent;
+    expect(addresses).toContain('L1 · 试改（当时未用）　候选原句');
+    expect(addresses).toContain('R1 · 原稿（当时留用）　初稿原句');
   }
   await render({ ...attempt, state: 'interrupted' });
   expect(holder.textContent).not.toContain('回两稿找这处疑问');
@@ -695,6 +706,24 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   expect(holder.textContent).toContain('存稿待核对');
   await click('收起全文与意见');
   expect(holder.textContent).not.toContain('指代更清楚');
+});
+
+it('段号按复核时两稿查，保留失效地址，不用勾选稿或作者批注充当原文', async () => {
+  const render = (workshop = false) => act(async () => root.render(
+    <CheckQuestion original={'# 标题\r\n\r\n  <!--私下的记号-->\n旧一\n旧二'} candidate={'新一\n新二'}
+      assembled="拼出来的一段" question="R2 的事，L2 和 R91 核对。R2。XLR3 L0 R10day L2_1"
+      comparison={{ contender: 'right', adopt: true, workshop }} />));
+  await render();
+  await click('回两稿找这处疑问');
+  const addresses = holder.querySelector('.trial-addresses')!;
+  expect(addresses.querySelectorAll('strong')).toHaveLength(3);
+  expect(addresses.textContent).toContain('R2 · 试改（当时留用）　新二');
+  expect(addresses.textContent).toContain('L2 · 原稿（当时未用）　旧二');
+  expect(addresses.textContent).toContain('R91 · 试改（当时留用）　找不到这个段号');
+  expect(holder.textContent).not.toContain('私下的记号');
+  expect(holder.textContent).not.toContain('拼出来的一段');
+  await render(true);
+  expect(holder.querySelector('.trial-addresses')).toBeNull();
 });
 
 it('现稿读过仍有未送改意见，可直接查到原处，未完成的审读不计为读过', async () => {

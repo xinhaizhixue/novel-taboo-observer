@@ -3,6 +3,7 @@ import { writerOutputLabels } from '../../shared/creative-actions';
 import { useMemo, useRef, useState } from 'react';
 import { firstModelMarker, markerWarning } from '../../shared/model-markers';
 import { revisionReading } from '../../shared/reading-votes';
+import { questionAddresses } from '../../shared/reading-addresses';
 import { completeUsage, stepUsage } from '../../shared/task-usage';
 import { RevisionEvidence, revisionQuotes } from '../RevisionEvidence';
 import { CheckQuestion, ReadCitations } from '../TrialReadingNote';
@@ -243,7 +244,8 @@ function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }
       <h3>独立比较 · {preference} · {checked ? decision : '存稿待核对'}</h3>
       <RevisionEvidence vote={vote} contender={contender} concern={concern} />
       {before && after && <ReadCitations original={before} candidate={after} {...revisionQuotes(vote, contender)} />}
-      {before && after && vote.risk && <CheckQuestion original={before} candidate={after} question={vote.risk} />}
+      {before && after && vote.risk && <CheckQuestion original={before} candidate={after} question={vote.risk}
+        comparison={step.task.promptVersion === 'choose-2' ? { contender, adopt, workshop: true } : undefined} />}
     </section>
   );
 }
@@ -259,8 +261,14 @@ export function readingQuestions(attempt: StudyAttempt) {
     }
     const risk = comparison?.vote.risk.trim();
     if (comparison && risk && reviewedHash === attempt.finalHash &&
-        reviewedHash === (comparison.adopt ? comparison.candidate : comparison.original))
-      result.push({ index, question: '比较两稿时留下的问题 · ' + risk });
+        reviewedHash === (comparison.adopt ? comparison.candidate : comparison.original)) {
+      const addresses = task.promptVersion === 'choose-2' ? questionAddresses(risk, comparison.contender) : [];
+      const kept = comparison.adopt ? '试改' : '原稿';
+      const other = [...new Set(addresses.filter(a => a.draft !== kept).map(a => a.id))];
+      const hint = other.length ? '（' + other.join('、') + ' 指向未采用的' +
+        (comparison.adopt ? '原稿' : '试改') + '，请核对存稿）' : '';
+      result.push({ index, question: '比较两稿时留下的问题' + hint + ' · ' + risk });
+    }
     return result;
   });
 }

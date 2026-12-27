@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { TrialReading } from '../lib/recovery';
-import { searchableProse } from '../shared/manuscript';
+import { readingText, searchableProse } from '../shared/manuscript';
+import { numberedReading, questionAddresses } from '../shared/reading-addresses';
 import { revisionReading } from '../shared/reading-votes';
 import { citedChanges, roundDiff, type RoundPiece } from '../shared/round-diff';
 import { Disclosure } from './Disclosure';
@@ -41,7 +42,32 @@ function Matches({ label, body, term }: { label: string; body: string; term: str
 
 /** A phrase is a way to get back into both pages, never a verdict that
  * something has been fixed. Search only the texts already in the preview. */
-function ReadTogether({ original, candidate, assembled, question }: Drafts & { question: string }) {
+type Question = Drafts & {
+  question: string;
+  comparison?: { contender: 'left' | 'right'; adopt: boolean; workshop?: boolean };
+};
+
+function AddressedPassages({ question, comparison, original, candidate }: Question) {
+  if (!comparison) return null;
+  const { contender, adopt, workshop } = comparison;
+  const items = questionAddresses(question, contender);
+  if (!items.length) return null;
+  // Workbench experiments compare literal drafts. Never expose an author
+  // comment or renumber the reading after stripping one.
+  if (workshop && (original.includes('<!--') || candidate.includes('<!--'))) return null;
+  const before = numberedReading(readingText(original), contender === 'left' ? 'R' : 'L').passages;
+  const after = numberedReading(readingText(candidate), contender === 'left' ? 'L' : 'R').passages;
+  const kept = adopt ? '试改' : '原稿';
+  return <div className="trial-addresses" role="group" aria-label="疑问提到的段号">
+    <p>当时{adopt ? '采用试改' : '保留原稿'}。段号只对应当时的两稿。请核对另一稿有没有同样的问题。</p>
+    {items.map(({ id, draft }) => <p key={id}>
+      <strong>{id} · {draft}{draft === kept ? '（当时留用）' : '（当时未用）'}</strong>{'　'}
+      {(draft === '试改' ? after : before).get(id) ?? '找不到这个段号'}
+    </p>)}
+  </div>;
+}
+
+function ReadTogether({ original, candidate, assembled, question, comparison }: Question) {
   const before = useMemo(() => locationText(original), [original]);
   const after = useMemo(() => locationText(candidate), [candidate]);
   const next = useMemo(() => assembled !== undefined ? locationText(assembled) : undefined, [assembled]);
@@ -58,6 +84,7 @@ function ReadTogether({ original, candidate, assembled, question }: Drafts & { q
   const term = input.replace(/\0/g, '').trim();
   return (
     <div className="trial-lookup">
+      <AddressedPassages original={original} candidate={candidate} question={question} comparison={comparison} />
       <label>对照原文 <input value={input} maxLength={120} onChange={e => setInput(e.target.value)}
         placeholder="输入疑问里提到的几个字" /></label>
       {hints.map(text => <button type="button" key={text} aria-pressed={term === text}
@@ -72,7 +99,7 @@ function ReadTogether({ original, candidate, assembled, question }: Drafts & { q
   );
 }
 
-export function CheckQuestion(props: Drafts & { question: string }) {
+export function CheckQuestion(props: Question) {
   return <Disclosure label="回两稿找这处疑问"><ReadTogether {...props} /></Disclosure>;
 }
 
@@ -124,7 +151,7 @@ export function TrialReadingNote({ reading, pieces, locate, ...texts }: Drafts &
       </Disclosure>
       {concern && <p className="warning-copy"><strong>还要核对</strong>　{concern}</p>}
       <ReadCitations {...texts} pieces={pieces} locate={locate} {...revisionQuotes(reading, reading.contender)} />
-      {reading.risk && <CheckQuestion {...texts} question={reading.risk} />}
+      {reading.risk && <CheckQuestion {...texts} question={reading.risk} comparison={reading} />}
     </div>
   );
 }

@@ -1,15 +1,10 @@
+import { numberedReading } from '../../../src/shared/reading-addresses.js';
+
 // A fresh, side-specific address space for each pair of manuscripts.
 // Only the reading copy gets labels. The proof always comes from the actual
 // paragraph, never from a generated paraphrase, the brief or the opposite side.
 export function readingPage(source: string, side: 'L' | 'R') {
-  const passages = new Map<string, string>();
-  const page = source.replace(/[^\r\n]+/g, (line) => {
-    const quote = line.trim();
-    if (!quote || /^#{1,6}(?:\s|$)/u.test(quote)) return line;
-    const id = side + (passages.size + 1);
-    passages.set(id, quote);
-    return '〔' + id + '〕' + line;
-  });
+  const { page, passages } = numberedReading(source, side);
   return {
     page,
     // Bound the generated schema even on a manuscript with thousands of lines.
