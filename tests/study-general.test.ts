@@ -1085,7 +1085,24 @@ it('两稿复核留下风险时先核实，独立复读可不改，不能因另�
   expect(b.stage).toBe('已读现稿，没有提出修改意见');
   expect(calls).toHaveLength(5);
   expect(calls[4].prompt).toContain('两稿的左右次序有疑问');
+  expect(calls[4].prompt).toContain('用词不当');
+  expect(calls[4].prompt).toContain('先前的试改没有采用');
+  expect(b.steps.at(-1)?.task.promptVersion).toContain('/revisit-2');
   expect(calls[4].prompt).not.toContain('换句。');
+  const { openReading } = await import('../src/shared/writing-study');
+  const item = (await service.state(id)).book!.items[0];
+  const steps = item.attempts[0].steps;
+  const old = steps.find(s => s.issues)!;
+  const check = steps.find(s => s.comparison)!;
+  const current = () => openReading(item, a.model, a.effort);
+  expect(current()?.questions).toEqual([old,check]);
+  const original = old.reviewedHash;
+  old.reviewedHash = check.comparison!.candidate;
+  expect(current()?.questions).toEqual([check]);
+  expect(current()?.reviewBoth).toBe(false);
+  old.reviewedHash = original;
+  check.comparison!.vote.risk = '';
+  expect(current()).toBeUndefined();
 });
 it.each(['原件','疑问数','前文'])('单独复查前核对%s，已不相符不发请求', async (where)=>{
   const {service,id,calls,base} = await fixture(n=>n===1?firstDraft:report([{...opinion,kind:'uncertain'}]),'【连载】分线'+pair);

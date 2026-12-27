@@ -413,6 +413,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                     <button disabled={busy} onClick={()=>setMethod('revisit')}>
                       {item.attempts.some(a=>a.method==='revisit') ? '查看另存的复查' : '准备另存复查 · 现稿仍有疑问'}
                     </button>}
+                  {chosen === 'revisit' && !item.attempts.some(a => a.method === 'revisit') &&
+                    openReading(item,model,effort)?.reviewBoth &&
+                    <p>先前的试改没有采用。这次会一起核对保留稿的原意见和比较时的疑问，另存结果，原连载不动。</p>}
                   {chosen === 'revisit' &&
                     <button disabled={busy} onClick={()=>setMethod('E')}>回看原存稿与疑问</button>}
                   {item.conversation && <Disclosure label="连续共创 · 已核对逐轮输入与本章答复">

@@ -405,10 +405,15 @@ export function openReading(row: StudyItem, model: string, effort: string) {
   if (!a?.finalHash || !seriesEligible(row.brief, 'revisit')) return;
   const draft = a.steps.find(s => s.hash === a.finalHash && s.copy && s.text &&
     ['kept','completed'].includes(s.task.state));
+  // A note sent to an abandoned trial may still apply to the retained draft.
+  const keptWithRisk = a.steps.some(s => s.task.state === 'completed' && s.comparison &&
+    !s.comparison.adopt && s.comparison.vote.risk.trim() &&
+    s.comparison.original === a.finalHash && s.reviewedHash === a.finalHash);
   const questions = a.steps.filter(s => s.task.state === 'completed' && s.reviewedHash === a.finalHash &&
-    ((s.issues && s.issues.total > s.issues.accepted) || (s.comparison && s.comparison.vote.risk.trim() &&
+    ((s.issues && s.issues.total > (keptWithRisk ? 0 : s.issues.accepted)) || (s.comparison && s.comparison.vote.risk.trim() &&
       s.reviewedHash === (s.comparison.adopt ? s.comparison.candidate : s.comparison.original))));
-  if (draft && questions.length) return { source: a, draft, questions };
+  if (draft && questions.length) return { source: a, draft, questions,
+    reviewBoth: keptWithRisk && questions.some(s => s.issues && s.issues.accepted > 0) };
 }
 
 export const openingExperiments = ['rehearsal', 'duet', 'improvise', 'offstage'] as const;
