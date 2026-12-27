@@ -1,4 +1,5 @@
 import { earlierFiles, wholeChapters } from '../shared/history-grant';
+import { hasDraftedChapter } from '../shared/manuscript';
 import { sourceProblemText } from '../shared/file-selection';
 import { useFileSelection } from '../lib/use-file-selection';
 import { useFileNames } from '../lib/file-names';
@@ -79,6 +80,8 @@ interface Props extends RunCardOptions {
 function samePaths(a: string[] = [], b: string[] = []) {
   return a.length === b.length && a.every((path, i) => path === b[i]);
 }
+
+const openingIdea = '这个人平日怎么过活，今天又惦记着什么？同一件事，偏他把哪一处看得格外仔细，哪一处又没往心里去？叙述的详略和口气也可以带着这点偏心。';
 
 export function AssistPanel(props: Props) {
   const { chapterLabel, fileTitle, navigation } = useFileNames();
@@ -480,6 +483,13 @@ export function AssistPanel(props: Props) {
       : 'editor';
   const wantsAdvice = writes.length > 0 && (explicitRead || (!!suggestion && suggestion.role !== 'writer'));
   const conflict = wantsAdvice && !confirmWrite;
+  const openingTarget = writer && mode === 'continue' && !fixedSource && !passage && !taskId &&
+    !!chapter && writes.length === 1 && writes[0] === chapter;
+  const firstChapter = useMemo(() =>
+    openingTarget && storyOrder(project.files).chapters[0]?.path === chapter,
+    [openingTarget, chapter, project.files]);
+  const blankOpening = useMemo(() => firstChapter && !hasDraftedChapter(buffer?.content ?? ''),
+    [firstChapter, buffer?.content]);
   const requestedThreads =
     !chapterOnlyAdvice && (adviceRole === 'canon-keeper' || role === 'canon-keeper')
       ? threadLimit(requestText)
@@ -1069,6 +1079,18 @@ export function AssistPanel(props: Props) {
               }}
             />
           )}
+          {blankOpening && !wantsAdvice && !requestText.includes(openingIdea) && (
+              <Disclosure label="试试从人物的眼光起笔">
+                <p className="material-notice">{openingIdea}</p>
+                <button type="button" className="text-action" disabled={busy || props.preparingMaterials}
+                  onClick={() => {
+                    typeIntent(objective + (objective ? '\n' : '') + openingIdea);
+                    intentEditor.current?.focus();
+                  }}>
+                  添到这次的创作意图，仍可修改
+                </button>
+              </Disclosure>
+            )}
           {!conflict && offerAdvice && suggestion?.role === 'writer' && (
             <p className="material-notice">
               当前会在末尾接写。

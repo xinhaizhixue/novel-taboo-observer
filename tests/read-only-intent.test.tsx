@@ -108,6 +108,36 @@ async function prepare(extra = {}) {
   await type(task);
   return { props, api, render, unsent };
 }
+it('空白开篇可以把人物眼光的问法添到意图，预览、收起和换章均不代作者写入', async () => {
+  const blank = { path, content: '# 第一章\n', savedContent: '# 第一章\n', state: 'saved', version: 2 };
+  const { props, api, render } = await prepare({ buffer: blank });
+  const hint = () => button('从人物的眼光起笔');
+  expect(hint()).toBeUndefined(); // current request only asks for a reading
+  const old = writingRequest('从第一趟车写起。', '作者说　她不一定要回家。');
+  await type(old);
+  expect(field().value).toBe(old);
+  await act(async () => hint()!.click());
+  expect(host.textContent).toContain('今天又惦记着什么');
+  expect(field().value).toBe(old);
+  await act(async () => button('添到这次的创作意图')!.click());
+  const added = field().value;
+  expect(added.startsWith(old + '\n')).toBe(true);
+  expect(added).toContain('详略和口气');
+  expect(field()).toBe(document.activeElement);
+  expect(button('添到这次的创作意图')).toBeUndefined();
+  expect(submit().disabled).toBe(false);
+  expect(api.runAgent).not.toHaveBeenCalled();
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({ task: added }));
+  await type(old);
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({ task: old }));
+  await render({ buffer: { ...blank, content: '# 第一章\n她回来了。', version: 3 } });
+  expect(hint()).toBeUndefined();
+  await render({ project: { ...props.project, files: [...props.project.files,
+    {path: 'manuscript/00.md', category:'manuscript', hash:'prior', bodyCharacters:3}] } });
+  expect(hint()).toBeUndefined();
+});
 it('旧讨论中的只读和示范不会代替当次要求，交接后补上的只看本章仍收窄范围', async()=>{
   const {api}=await prepare();
   const t=writingRequest('继续写。','作者说　试一下。只提建议。试两种开头。\n搭档说　可以。');
