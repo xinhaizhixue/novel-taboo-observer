@@ -8,6 +8,7 @@ import { signalAgent } from './terminate.js';
 interface Decoded {
   type: AgentEvent['type'];
   progress: boolean;
+  reconnecting?: boolean;
   sessionId?: string;
   message?: string;
   failed?: boolean;
@@ -72,10 +73,17 @@ export function monitorCli(
       idle
     );
   };
-  deadline = setTimeout(
-    () => stop('Agent 启动超过 ' + Math.ceil(startup / 1000) + ' 秒仍没有模型输出，正在停止本次任务。', 124),
-    startup
-  );
+  const grace = options.reconnectGraceMs ?? 0;
+  let reconnecting = false;
+  const timeout = (ms: number) =>
+    stop('Agent 启动超过 ' + Math.ceil(ms / 1000) + ' 秒仍没有模型输出，正在停止本次任务。', 124);
+  // Only a decoded provider event qualifies. Never refresh this absolute bound
+  // on repeated reconnects, heartbeats, diagnostics, or malformed output.
+  deadline = setTimeout(() => {
+    if (reconnecting && !failed && grace > 0)
+      deadline = setTimeout(() => timeout(startup + grace), grace);
+    else timeout(startup);
+  }, startup);
   const withinLimit = (chunk: string) => {
     if (reason !== undefined) return false;
     total += Buffer.byteLength(chunk);
@@ -99,6 +107,7 @@ export function monitorCli(
       return;
     }
     const row = decode(event);
+    if (!responded && row.reconnecting) reconnecting = true;
     if (!announced && row.sessionId && row.sessionId !== sessionId && row.sessionId.length <= 512) {
       announced = true;
       sessionId = row.sessionId;
