@@ -1065,6 +1065,12 @@ export default function App() {
           chapters:project.files.filter(f=>f.category==='manuscript' && !f.unreadable && f.bodyCharacters!==0 &&
             editableFile(project.manifest,f.path)).map(f=>f.path),
           unsaved:buffer && (buffer.state!=='saved'||buffer.conflict||buffer.composing) ? buffer.path : undefined,
+          find:async query=>{
+            if(!projectSession.owns(project))throw Error('作品已切换，请重新查找。');
+            const result=await api.findDiscussionPages(query,viewScope(project));
+            if(!projectSession.owns(project))throw Error('作品已切换，请重新查找。');
+            return result;
+          },
           read:async path=>{
             if(!projectSession.owns(project))throw Error('作品已切换，请重新选择。');
             const file=await api.readFile(path,viewScope(project));

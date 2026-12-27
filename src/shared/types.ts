@@ -863,6 +863,7 @@ export interface WorkbenchApi {
   applyReplacement(input: ReplacementDecision, view: ViewScope): Promise<ReplacementResult>;
   searchProject(query: string, view:ViewScope): Promise<SearchResult[]>;
   previousMentions(query: import('./prior-text.js').PriorRequest,view:ViewScope): Promise<import('./prior-text.js').EarlierText>;
+  findDiscussionPages(query:import('./prior-phrases.js').DiscussionQuery,view:ViewScope):Promise<import('./prior-phrases.js').DiscussionMatches>;
   writeFile(input: FileWriteRequest & ViewScope): Promise<FileWriteResult>;
   moveFile(input: ViewScope & { from: string; to: string; expectedHash:string }): Promise<ProjectState>;
   repositoryInfo(view:ViewScope): Promise<RepositoryInfo>;

@@ -3,14 +3,18 @@ import { Select } from './Select';
 import { checkPages, ideaPage, pageCount, type IdeaFileReader, type IdeaPage } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
 import { errorMessage } from '../lib/format';
+import { FindChapters } from './FindChapters';
+import type { DiscussionMatches, DiscussionQuery } from '../shared/prior-phrases';
 
 export interface DiscussionShelf {
   chapters: string[];
   read: IdeaFileReader;
   unsaved?: string;
+  find?(query:DiscussionQuery):Promise<DiscussionMatches>;
 }
 
-export function IdeaPages({ shelf, pages, select, wait }: {
+export function IdeaPages({ shelf, pages, select, wait, question }: {
+  question: string;
   shelf: DiscussionShelf;
   pages: IdeaPage[];
   select(pages: IdeaPage[]): void;
@@ -18,14 +22,19 @@ export function IdeaPages({ shelf, pages, select, wait }: {
 }) {
   const [problem, warn] = useState('');
   const [loading, load] = useState(false);
-  async function add(path: string) {
+  async function add(path: string, hash?: string) {
     if (!path || loading) return;
+    if (shelf.unsaved === path || !shelf.chapters.includes(path)) {
+      warn('这章还没保存或已移走，请重新选择。');
+      return;
+    }
     wait(true);
     load(true);
     warn('');
     try {
       const file = await shelf.read(path);
-      if (file.path !== path) throw Error('章节已变化，请重新选择。');
+      if (file.path !== path || (hash !== undefined && file.hash !== hash))
+        throw Error('章节已变化，请重新找章再选。');
       const next = pages.concat(ideaPage(file));
       checkPages(next);
       select(next);
@@ -44,6 +53,9 @@ export function IdeaPages({ shelf, pages, select, wait }: {
         ]}/>
       <small>{pages.length ? '仅这轮选读 · 共 ' + pages.reduce((n,p)=>n+p.text.length,0) + ' 字符' : '可选，最多三章'}</small>
     </div>
+    {shelf.find && <FindChapters key={JSON.stringify([shelf.unsaved, !!question])}
+      question={question} find={shelf.find} pages={pages} chapters={shelf.chapters} omit={shelf.unsaved}
+      attach={add} wait={value=>{if(value)warn('');wait(value);}}/>}
     {pages.map(p=><div key={p.path} className="idea-page">
       <details>
         <summary>{chapterLabel(p.path)} · {p.text.length} 字符 · 预览</summary>

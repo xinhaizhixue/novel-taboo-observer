@@ -340,7 +340,7 @@ export function IdeaRoom(props: Props) {
             </div>
           </div>}
           {!study && !resume.length && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
-            <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load}/>}
+            <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load} question={input}/>}
           {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
           {!study && props.shelf && pages.length===1 && !stale && <div className="idea-row">
             <button onClick={()=>{

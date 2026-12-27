@@ -4,6 +4,7 @@ import { taskOrder } from '../../src/shared/task-progress.js';
 import { primaryGoal } from '../../src/shared/creative-goals.js';
 import {writingLocation} from './writing-location.js';
 import {precedingText, type PriorRequest} from '../../src/shared/prior-text.js';
+import {discussionMatches, type DiscussionQuery} from '../../src/shared/prior-phrases.js';
 import { checkedTarget, currentPhase, nextWritingNote, type WritingPlanInput } from '../../src/shared/writing-plan.js';
 import type { FileDelivery } from './agents/delivery.js';
 import { RetainedChanges } from './write-outcome.js';
@@ -604,15 +605,26 @@ export class ProjectService {
   }
 
   async previousMentions(input:PriorRequest) {
-    const index=this.textIndex, manifest=this.activeManifest;
+    const manifest=this.activeManifest;
     if(typeof input?.term!=='string'||!input.path?.startsWith('manuscript/'))throw new Error('请选择正文中的人名、物件或短语。');
     requireEditableFile(manifest,input.path);
+    return this.searchSavedPages((files,read)=>precedingText(input,files,read));
+  }
+
+  async findDiscussionPages(input:DiscussionQuery) {
+    return this.searchSavedPages((files,read)=>discussionMatches(input,files,read));
+  }
+
+  private async searchSavedPages<T>(search:(files:ProjectFile[],
+    read:(file:ProjectFile)=>Promise<{content:string;hash:string}|undefined>)=>Promise<T>) {
+    const index=this.textIndex, manifest=this.activeManifest;
     const assertCurrent=()=>{
       if(index!==this.textIndex||manifest.activeWorkId!==this.activeManifest.activeWorkId)
         throw new Error('作品已切换，请回到正文重新查找。');
     };
     const files=(await this.files()).filter(file=>editableFile(manifest,file.path));
-    const result=await precedingText(input,files,async file=>{
+    assertCurrent();
+    const result=await search(files,async file=>{
       assertCurrent();
       try{return await this.indexedText(file);}
       catch(error){if(error instanceof UnreadableText)return;throw error;}

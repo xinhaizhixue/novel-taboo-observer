@@ -31,6 +31,7 @@ const api: WorkbenchApi = {
   applyReplacement: (...args) => invoke('applyReplacement', ...args),
   searchProject: (...args) => invoke('searchProject', ...args),
   previousMentions: (...args) => invoke('previousMentions', ...args),
+  findDiscussionPages: (...args) => invoke('findDiscussionPages', ...args),
   writeFile: (input) => invoke('writeFile', input),
   moveFile: (input) => invoke('moveFile', input),
   repositoryInfo: (...args) => invoke('repositoryInfo', ...args),

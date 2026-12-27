@@ -696,6 +696,23 @@ it.each(['copy','path','legacy'])('本轮版本查看拒绝旁支和无归属的
  expect((await run()).oldContent).toBe(source);
 });
 
+it('讨论里找章的桌面入口从本部各章找线索，不带入大纲、未保存章、批注或其他作品',async()=>{
+ const {controller}=await fixture();
+ const scope=visible(controller);
+ const lookup=(view=scope)=>handlers.get('workbench:findDiscussionPages')!({},
+   {text:'帆船到哪儿去了',order:'oldest',omit:'manuscript/第二章.md'},view);
+ await controller.project.writeFile('manuscript/第一章.md','帆船到港。<!--没有系牢-->');
+ await controller.project.writeFile('manuscript/第二章.md','帆船停靠。');
+ await controller.project.writeFile('manuscript/第三章.md','帆船回来。');
+ await controller.project.writeFile('planning/下一步.md','帆船搁浅。');
+ const result=await lookup();
+ expect(result.hits.map((hit:{path:string})=>hit.path)).toEqual(['manuscript/第一章.md','manuscript/第三章.md']);
+ expect(JSON.stringify(result)).not.toMatch(/停靠|系牢|搁浅/);
+ expect(result.hits[0].hash).toBe(hashText('帆船到港。<!--没有系牢-->'));
+ await expect(lookup({...scope,workId:'expired'})).rejects.toThrow('已');
+ await expect(lookup({...scope,localCopyId:'other'})).rejects.toThrow('已');
+});
+
 it('查前文的桌面入口只读取前章正文，过滤后文、规划和失效窗口',async()=>{
  const {controller}=await fixture();
  const scope=visible(controller);

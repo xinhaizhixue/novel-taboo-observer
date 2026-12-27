@@ -1,12 +1,57 @@
 import { expect, it, vi } from 'vitest';
 import { precedingText } from '../src/shared/prior-text';
-import { phraseLimit, phraseSelection } from '../src/shared/prior-phrases';
+import { discussionMatches, phraseLimit, phraseSelection } from '../src/shared/prior-phrases';
 import type { ProjectFile } from '../src/shared/types';
 
 const chapters = Array.from({length: 16}, (_, i) => ({
   path: 'manuscript/卷一/第' + (i+1) + '章.md', category: 'manuscript', hash: 'v'+i,
 })) as ProjectFile[];
 const path = chapters[13].path;
+it('同一番话说过多次，找章时先看说法有变化的地方，同句和原序都还能查到',async()=>{
+  const read=async(file:ProjectFile)=>{
+    const i=chapters.indexOf(file);
+    const content='纸上第'+i+'行：'+(i===2?'下回见。':i===10?'下回再说。':i===13?'哪有下回。':'下回等着，编号'+i+'。');
+    return {content,hash:file.hash!};
+  };
+  const get=(offset:number,order:'closest'|'oldest'='closest')=>discussionMatches({text:'下回',order,offset},chapters,read);
+  const r=await get(0);
+  expect(r.hits.slice(0,3).map(x=>x.path)).toEqual([2,10,13].map(i=>chapters[i].path));
+  expect(r.hits.slice(0,4).map(x=>x.path)).toEqual(expect.arrayContaining([0,2,10,13].map(i=>chapters[i].path)));
+  const all=[...r.hits,...(await get(6)).hits,...(await get(12)).hits];
+  expect(all.map(x=>x.path).sort()).toEqual(chapters.map(f=>f.path).sort());
+  expect((await get(0,'oldest')).hits.map(x=>x.path)).toEqual(chapters.slice(0,6).map(f=>f.path));
+});
+it('讨论里不知道章号，先看最接近的改口，也能按故事顺序看到最初和最后的说法',async()=>{
+  const files=[...chapters,{path:'planning/草案.md',category:'planning'} as ProjectFile];
+  const read=vi.fn(async(file:ProjectFile)=>({
+    content:'# 旧话 议价\n'+(file===chapters[6]?'渔船回港，那桩事重新议价。':'渔船照旧。')+'<!--停航-->',
+    hash:file.hash!,
+  }));
+  const q={text:'渔船是什么时候重新议价的？',order:'closest' as const};
+  const first=await discussionMatches(q,[...files].reverse(),read);
+  expect(first.hits).toHaveLength(6);
+  expect(first.total).toBe(16);
+  expect(first.hits[0]).toMatchObject({path:chapters[6].path,hash:'v6',quote:'重新议价'});
+  expect(read.mock.calls.map(([f])=>f)).toEqual(chapters);
+  expect(JSON.stringify(first.hits)).not.toMatch(/旧话|停航/);
+  for(const [order,at] of [['oldest',0],['latest',15]] as const){
+    const r=await discussionMatches({...q,order},files,read);
+    expect(r.hits[0].path).toBe(chapters[at].path);
+    expect((await discussionMatches({...q,order,offset:12},files,read)).hits).toHaveLength(4);
+  }
+});
+it('找章只查看可读的本部正文。跳过当前草稿、标题与批注，不因缺资料宣称全文都没提过',async()=>{
+  const read=vi.fn(async(file:ProjectFile)=>file===chapters[1]?undefined:
+    {content:'# 退票\n退<!--退票-->票。',hash:file.hash!});
+  const q={text:'退票',order:'closest' as const,omit:chapters[0].path};
+  const result=await discussionMatches(q,[chapters[0],chapters[1],{...chapters[2],unreadable:true},chapters[3]],read);
+  expect(read.mock.calls.map(([f])=>f)).toEqual([chapters[1],chapters[3]]);
+  expect(result).toMatchObject({hits:[],skipped:3,total:0});
+  read.mockClear();
+  for(const bad of [{text:'没'},{text:'地'.repeat(181)},{order:'xxx'},{offset:-1},{offset:1.2},{text:'退\0票'}])
+    await expect(discussionMatches({...q,...bad} as typeof q,chapters,read)).rejects.toThrow();
+  expect(read).not.toHaveBeenCalled();
+});
 const query = { path, term: '“阿清，怎么又是你？”\n门背后的铜铃一动。', phrases: true as const };
 
 it('圈一段不需要选词。稀有说法先于高频姓名，保留所在版本、换行和一处正确的偏移', async () => {

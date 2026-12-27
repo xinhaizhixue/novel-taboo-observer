@@ -52,7 +52,7 @@ type BookActions = {
 export const bookActions: Readonly<Partial<Record<keyof WorkbenchApi,number>>> = Object.freeze({
   previewReplacement:2, lastReplacement:1, applyReplacement:2,
   readUnsent:1, saveUnsent:2, askUnsent:1,
-  refreshProject:1, syncProject:2, readFile:2, searchProject:2, previousMentions:2, repositoryInfo:1, revealProjectFolder:1, listTrash:1,
+  refreshProject:1, syncProject:2, readFile:2, searchProject:2, previousMentions:2, findDiscussionPages:2, repositoryInfo:1, revealProjectFolder:1, listTrash:1,
   addWork: 2, activateWork: 2, updateGitPolicy: 2, analyzeTrash: 2, trashProjectItem: 2,
   restoreTrash: 2, trashCurrentProject: 2, gitCommit: 2, stopAllAgents: 1, observerSession: 2,
   commentFeedback: 2, analyzeCanonImpact: 2, updateTask: 2, updateGoal: 2, decideProposal: 2,
@@ -292,6 +292,7 @@ export class WorkbenchController {
       refreshProject: async () => ({...await this.hub.workspaceState(), reviewProgress:this.batch.status}),
       readFile: (filePath) => this.project.readFile(requireEditableFile(this.project.activeManifest, filePath)),
       previousMentions:input=>this.project.previousMentions(input),
+      findDiscussionPages:input=>this.project.findDiscussionPages(input),
       previewReplacement: input=>this.replacements.preview(input),
       lastReplacement: ()=>this.replacements.last(),
       applyReplacement: input=>this.replacements.execute(input),
@@ -658,7 +659,7 @@ export class WorkbenchController {
       }
     };
     const transitions = new Set(['createProject', 'openProject', 'addWork', 'activateWork', 'trashCurrentProject', 'restoreTrash', 'trashProjectItem', 'moveFile']);
-    const readOnly = new Set(['previewReplacement','lastReplacement','readUnsent','chooseProject', 'getSettings', 'listAgents', 'getRecentProject', 'listRecent', 'copyText', 'listRecovery', 'readBackup', 'listTrash', 'repositoryInfo', 'getEditExamples', 'getAuthorProfile', 'runVersions', 'gitFileVersions', 'readFile', 'refreshProject', 'syncProject', 'searchProject','previousMentions']);
+    const readOnly = new Set(['previewReplacement','lastReplacement','readUnsent','chooseProject', 'getSettings', 'listAgents', 'getRecentProject', 'listRecent', 'copyText', 'listRecovery', 'readBackup', 'listTrash', 'repositoryInfo', 'getEditExamples', 'getAuthorProfile', 'runVersions', 'gitFileVersions', 'readFile', 'refreshProject', 'syncProject', 'searchProject','previousMentions','findDiscussionPages']);
     for (const [name, handler] of Object.entries(handlers)) ipcMain.handle('workbench:' + name, async (_event, ...args) => {
       if (this.closing) throw new Error('正在保存并退出，请稍候。');
       const arity=bookActions[name as keyof WorkbenchApi];

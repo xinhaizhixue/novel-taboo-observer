@@ -1,4 +1,6 @@
 import { searchableProse } from './manuscript.js';
+import { storyOrder } from './story-range.js';
+import { validRelativeFile } from './work-scope.js';
 import type { EarlierText, Mention } from './prior-text.js';
 import type { Passage, ProjectFile } from './types.js';
 
@@ -98,11 +100,13 @@ function bestWindow(page: Page, pairs: Map<string, Pair>, selection: string) {
   return { hit, weight: best + strength };
 }
 
-export async function earlierPhrases(
+type ReadPage = (file: ProjectFile) => Promise<{ content: string; hash: string } | undefined>;
+
+async function matchingWindows(
   selection: string,
   chapters: ProjectFile[],
-  read: (file: ProjectFile) => Promise<{ content: string; hash: string } | undefined>
-): Promise<EarlierText> {
+  read: ReadPage
+) {
   const invalid = '请选一两句话，最多 ' + phraseLimit + ' 个字符。';
   if (typeof selection !== 'string' || selection.includes('\0') || selection.length > phraseLimit)
     throw new Error(invalid);
@@ -123,7 +127,71 @@ export async function earlierPhrases(
     if (matched) pages.push({ path: file.path, hash: source.hash, text });
   }
   for (const pair of pairs.values()) pair.weight = 1 / Math.max(1, pair.count);
-  const ranked = pages.reverse().flatMap(page => bestWindow(page, pairs, selection) ?? []);
+  return { windows: pages.flatMap(page => bestWindow(page, pairs, selection) ?? []), skipped };
+}
+
+export async function earlierPhrases(selection: string, chapters: ProjectFile[], read: ReadPage): Promise<EarlierText> {
+  const { windows, skipped } = await matchingWindows(selection, chapters, read);
+  const ranked = windows.reverse();
   ranked.sort((a, b) => b.weight - a.weight);
   return { hits: ranked.slice(0, 6).map(row => row.hit), skipped, more: false };
+}
+
+export interface DiscussionQuery {
+  text: string;
+  order: 'closest' | 'oldest' | 'latest';
+  offset?: number;
+  omit?: string;
+}
+export type DiscussionMatches = { hits: Mention[]; skipped: number; total: number };
+export const discussionPageSize = 6;
+
+// Only break ties. A repeated promise may be the evidence the author needs,
+// so keep every chapter and leave chronological browsing untouched.
+function varyTies(rows: {hit: Mention; weight: number}[]) {
+  rows.sort((a,b) => b.weight - a.weight);
+  const divider = /[，。！？；：、…“”「」『』,!?;:\r\n]/u;
+  for (let start = 0; start < rows.length;) {
+    let end = start + 1;
+    while (end < rows.length && rows[end].weight === rows[start].weight) end++;
+    const seen = new Map<string, number>();
+    const repeated = [];
+    const recurring = new Set<number>();
+    for (let i=start; i<end; i++) {
+      const {before,quote,after} = rows[i].hit;
+      const left = before.slice(-24).split(divider).at(-1)!;
+      const right = after.slice(0,24).split(divider)[0];
+      const phrase = (left + quote + right).trim().replace(/\s+/gu,' ');
+      const earlier = seen.get(phrase);
+      if (earlier === undefined) seen.set(phrase, i);
+      else {
+        recurring.add(earlier);
+        repeated.push(rows[i]);
+      }
+    }
+    const distinct = [...seen.values()];
+    if (distinct.length > discussionPageSize) distinct.splice(1, 0, distinct.pop()!);
+    if (recurring.size) distinct.sort((a,b) => Number(recurring.has(a)) - Number(recurring.has(b)));
+    const representatives = distinct.map(i => rows[i]);
+    for (const row of representatives) rows[start++] = row;
+    for (const row of repeated) rows[start++] = row;
+  }
+}
+
+/** Find likely chapters locally. This is not an authorisation to attach any chapter. */
+export async function discussionMatches(query: DiscussionQuery, files: ProjectFile[], read: ReadPage): Promise<DiscussionMatches> {
+  const offset = query?.offset ?? 0;
+  if (typeof query?.text !== 'string' || !['closest', 'oldest', 'latest'].includes(query.order) ||
+      !Number.isSafeInteger(offset) || offset < 0 || (query.omit !== undefined && typeof query.omit !== 'string'))
+    throw Error('请重新输入要找的线索。');
+  const { chapters } = storyOrder(files.filter(f => f.bodyCharacters !== 0 &&
+    f.path.startsWith('manuscript/') && validRelativeFile(f.path)));
+  const { windows, skipped } = await matchingWindows(query.text, chapters,
+    async file => query.omit === file.path ? undefined : read(file));
+  if (query.order === 'latest') windows.reverse();
+  if (query.order === 'closest') varyTies(windows);
+  return {
+    hits: windows.slice(offset, offset + discussionPageSize).map(row => row.hit),
+    total: windows.length, skipped,
+  };
 }

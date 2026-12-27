@@ -952,6 +952,31 @@ async function chooseForQuestion(label:string, text:string) {
 }
 const blockedAsk=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==='发给搭档')?.disabled;
 const draftChapters=['manuscript/旧址.md','manuscript/新家.md'];
+it('按问题找章只在本机预览，不能替作者选中、提交或沿用已变化的稿件',async()=>{
+  const {props,api}=fixture();
+  const path=draftChapters[0],hash='a'.repeat(64);
+  const read=vi.fn(async()=>({path,hash,content:'# 一\n来回走了几趟。'}));
+  const find=vi.fn(async()=>({hits:[{path,hash,start:0,end:2,quote:'来回',before:'那天',after:'走了几趟。'}],skipped:0,total:1}));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters:draftChapters,read,find}}/>));
+  await put(room,'他为什么要来回走？');
+  await click('按问题找章');
+  expect(find).toHaveBeenCalledWith(expect.objectContaining({text:value(),order:'closest'}));
+  expect(document.body.textContent).toContain('那天来回走了几趟。');
+  expect(read).not.toHaveBeenCalled();
+  expect(api.change).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  read.mockResolvedValueOnce({path,hash:'b'.repeat(64),content:'改过的'});
+  await click('选读旧址');
+  expect(document.body.textContent).toContain('已变化');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  await click('重新找章');
+  await click('选读旧址');
+  expect(document.body.textContent).toContain('仅这轮选读');
+  expect(value()).toBe('他为什么要来回走？');
+  expect(api.change).not.toHaveBeenCalled();
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(homeScope,expect.any(String),expect.objectContaining({pages:[{path,hash}]}));
+});
 function preparedQuestion(){
   const {props,api}=fixture();
   const read=vi.fn(async(path:string)=>({path,hash:(path===draftChapters[0]?'a':'b').repeat(64),

@@ -2,6 +2,7 @@ import { nextWritingNote } from './shared/writing-plan';
 import { taskOrder } from './shared/task-progress';
 import {primaryGoal,sameGoalScope} from './shared/creative-goals';
 import {precedingText} from './shared/prior-text';
+import {discussionMatches} from './shared/prior-phrases';
 import {trashSummary} from './shared/trash-summary';
 import { cleanChapter, checkSequence, submissionText } from './shared/submission';
 import { volumeOf } from './shared/review-plan';
@@ -119,6 +120,10 @@ export function createBrowserWorkbench(): WorkbenchApi {
     openProject: async () => clone(project), addWork: async () => clone(project), activateWork: async () => clone(project), refreshProject: async () => { sync(); return clone(project); },
     syncProject:async()=>{sync();return {state:clone(project),version:'demo'};},
     readFile: async (path) => read(path),
+    findDiscussionPages:async input=>discussionMatches(input,project.files,async row=>{
+      const content=seeded.files.get(row.path);
+      return content===undefined?undefined:{content,hash:hash(content)};
+    }),
     previousMentions:async input=>precedingText(input,project.files,async row=>{
       const content=seeded.files.get(row.path);
       return content===undefined?undefined:{content,hash:hash(content)};
