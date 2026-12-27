@@ -2209,7 +2209,7 @@ it('按当次预览提示全量章节，短句提示另选，材料变更即撤�
   book.files.push({...book.files[0],path,hash:'second'});
   const row={kind:'manuscript',source:filePath,hash:'current',included:true,truncated:false,content:'上一回'};
   const plan={version:'1',effort:'medium',intent:{adapterId:'codex',checkAfter:'manual'}};
-  const pack={id:'p',previewed:true,projectId:'a',workId:'one',filePath:path,task:'续写',role:'writer',
+  const pack={id:'p',inputHash:'same-material',previewed:true,projectId:'a',workId:'one',filePath:path,task:'续写',role:'writer',
     mode:'continue',writePaths:[path],characters:20,items:[row],plan};
   const runAgent=vi.fn().mockResolvedValue({id:'written',state:'running'});
   window.workbench={runAgent} as unknown as WorkbenchApi;
@@ -2223,6 +2223,15 @@ it('按当次预览提示全量章节，短句提示另选，材料变更即撤�
   expect(host.textContent).toContain('已带齐这 1 篇');
   expect(checkbox('只用短句')).toBeFalsy();
   await act(async()=>checkbox('按需补读').click());
+  expect(checkbox('只用短句').checked).toBe(false);
+  await act(async()=>checkbox('只用短句').click());
+  // Opening the same preview again allocates a fresh UI id, even on the
+  // same document with the same material and exact prior editions.
+  await render({...pack,id:'reopened'});
+  expect(checkbox('只用短句').checked).toBe(true);
+  await render({...pack,id:'reopened',inputHash:'changed-material'});
+  expect(checkbox('只用短句').checked).toBe(false);
+  await render(pack);
   expect(checkbox('只用短句').checked).toBe(false);
   await act(async()=>checkbox('只用短句').click());
   await render({...pack,id:'q',items:[{...row,truncated:true}]});

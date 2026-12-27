@@ -449,10 +449,15 @@ export function AssistPanel(props: Props) {
       (sameLines(contextPack.plan.intent.keepPassages, keepPassages) &&
         contextPack.plan.intent.adapterId === adapter &&
         contextPack.plan.intent.checkAfter === (writer ? checkAfter : undefined)));
-  const completeChapters = useMemo(() =>
-    previewMatches && contextPack?.previewed ? wholeChapters(historyOptions, contextPack).size : 0,
+  const completePaths = useMemo(() =>
+    previewMatches && contextPack?.previewed ? [...wholeChapters(historyOptions, contextPack).keys()].sort() : [],
     [previewMatches, contextPack, historyOptions]);
-  const repeatKey = historyEnabled && completeChapters ? JSON.stringify([historyKey, contextPack?.id]) : '';
+  const completeChapters = completePaths.length;
+  // Reopening an unchanged preview allocates a new id. Bind this choice
+  // to the actual materials and the chapters still present in full.
+  const repeatKey = historyEnabled && completeChapters && contextPack
+    ? JSON.stringify([historyKey, contextPack.inputHash || contextPack.id, completePaths])
+    : '';
   const briefRepeats = !!repeatKey && repeatScope === repeatKey;
   useEffect(() => {
     if (repeatScope && !briefRepeats) setRepeatScope('');
