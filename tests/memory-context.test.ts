@@ -134,6 +134,10 @@ it('每一份实际发送的取舍只有一个当轮代号，提示、允许值�
     properties: { rules: { items: { properties: { evidence: { items: { enum: ['F1', 'F2'] } } } } } },
   });
   const run = read(['F2', 'F1']);
+  expect(prompt).toContain('旧事留在依据里');
+  expect(prompt).toContain('不泛化为全书习惯');
+  expect(run.promptVersion).toContain('preferences-2');
+  expect(run.promptDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(run.styleProposals).toEqual([
     {
       category: 'voice',

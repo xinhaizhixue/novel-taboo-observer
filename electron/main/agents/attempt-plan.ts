@@ -94,10 +94,11 @@ export function planAttempt({
       .map((item) => item.content),
     promptVersion: observer
       ? readingVersion(observer)
-      : [CAPABILITY_VERSION, variantOf(input), imaginedPastOf(input) && 'offstage-1', input.twoPart && 'opening-1',
+      : [CAPABILITY_VERSION, input.role === 'memory-curator' && 'preferences-2',
+          variantOf(input), imaginedPastOf(input) && 'offstage-1', input.twoPart && 'opening-1',
           input.historyGrant && input.briefRepeats === true && 'brief-repeats-1',
           input.historyGrant && (input.followChanges === true ? trailVersion : historyVersion)].filter(Boolean).join('/'),
-    promptDigest: input.role==='writer'?hashText(prompt):undefined,
+    promptDigest: input.role === 'writer' || input.role === 'memory-curator' ? hashText(prompt) : undefined,
     inputHash: input.contextPack?.inputHash,
     appliedSkills: observer
       ? spot
