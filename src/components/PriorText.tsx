@@ -180,7 +180,7 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
           <p>只查本书选区之前的正文。换词不动原文。点引句可回到原文，按 Esc 继续写。</p>
           <details key={searchId}>
             <summary>还记得别的叫法、附近的人或地方？</summary>
-            <form className="prior-filter" onSubmit={event=>{
+            <form className="prior-filter" aria-label="按别称和附近的字眼筛选" onSubmit={event=>{
               event.preventDefault();
               const fields = new FormData(event.currentTarget);
               const alias = String(fields.get('alias')).trim();
@@ -195,17 +195,25 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
             }}>
               <label>也查这个称呼<input name="alias" defaultValue={filter.alias} maxLength={40}/></label>
               <label>前后还出现过<input name="near" defaultValue={filter.near} maxLength={40}/></label>
-              <label className="check-line"><input type="checkbox" name="earliest" defaultChecked={filter.earliest}/>从最早一处看起</label>
+              <label className="check-line"><input type="checkbox" name="earliest" key={String(!!filter.earliest)}
+                defaultChecked={filter.earliest}/>从最早一处看起</label>
               <button type="submit">重新查前文</button>
               <small>只看引句前后各 64 个字符。两处叫法是否指同一个人或物，还要对照原文。</small>
               {error && <span role="alert">{error}</span>}
             </form>
           </details>
-          <p>
-            {filter.earliest ? '从早到晚' : '从近往前'}
-            {filter.alias && ' · 也查「' + filter.alias + '」'}
-            {filter.near && ' · 附近有「' + filter.near + '」'}
-            {!!cursors.length && ' · 第 ' + (cursors.length + 1) + ' 组'}
+          <p className="prior-order">
+            <span role="status">
+              {filter.earliest ? '从早到晚' : '从近往前'}
+              {filter.alias && ' · 也查「' + filter.alias + '」'}
+              {filter.near && ' · 附近有「' + filter.near + '」'}
+              {!!cursors.length && ' · 第 ' + (cursors.length + 1) + ' 组'}
+            </span>
+            <button type="button" onClick={() => {
+              show(undefined);
+              turn([]);
+              apply({ ...filter, earliest: !filter.earliest });
+            }}>{filter.earliest ? '先看最近一处' : '先看最早一处'}</button>
           </p>
           {cursor && <button onClick={()=>turn(cursors.slice(0,-1))}>上一组</button>}
           </>}
@@ -241,6 +249,7 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
               })}
             </details>
           )}
+          <div role="group" aria-label="选段之前的引句" aria-busy={!result && !failure}>
           {hits.map((hit) => {
             const other = result?.others?.find(group => group.path === hit.path);
             if (!other) return row(hit);
@@ -253,6 +262,7 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
               </details>
             </div>;
           })}
+          </div>
           {failure ? (
             <div role="alert">
               {failure} <button onClick={() => retry((n) => n + 1)}>重新查找</button>

@@ -1670,6 +1670,63 @@ it('查两处之间先看天色与过夜，回到原条件再查。未存稿和�
  expect(JSON.stringify(api.previousMentions.mock.calls)).not.toMatch(/秘密|那日老方|答应|天亮后/);
 });
 
+it('换序从头查已生效的条件，不提交未完成的输入或带上旧断点，保留对读',async()=>{
+ const term='方海',text='方海。',first={path:'manuscript/序.md',quote:'小方',start:2,end:4,hash:'then',before:'阿兰',after:'。'};
+ const last={...first,path:'manuscript/三.md',hash:'late'};
+ const api={previousMentions:vi.fn().mockResolvedValue({hits:[last],more:true,skipped:0})};
+ window.workbench=api as unknown as WorkbenchApi;
+ const props={project:project(),text,passage:{filePath,start:0,end:2,hash:'draft',quote:term},close:vi.fn(),onGo:vi.fn(),compare:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const input=(name:string)=>modal().querySelector<HTMLInputElement>('[name='+name+']')!;
+ const click=async(label:string)=>act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+ input('alias').value='小方';input('near').value='阿兰';
+ await click('重新查前文');
+ await click('留作对读');
+ await click('继续往前查');
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]?.resumeAfter).toBe(last.path);
+ input('near').value='还没填完';
+ api.previousMentions.mockResolvedValueOnce({hits:[first],more:false,skipped:0});
+ await click('先看最早一处');
+ const q={path:filePath,term,alias:'小方',near:'阿兰',earliest:true};
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]).toEqual(q);
+ expect(input('near').value).toBe('还没填完');
+ expect(input('earliest').checked).toBe(true);
+ expect(modal().textContent).toContain('已选 1 处前文');
+ await click('先看最近一处');
+ expect(api.previousMentions.mock.calls.at(-1)?.[0]).toEqual({...q,earliest:false});
+ expect(input('earliest').checked).toBe(false);
+ expect(modal().textContent).toContain('从对读中移除');
+});
+
+it('跨章查看两头时焦点留在读到的位置，等待期间改去查词，结果回来也不抢回焦点',async()=>{
+ const term='风铃',text='风铃。';
+ const first={path:'manuscript/序.md',quote:term,start:2,end:4,hash:'old',before:'',after:'。'};
+ const middle={hits:Array.from({length:7},(_,i)=>({...first,quote:'次晨',start:8+4*i,end:10+4*i})),more:false,skipped:0};
+ let finish!:(v:typeof middle)=>void;
+ const wait=new Promise<typeof middle>(resolve=>{finish=resolve;});
+ const api={previousMentions:vi.fn().mockResolvedValueOnce({hits:[first],more:false,skipped:0})
+    .mockResolvedValueOnce(middle).mockReturnValueOnce(wait).mockResolvedValue(middle)};
+ window.workbench=api as unknown as WorkbenchApi;
+ const props={project:project(),text,passage:{filePath,start:0,end:2,hash:'draft',quote:term},close:vi.fn(),onGo:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const click=async(label:string)=>act(async()=>{
+   const b=Array.from(modal().querySelectorAll('button')).find(b=>b.textContent===label)!;
+   b.focus();b.click();
+ });
+ await click('从这里往后看');
+ await click('先看两头');
+ const status=modal().querySelector('[role=status]');
+ expect(status?.textContent).toContain('正在读');
+ expect(document.activeElement).toBe(status);
+ const field=modal().querySelector<HTMLInputElement>('[name=word]')!;
+ field.focus();
+ await act(async()=>finish(middle));
+ expect(status?.textContent).toContain('最早三处');
+ expect(document.activeElement).toBe(field);
+ await click('回到第 1 组');
+ expect(document.activeElement).toBe(status);
+ expect(status?.textContent).toContain('按原文顺序');
+});
 it('全在本章时独立翻页，不经后台也不丢同一章的相邻命中。当前稿替换时收起旧引句',async()=>{
  const term='纸船',text='纸船。'+'次晨'.repeat(37)+'。下周三。纸船。下周四。',start=text.lastIndexOf(term);
  const api={previousMentions:vi.fn().mockResolvedValue({hits:[],more:false,skipped:0})};
@@ -1682,6 +1739,7 @@ it('全在本章时独立翻页，不经后台也不丢同一章的相邻命中�
  await click('再往后看');await click('再往后看');
  expect(modal().querySelectorAll('mark')).toHaveLength(2);
  await click('上一组引句');
+ expect(document.activeElement?.textContent).toContain('按原文顺序 · 第 2 组');
  expect(modal().querySelectorAll('mark')).toHaveLength(19);
  await click('先看两头');
  expect(modal().querySelectorAll('mark')).toHaveLength(7);

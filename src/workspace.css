@@ -628,6 +628,7 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-filter label:not(.check-line){display:grid;gap:3px;flex:1 1 150px;min-width:0}
 .prior-filter input:not([type=checkbox]){width:100%;min-width:0}
 .prior-filter small{flex:1 0 100%}
+.prior-order{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
 .prior-text section,.prior-hit{padding:10px 0;border-top:1px solid var(--line)}
 .prior-hit{display:grid;width:100%;gap:4px;text-align:left;background:transparent;line-height:inherit;cursor:pointer;color:var(--ink);border-inline:0;border-bottom:0}
 .prior-hit:hover,.prior-hit:focus-visible{background:color-mix(in srgb,var(--ink) 5%,transparent)}
@@ -638,7 +639,7 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-others summary {color:var(--accent);font-size:13px;padding:3px 0}
 .prior-pack{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-block:6px;color:var(--muted)}
 .prior-pack details{overflow-wrap:anywhere}
-.prior-pack button,.prior-pick{cursor:pointer;font-size:13px;padding:5px 9px;background:var(--control);color:var(--accent);border:1px solid var(--line);border-radius:6px}
+.prior-pack button,.prior-pick,.prior-order button,.prior-filter button{cursor:pointer;font-size:13px;padding:5px 9px;background:var(--control);color:var(--accent);border:1px solid var(--line);border-radius:6px}
 .prior-pick{margin-inline-end:6px}
 .prior-pick[aria-pressed=true]{border-color:var(--accent)}
 .prior-pick:disabled{opacity:.55;cursor:default}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFileNames } from '../lib/file-names';
 import { errorMessage } from '../lib/format';
 import { visibleQuote } from '../shared/manuscript';
@@ -40,6 +40,15 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
   const [failure, fail] = useState('');
   const [warning, warn] = useState('');
   const [page, show] = useState<EarlierText>();
+  const progress = useRef<HTMLParagraphElement>(null);
+  // Page buttons can disappear while reading a previous chapter. Keep a
+  // stable place in the dialog and never steal focus when the answer arrives.
+  const changePage = (target: Mention[], edges?: true) => {
+    progress.current?.focus();
+    show(undefined);
+    turn(target);
+    setEnds(edges);
+  };
   const last = ends ? undefined : pages.at(-1);
   const here = passage.filePath;
   useEffect(() => {
@@ -98,23 +107,25 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
     </form>
     {cue.kind === 'calendar' && <p>看星期几、几月几号或正月初几。人名等可能误认。单写“十号”或没找到时可以按原字找。要连同“前天”“今儿”一起看，选“更多时间词”。</p>}
     {warning && <p role="alert">{warning}</p>}
-    {failure ? <p role="alert">{failure}</p> : !page ? <p role="status">正在读中间的章节…</p> : <>
-      <p role="status" tabIndex={-1} ref={element => {
-        if (element && (last || ends) && document.activeElement === document.body) element.focus();
-      }}>
+    <p ref={progress} role={failure ? 'alert' : 'status'} tabIndex={-1}>
+      {failure || (!page ? '正在读中间的章节…' : <>
         {cue.kind === 'word' ? '「' + cue.word + '」' : filters.find(f => f.kind === cue.kind)?.label}
         {!page.hits.length ? ' · 没找到相关词句，可以换个说法再试。' : ends && page.more
           ? ' · 最早三处和最近三处' : ' · 按原文顺序 · 第 ' + (ends ? 1 : pages.length + 1) + ' 组'}
         {!!page.skipped && ' 有 ' + page.skipped + ' 章无法读取，已跳过。'}
-      </p>
-      {ends ? <button onClick={() => setEnds(undefined)}>回到第 {pages.length + 1} 组</button>
-        : (last || page.more || page.hits.length > 6) && <button onClick={() => setEnds(true)}>先看两头</button>}
-      {last && <button onClick={() => turn(pages.slice(0, -1))}>上一组引句</button>}
+      </>)}
+    </p>
+    {page && <>
+      {ends ? <button onClick={() => changePage(pages)}>回到第 {pages.length + 1} 组</button>
+        : (last || page.more || page.hits.length > 6) && <button onClick={() => changePage(pages, true)}>先看两头</button>}
+      {last && <button onClick={() => changePage(pages.slice(0, -1))}>上一组引句</button>}
+      <div role="group" aria-label="两处之间的引句">
       {page.hits.map((hit, index) => <div key={hit.path + '-' + hit.start}>
         {ends && page.more && index === 3 && <p>中间还有原话，已略去。往下是最近三处。</p>}
         <PriorHit hit={hit} here={here} onGo={onGo} />{keep?.(hit)}
       </div>)}
-      {next && <button onClick={() => turn(pages.concat(next))}>再往后看</button>}
+      </div>
+      {next && <button onClick={() => changePage(pages.concat(next))}>再往后看</button>}
     </>}
   </div>;
 }
