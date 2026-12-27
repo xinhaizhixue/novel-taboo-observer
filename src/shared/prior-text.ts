@@ -30,6 +30,8 @@ export interface EarlierText {
   hits: Mention[];
   more: boolean;
   skipped: number;
+  /** The cursor and chapter limit always refer to the primary hits. */
+  others?: { path: string; hits: Mention[]; more: boolean }[];
 }
 
 export function selectedTerm(quote: string) {
@@ -119,7 +121,10 @@ export async function precedingText(
   if (prior === undefined || (input.resumeAfter !== undefined && prior >= at))
     throw new Error('前文章节已变动，请重新查找。');
   const hits: Mention[] = [];
+  const others: NonNullable<EarlierText['others']> = [];
+  const perChapter = 6;
   let skipped = 0;
+  const result = (more: boolean) => ({ hits, more, skipped, ...(others.length && { others }) });
   for (let i = prior + step; i >= 0 && i < at; i += step) {
     const file = chapters[i];
     const source = file.unreadable ? undefined : await read(file);
@@ -127,10 +132,15 @@ export async function precedingText(
       skipped++;
       continue;
     }
-    hits.push(...mentionsBefore(source.content, file.path, source.hash, term, source.content.length, 1, input));
-    if (hits.length === 10) return { hits, more: i+step >= 0 && i+step < at, skipped };
+    const found = mentionsBefore(source.content, file.path, source.hash, term, source.content.length, perChapter + 1, input);
+    if (!found.length) continue;
+    hits.push(found[0]);
+    if (found.length > 1) {
+      others.push({ path: file.path, hits: found.slice(1, perChapter), more: found.length > perChapter });
+    }
+    if (hits.length === 10) return result(i + step >= 0 && i + step < at);
   }
-  return { hits, more: false, skipped };
+  return result(false);
 }
 
 export function priorSource(row: StoryFact['evidence'][number]): Mention | undefined {

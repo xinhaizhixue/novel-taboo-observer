@@ -628,6 +628,8 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .prior-hit b{color:var(--good);font-size:12px}
 .prior-hit mark {background:var(--caution-bg);color:var(--caution);border-radius:3px}
 .prior-row {padding-bottom:10px}
+.prior-text .prior-others {margin:0 0 14px 6px;padding-inline-start:12px;border-inline-start:2px solid var(--line)}
+.prior-others summary {color:var(--accent);font-size:13px;padding:3px 0}
 .prior-pack{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-block:6px;color:var(--muted)}
 .prior-pack details{overflow-wrap:anywhere}
 .prior-pack button,.prior-pick{cursor:pointer;font-size:13px;padding:5px 9px;background:var(--control);color:var(--accent);border:1px solid var(--line);border-radius:6px}

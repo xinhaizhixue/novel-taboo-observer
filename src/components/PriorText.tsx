@@ -112,6 +112,13 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
       {present ? '从对读中移除' : '留作对读'}
     </button>;
   };
+  const row = (hit: Mention) => (
+    <div className="prior-row" key={hit.path + '-' + hit.start}>
+      <PriorHit hit={hit} here={passage.filePath} onGo={go} />
+      <button onClick={() => follow(hit)}>从这里往后看</button>
+      {keep(hit)}
+    </div>
+  );
   if (moved) return <Modal title="查前文" onClose={close}>
     <p role="alert">当前作品或正文有变化，请回到稿件重新选中原句。</p>
   </Modal>;
@@ -234,13 +241,18 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
               })}
             </details>
           )}
-          {hits.map((hit) => (
-            <div className="prior-row" key={hit.path + '-' + hit.start}>
-              <PriorHit hit={hit} here={passage.filePath} onGo={go} />
-              <button onClick={() => follow(hit)}>从这里往后看</button>
-              {keep(hit)}
-            </div>
-          ))}
+          {hits.map((hit) => {
+            const other = result?.others?.find(group => group.path === hit.path);
+            if (!other) return row(hit);
+            return <div key={hit.path + '-' + hit.hash + '-' + hit.start}>
+              {row(hit)}
+              <details className="prior-others">
+                <summary>{other.more ? '同章还有多处，先看另外 ' : '同章还有 '}{other.hits.length} 处</summary>
+                {other.hits.map(row)}
+                {other.more && <small>这里只列出这一章的{filter.earliest ? '前' : '后'}六处。点引句可回到原章。</small>}
+              </details>
+            </div>;
+          })}
           {failure ? (
             <div role="alert">
               {failure} <button onClick={() => retry((n) => n + 1)}>重新查找</button>
@@ -252,7 +264,7 @@ export function PriorText({ project, text, passage, close, onGo, compare }: Prop
               {!hits.length && <p role="status">{cursor ? '余下的前文里' : '可读的前文里'}没有合适的引句。可以试试简称或更短的词。</p>}
               {!phrases && hits.length > 0 && (
                 <small>
-                  本章最多列三处。前面每章列满足条件的{filter.earliest ? '第一处' : '最后一处'}。
+                  本章最多列三处。前面每章先列{filter.earliest ? '第一处' : '最后一处'}，有其他引句时可展开。
                 </small>
               )}
               {!!result.skipped && <p role="status">有 {result.skipped} 章无法读取，已跳过。</p>}

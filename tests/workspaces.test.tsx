@@ -1474,6 +1474,30 @@ it('复盘把本章读法、原句和作者确认的事分开，点原句在交�
 });
 
 import {PriorText} from '../src/components/PriorText';
+it('展开一章里别的引句，再对读时只带所选位置，不夹带默认引句',async()=>{
+ const text='今天来取的信呢？',quote='信',start=text.indexOf(quote);
+ const first={path:'manuscript/001.md',quote,start:2,end:3,hash:'saved',before:'等回',after:'等到天黑。'};
+ const last={...first,start:621,end:622,before:'还有',after:'吗？'};
+ const api={previousMentions:vi.fn().mockResolvedValue({hits:[last],more:false,skipped:0,
+    others:[{path:first.path,hits:[first],more:false}]})};
+ window.workbench=api as unknown as WorkbenchApi;
+ const passage={filePath,start,end:start+1,hash:'draft',quote};
+ const props={project:project(),text,passage,close:vi.fn(),onGo:vi.fn(),compare:vi.fn()};
+ await act(async()=>root.render(createElement(PriorText,props)));
+ const list=modal().querySelector<HTMLDetailsElement>('details.prior-others')!;
+ expect(list.open).toBe(false);
+ expect(list.querySelector('summary')!.textContent).toContain('同章还有 1 处');
+ await act(async()=>list.querySelector('summary')!.click());
+ expect(list.open).toBe(true);
+ expect(list.textContent).toContain('等到天黑');
+ await act(async()=>list.querySelector<HTMLButtonElement>('.prior-pick')!.click());
+ expect(api.previousMentions).toHaveBeenCalledOnce();
+ expect(props.compare).not.toHaveBeenCalled();
+ await act(async()=>Array.from(modal().querySelectorAll('button')).find(b=>b.textContent==='和眼前这句对读')!.click());
+ expect(props.compare).toHaveBeenCalledWith([
+   {path:first.path,hash:first.hash,start:2,end:3},{path:filePath,hash:'draft',start,end:start+1}
+ ]);
+});
 it('追查中途改口，再回去选最早的原话，按书里次序对读。交接位置和版本，不携带原文',async()=>{
  const text='把风铃收起来。风铃响了。',quote='风铃',start=text.lastIndexOf(quote);
  const origin={path:'manuscript/001.md',quote,start:8,end:10,hash:'then',before:'听见',after:'了。'};

@@ -34,6 +34,45 @@ it('按自然卷章顺序从近到远查前文，不打开当前章和以后，�
   expect(answer.more).toBe(false);
   await expect(precedingText({ path: 'canon/背景.md', term }, files, read)).rejects.toThrow('当前作品');
 });
+it('同章补列对应版本的引句，仍按章翻页，不多读文件，也不泄露选区之后的内容', async () => {
+  const list = Array.from({ length: 13 }, (_, i) =>
+    ({path:'manuscript/第'+(i+1)+'章.md', category:'manuscript', hash:'v'+i}) as ProjectFile);
+  const parts = Array.from({length:8},(_,i)=>'灯灭了，'+i+'。'+'雨'.repeat(140)).join('');
+  const read = vi.fn(async (f: ProjectFile) => ({ hash:f.hash, content: f===list[12]?'尚未写到的灯':parts }));
+  for (const earliest of [false,true]) {
+    read.mockClear();
+    const input = {path:list[12].path,term:'灯',earliest};
+    const page = await precedingText(input,list,read);
+    expect(page.more).toBe(true);
+    expect(page.hits).toHaveLength(10);
+    expect(page.others).toHaveLength(10);
+    expect(read).toHaveBeenCalledTimes(10);
+    for (const [n,siblings] of page.others!.entries()) {
+      const primary=page.hits[n];
+      expect(siblings).toMatchObject({path:primary.path,more:true});
+      const all=[primary,...siblings.hits];
+      expect(all.map(h=>h.after.slice(0,4))).toEqual((earliest?[0,1,2,3,4,5]:[7,6,5,4,3,2]).map(i=>'灭了，'+i));
+      expect(all.every(h=>h.path===primary.path && h.hash===primary.hash && parts.slice(h.start,h.end)==='灯')).toBe(true);
+    }
+    const next=await precedingText({...input,resumeAfter:page.hits[9].path},list,read);
+    expect(next.more).toBe(false);
+    expect(next.hits).toHaveLength(2);
+    expect(new Set([...next.hits,...page.hits].map(x=>x.path)).size).toBe(12);
+    expect(read).toHaveBeenCalledTimes(12);
+    expect(JSON.stringify([page,next])).not.toContain('尚未写到');
+  }
+});
+
+it('同章其他引句只在同样的别称和邻词条件下显示，不收批注和重复位置',async()=>{
+  const gap='空'.repeat(140);
+  const read=async (f:ProjectFile)=>({hash:f.hash,content:f.path===a
+    ?'东门小燕归。'+gap+'西门燕归。'+gap+'<!--东门燕归-->东门小燕。':'东门燕归'});
+  const res=await precedingText({path:c,term,alias:'小燕',near:'东门'},files,read);
+  expect(res.hits.map(x=>x.path)).toEqual([b,a]);
+  expect(res.others).toEqual([{path:a,hits:[expect.objectContaining({start:3,quote:term,hash:'v1'})],more:false}]);
+  expect(JSON.stringify(res.others)).not.toContain('西门');
+});
+
 it('长篇只读取命中最近的十章，区分无法读取和没有出现', async () => {
   const list = Array.from({ length: 340 }, (_, i) => ({
     ...files[0],
