@@ -458,14 +458,19 @@ it('接写卡片在等待及中断时显示前段并只打开本章对应的本�
   const book = project(), run = book.agentTasks[1];
   book.agentTasks=[run];
   run.state='running';run.changedFiles=[];run.writePaths=[filePath];
-  run.openingSaved={hash:'opening',han:711,promptHash:'prompt'};
+  run.promptVersion='writer/continue/opening-1/history';
   const onCompareTrial=vi.fn();
   const buffer={projectRoot:'test',path:filePath,version:1,content:'',savedContent:'',diskHash:'before',state:'saved' as const};
   const props={project:book,settings:DEFAULT_SETTINGS,agents:[],events:[],preset:null,onCompareTrial,contextPack:null};
   const render=async(path:string)=>act(async()=>root.render(createElement(AssistPanel,{...props,buffer:{...buffer,path}} as never)));
   const link=()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('查看另存的前段'));
   await render(filePath);
+  expect(host.textContent).toContain('前段写完会先另存');
+  expect(link()).toBeUndefined();
+  run.openingSaved={hash:'opening',han:711,promptHash:'prompt'};
+  await render(filePath);
   expect(host.textContent).toContain('前段 711 汉字已另存');
+  expect(host.textContent).not.toContain('前段写完会先另存');
   expect(host.textContent).toContain('整章写完才填入正文');
   await act(async()=>link()!.click());
   expect(onCompareTrial).toHaveBeenCalledExactlyOnceWith({path:filePath,openingHash:'opening'});
@@ -491,6 +496,8 @@ it.each([true,false])('前段入口不匹配相同内容的试改、别章或过
   if (available) {
     expect(restoreRecovery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id:'match'}),expect.anything());
     expect(modal().textContent).toContain('这份备份只有前段');
+    expect(modal().textContent).toContain('查看不会打断写作');
+    expect(modal().textContent).not.toContain('恢复会替换当前稿');
     expect(modal().textContent).toContain('交稿后再恢复');
     expect(Array.from(modal().querySelectorAll('button')).find(b=>b.textContent?.includes('备份当前稿并恢复'))?.disabled).toBe(true);
   } else {

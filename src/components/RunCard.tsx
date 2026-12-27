@@ -96,6 +96,7 @@ export function RunCard({
   const trialPath = record.writePaths?.length === 1 && record.writePaths[0];
   const opening = writer && record.openingSaved;
   const writingFirst = writer && active && record.calls?.at(-1)?.phase === '写作前段';
+  const split = writer && record.promptVersion?.split('/').includes('opening-1');
   const preference = record.role === 'memory-curator' && record.state === 'completed';
   const partial = observer && ['automatic', 'selection', 'explain'].includes(record.observation || '');
   const report = observer ? index.reports.get(record.id) : undefined;
@@ -184,8 +185,9 @@ export function RunCard({
               本轮交稿后 · {({ manual: '由我自己读', reader: '读者试读本章', changes: '只看改动片段', full: '整章精读' })[record.reviewAfter.check]}
             </small>
           )}
-          {active && (opening || writingFirst) && <small>
-            {opening ? '前段 ' + opening.han + ' 汉字已另存，正在接着写。' : '正在写前段。'}
+          {active && (opening || writingFirst || split) && <small>
+            {opening ? '前段 ' + opening.han + ' 汉字已另存，正在接着写。'
+              : writingFirst ? '正在写前段。' : '分两次写，前段写完会先另存。'}
             整章写完才填入正文。
           </small>}
           {!active && opening && !record.deliveryHashes && !archived &&

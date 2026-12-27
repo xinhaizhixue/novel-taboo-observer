@@ -204,7 +204,7 @@ export function RecoveryDialog({
             {changes.length ? changes.length + ' 处变化' : '与当前内容相同'}
           </p>
           {preview.entry.reason === 'writer-opening' && <p className="warning-copy">
-            这份备份只有前段。{manuscriptBody(preview.baseline.content)
+            这份备份只有前段。{locked ? '现在可以先读，查看不会打断写作。' : manuscriptBody(preview.baseline.content)
               ? '恢复会替换当前稿，也会拿掉已写的后文。'
               : '想从这里接下去，可以先恢复这份备份，再从正文里选“接着写”。'}
           </p>}
