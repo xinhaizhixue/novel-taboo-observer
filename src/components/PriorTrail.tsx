@@ -6,6 +6,13 @@ import { anchor, cueWord, currentTrail, joinTrail, type Cue } from '../shared/pr
 import type { EarlierText, Mention } from '../shared/prior-text';
 import type { Passage, ViewScope } from '../shared/types';
 
+const filters = [
+  { kind: 'change', label: '天色与过夜' },
+  { kind: 'calendar', label: '星期与日期' },
+  { kind: 'time', label: '更多时间词' },
+  { kind: 'promise', label: '约定与改口' },
+] as const;
+
 export function PriorHit({ hit, here, onGo }: { hit: Mention; here: string; onGo(hit: Mention): void }) {
   const { chapterLabel } = useFileNames();
   return <button className="prior-hit" onClick={() => onGo(hit)}>
@@ -82,19 +89,20 @@ export function PriorTrail({ scope, text, passage, term, origin, back, onGo, kee
       if (!word) warn('请输入想找的词句，最多四十字。');
       else choose({ kind: 'word', word });
     }}>
-      <button type="button" aria-pressed={cue.kind === 'change'} onClick={() => choose({kind:'change'})}>天色与过夜</button>
-      <button type="button" aria-pressed={cue.kind === 'time'} onClick={() => choose({kind:'time'})}>更多时间词</button>
-      <button type="button" aria-pressed={cue.kind === 'promise'} onClick={() => choose({kind:'promise'})}>约定与改口</button>
+      {filters.map(({ kind, label }) =>
+        <button key={kind} type="button" aria-pressed={cue.kind === kind} onClick={() => choose({kind})}>{label}</button>
+      )}
       <input name="word" aria-label="在两处之间找" placeholder="也可找人、物或原话" maxLength={40}
         defaultValue={origin.quote} onFocus={e=>e.currentTarget.select()}/>
       <button aria-pressed={cue.kind === 'word'}>找这个词</button>
     </form>
+    {cue.kind === 'calendar' && <p>看星期几、几月几号或正月初几。只有“十号”时可直接找这个词。要连同“前天”“今儿”一起看，选“更多时间词”。</p>}
     {warning && <p role="alert">{warning}</p>}
     {failure ? <p role="alert">{failure}</p> : !page ? <p role="status">正在读中间的章节…</p> : <>
       <p role="status" tabIndex={-1} ref={element => {
         if (element && (last || ends) && document.activeElement === document.body) element.focus();
       }}>
-        {cue.kind === 'word' ? '「' + cue.word + '」' : cue.kind === 'promise' ? '约定与改口' : cue.kind === 'change' ? '天色与过夜' : '更多时间词'}
+        {cue.kind === 'word' ? '「' + cue.word + '」' : filters.find(f => f.kind === cue.kind)?.label}
         {!page.hits.length ? ' · 没找到相关词句，可以换个说法再试。' : ends && page.more
           ? ' · 最早三处和最近三处' : ' · 按原文顺序 · 第 ' + (ends ? 1 : pages.length + 1) + ' 组'}
         {!!page.skipped && ' 有 ' + page.skipped + ' 章无法读取，已跳过。'}

@@ -30,6 +30,29 @@ it('从早先引句接着读，人物没有再次出场也能看到中途的时�
   expect(JSON.stringify([page,decision,local,near])).not.toMatch(/保密|明天|反悔|早先|天亮/);
 });
 
+it('单独看星期和日期，保留过往约好的日子，分开座号和明确的月日',async()=>{
+  const read=load({
+    [a]:first+'礼拜六不来。',
+    [b]:'小周一开口，说七排二十号有空。上上个星期日也有。',
+    [c]:'𠮷。2023年12月31日。五月初六，下周三。八月十五。一月一千。'
+  });
+  const dates:Trail={from,cue:{kind:'calendar'}};
+  const prior=await precedingText({path:d,term:'阿岩',trail:dates},files,read);
+  const content='昨天。<!--周末-->周<!--省略-->五。正月初一。今晚。腊月廿九。２月１号。今儿一早。阿岩。下星期天。';
+  const at=content.indexOf('阿岩');
+  const selected={...passage,start:at,end:at+2};
+  const local=currentTrail(content,selected,dates);
+  expect(joinTrail(prior,local).hits.map(h=>h.quote)).toEqual([
+    '礼拜六','上上个星期日','2023年12月31日','五月初六','下周三','八月十五','正月初一','腊月廿九','２月１号'
+  ]);
+  for(const h of local.hits)expect(content.slice(h.start,h.end)).toBe(h.quote);
+  expect(currentTrail(content,selected,time).hits.map(h=>h.quote)).toEqual([
+    '昨天','正月初一','今晚','腊月廿九','２月１号','今儿一早'
+  ]);
+  expect(currentTrail(content,selected,{from,cue:{kind:'change'}}).hits).toHaveLength(0);
+  expect(JSON.stringify(local)).not.toMatch(/下星期天|周末|省略/);
+});
+
 it('词句按字面查。前后文和批注不能拼成一次出现，正文偏移不被注释、换行或增补字符挤掉',()=>{
   const literal='小[楼].*';
   const s='小[楼]<!--作者-->.*。小楼。𠮷\r\n'+literal+'。阿岩。'+literal;

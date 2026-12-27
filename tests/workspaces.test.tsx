@@ -1616,7 +1616,7 @@ it('查两处之间先看天色与过夜，回到原条件再查。未存稿和�
 });
 
 it('全在本章时独立翻页，不经后台也不丢同一章的相邻命中。当前稿替换时收起旧引句',async()=>{
- const term='纸船',text='纸船。'+'次晨'.repeat(37)+'。纸船。',start=text.lastIndexOf(term);
+ const term='纸船',text='纸船。'+'次晨'.repeat(37)+'。下周三。纸船。下周四。',start=text.lastIndexOf(term);
  const api={previousMentions:vi.fn().mockResolvedValue({hits:[],more:false,skipped:0})};
  window.workbench=api as unknown as WorkbenchApi;
  const props={project:project(),text,passage:{filePath,start,end:start+2,hash:'draft',quote:term},close:vi.fn(),onGo:vi.fn()};
@@ -1636,6 +1636,10 @@ it('全在本章时独立翻页，不经后台也不丢同一章的相邻命中�
  expect(modal().querySelectorAll('mark')).toHaveLength(19);
  expect(modal().textContent).toContain('按原文顺序 · 第 2 组');
  await click('先看两头');
+ await click('星期与日期');
+ expect([...modal().querySelectorAll('mark')].map(m=>m.textContent)).toEqual(['纸船','下周三']);
+ expect(modal().textContent).toContain('星期与日期 · 按原文顺序 · 第 1 组');
+ expect(modal().textContent).not.toContain('下周四');
  await click('更多时间词');
  expect(modal().textContent).toContain('按原文顺序 · 第 1 组');
  expect(modal().textContent).not.toContain('中间还有原话');
