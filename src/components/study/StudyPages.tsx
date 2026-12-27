@@ -380,6 +380,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
             {chosen.task.writerFormat && <p>{writerOutputLabels[chosen.task.writerFormat]}</p>}
             {chosen.task.historyReading && <p>查找前文 · {chosen.task.historyReading.terms.join('、') || '未点词句'}
               {chosen.task.historyReading.chapters.length > 0 && ' · 指定目录第 ' + chosen.task.historyReading.chapters.join('、') + ' 篇'}
+              {!!chosen.task.historyReading.skippedTerms?.length && ' · 未单独查找单字“' + chosen.task.historyReading.skippedTerms.join('”“') + '”'}
               {chosen.task.historyReading.previews && ' · 先浏览 ' + chosen.task.historyReading.previews.length + ' 处'}
               {' · 补读 ' + chosen.task.historyReading.pages.length + ' 处'}
             </p>}

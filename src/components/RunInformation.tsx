@@ -102,6 +102,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
           {record.historyReading.previews && ' · 先浏览 ' + record.historyReading.previews.length + ' 处线索'}
           {record.historyReading.terms.length > 0 && ' · 查找“' + record.historyReading.terms.join('”“') + '”'}
           {record.historyReading.chapters.length > 0 && ' · 另点目录第 ' + record.historyReading.chapters.join('、') + ' 篇'}
+          {!!record.historyReading.skippedTerms?.length && ' · 未单独查找单字“' + record.historyReading.skippedTerms.join('”“') + '”'}
         </p>
       )}
       {record.materialSummary?.length ? (

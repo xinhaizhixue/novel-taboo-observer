@@ -21,6 +21,21 @@ const query = (terms: string[], chapters: number[] = []) =>
 function trailPages(text: string[]) {
   return text.map((content,order)=>({source:'manuscript/'+order+'.md',order,content,hash:hashText(content)}));
 }
+it.each([false, true, 'read-3'] as const)('单字不连累合法查阅，也不扩大范围或伪装成无需补读 %s', follow => {
+  const pages = trailPages(['停在红灯下。', '桥。'.repeat(600), '这是新码头。', '今天关门。']);
+  const desk = readingDesk(pages, '接着写', '', follow);
+  const expected = desk.resolve(query(['红灯','码头'], [1,3,4]));
+  const actual = desk.resolve(query(['红灯','桥','码头'], [1,3,4]));
+  expect(actual).toEqual({ ...expected, skippedTerms: ['桥'] });
+  const saved: Pick<StudyStep['task'],'historyReading'> = {};
+  logHistory(saved, desk.prompt, actual);
+  expect(saved.historyReading).toMatchObject({terms:['红灯','码头'],skippedTerms:['桥'],chapters:[1,3,4]});
+  expect(desk.resolve(query(['桥'], [3]))).toEqual({ ...desk.resolve(query([], [3])), skippedTerms: ['桥'] });
+  expect(() => desk.resolve(query(['桥']))).toThrow('单字');
+  expect(() => desk.resolve(query(['桥','码头'], [5]))).toThrow('授权');
+  for (const invalid of [['桥','桥','桥','桥','桥','红灯'], ['桥',''], ['x'], ['桥','红\0灯'], ['。'], ['桥','码头'.repeat(25)]])
+    expect(() => desk.resolve(query(invalid, [2]))).toThrow();
+});
 it('追查首尾以外的转折，多次提及同一件事也不把节选写成结论',()=>{
   const pages=trailPages(Array.from({length:40},(_,i)=>
     '场景。'.repeat(500)+(i===0?'钥匙，若回来再说。':i===13?'钥匙的约定已作废。':i===39?'钥匙放回柜台。':'钥匙。')+

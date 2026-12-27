@@ -21,9 +21,9 @@ const request = z
         z
           .string()
           .trim()
-          .min(2)
+          .min(1)
           .max(48)
-          .refine((t) => !/[\r\n\0]/u.test(t))
+          .refine((t) => !/[\r\n\0]/u.test(t) && (t.length > 1 || /^\p{Script=Han}$/u.test(t)))
       )
       .max(5),
     chapters: z.array(z.number().int().positive()).max(3),
@@ -77,9 +77,15 @@ export function readingDesk(
   function resolve(reply: string) {
     const parsed = request.safeParse(parseObject(reply));
     if (!parsed.success) throw Error('未收到有效的补读要求，未继续写作。');
-    const { terms, chapters, order } = parsed.data;
+    const { chapters, order } = parsed.data;
     if (chapters.some((num) => !numbered.has(num))) throw Error('补读请求超出本轮授权，未继续写作。');
-    const hits = follow ? followHistory(pages, parsed.data, previews, follow === previousTrail) : terms.length
+    // A lone character is too broad. Keep any usable requests from the same
+    // reply, without searching that character or turning a failure into a pass.
+    const terms = parsed.data.terms.filter(t => t.length >= 2);
+    const skippedTerms = parsed.data.terms.filter(t => t.length < 2);
+    if (skippedTerms.length && !chapters.length && !terms.some(t => /[\p{L}\p{N}]/u.test(t)))
+      throw Error('补读只收到单字，未找到可查的词组或章号，未继续写作。');
+    const hits = follow ? followHistory(pages, { terms, chapters, order }, previews, follow === previousTrail) : terms.length
       ? recallHistory(pages, { task: '', terms, order, limit: 3, characters: 3000 })
       : [];
     const selected: Array<PassageHit & { reminder?: true }> = [...hits];
@@ -123,6 +129,7 @@ export function readingDesk(
       selected,
       previews: follow ? previews : undefined,
       terms,
+      ...(skippedTerms.length ? { skippedTerms } : {}),
       chapters,
       order,
       context: excerpts.length
@@ -202,6 +209,7 @@ export function logHistory(
   record.historyReading = {
     requestHash: hashText(requests),
     terms: result.terms,
+    ...(result.skippedTerms && { skippedTerms: result.skippedTerms }),
     chapters: result.chapters,
     order: result.order,
     previews: result.previews?.map(({source,hash,span}) => ({source,hash,start:span.start,end:span.end})),

@@ -460,6 +460,7 @@ export interface AgentTaskRecord {
   };
   historyReading?: {
     requestHash: string; terms: string[]; chapters: number[]; order:'first'|'last'|'both';
+    skippedTerms?: string[];
     previews?: Array<{source:string;hash:string;start:number;end:number}>;
     pages: Array<{source:string;hash:string;start:number;end:number;reminder?:true}>;
   };
