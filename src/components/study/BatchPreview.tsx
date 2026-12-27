@@ -75,10 +75,24 @@ export function BatchPreview({
               plan.maximum +
               ' 次请求。题号 ' +
               numbers?.join('、')
+            : plan?.missing.length
+              ? '没有可继续的项目，仍有缺稿。'
             : plan?.invalid.length
               ? '已结束，有无效判断。'
               : '已完成所选组合。')}
       </p>
+      {!!plan?.missing.length && (
+        <div className="study-bad" role="status">
+          <p>缺稿 {plan.missing.length} 份。保留失败记录，不重试，不用其他稿件替补。</p>
+          {plan.missing.map(x => (
+            <p key={x.number + '/' + x.method}>{x.number} · {methodLabels[x.method]} · 失败 {x.failures} 次</p>
+          ))}
+          {!!plan.unpaired.length && <p>
+            缺少一方或双方的 {plan.unpaired.length} 项对读留空，不计作相当。
+            {plan.unpaired.map(x => x.number + ' · ' + pairingLabel(x.pairing)).join('　')}
+          </p>}
+        </div>
+      )}
       {name==='letters' && book.items.some(i=>i.letters?.some(r=>r.problem)) &&
         <p className="study-bad">有单章来信未完成或无效，保留首次记录，不会重抽。</p>}
       {!!plan?.invalid.length && (
@@ -95,7 +109,11 @@ export function BatchPreview({
       {!!plan?.jobs.length && (
         <p>
           仅用上方模型和力度。已完成的步骤跳过，失败或停止后不自动重试。
-          {name === 'letters'
+          {name === 'fourContexts'
+            ? '只切换本书偏好和原句记录。按原定次序写余下各稿，保留缺项。'
+            : name === 'contextReading'
+            ? '每对只读一次。只发送有两份完整稿件的对读，保留缺项和无效判断。'
+            : name === 'letters'
             ? '两个读者分别只看一稿正文，不看题意、讨论或另一稿。逐题交替先后，同文只读一次。不计入两稿对读。'
             : name === 'milestones'
             ? '按章节对读通用深写与审改的定稿。每个节点交换次序读两次，含各自前文节选。结果是同一故事的不同进度，不能当作多个独立故事。'

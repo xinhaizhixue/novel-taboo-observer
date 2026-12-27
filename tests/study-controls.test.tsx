@@ -323,6 +323,25 @@ it('本组首次对读需主动揭晓，失败不被补读替代，未安排和�
   expect(api.start).not.toHaveBeenCalled();
 });
 
+it('预览把同条件的两次失败列为一份缺稿，继续时不自动重试', async()=>{
+  const book=single(), item=book.items[0], run=vi.fn();
+  item.brief=parseBriefs('【试写】01 新稿\n【要求】试写\n【前文】我停了。\n【本书偏好】慢些。\n【原句记录】1｜声音与文风｜小工\n我停了。\n停一停。')[0];
+  for(const id of ['one','two'])item.attempts.push({
+    id,stage:'初稿',briefHash:item.hash,model:'test',effort:'medium',method:'noNotes',state:'failed',
+    started:'time',ended:'later',steps:[{stage:'初稿',task:{id,role:'writer',startedAt:'time',state:'failed',
+      calls:[{phase:'写作交付',startedAt:'time',endedAt:'later',promptCharacters:60,metered:false}]}}],
+  });
+  await act(async()=>root.render(<BatchPreview book={book} model="test" effort="medium" disabled={false} run={run}/>));
+  await click(batchTitles.core);
+  await click(batchTitles.fourContexts);
+  expect(holder.textContent).toContain('缺稿 1 份');
+  expect(holder.textContent).toContain('同时不用偏好和原句记录 · 失败 2 次');
+  expect(holder.textContent).toContain('3 项 · 最多 3 次请求');
+  expect(run).not.toHaveBeenCalled();
+  await click('按预览执行本批');
+  expect(run.mock.calls[0][0].manifest).toContain('sha/missing/noNotes/2');
+});
+
 it('换组只改窗口里的预览，点击执行后清单与预算一致', async () => {
   const run = vi.fn();
   await act(async () =>

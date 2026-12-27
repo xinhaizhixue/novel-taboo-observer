@@ -1056,6 +1056,54 @@ it('四种材料只切换作者偏好和原句提示，保留相同前文与关�
   }
 },20000);
 
+it('四种材料中一格没有交稿，保留失败，只排余稿和确实能读的配对', async () => {
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const source='【试写】X 书\n【要求】跟着叙述人，顺着前文写下去\n【资料】二人是校友。\n【前文】我把表停了。\n'+
+    '【本书偏好】喜欢说话含糊些。\n【原句记录】1｜声音与文风｜叙述人\n我把表停了。\n留心收尾的语气。';
+  const { service, id, calls }=await fixture(async(n,prompt)=>{
+    if(n===3) throw Error('未收到回复');
+    return n>4 ? decision(prompt) : JSON.stringify({action:'write',text:n===1?'改句。':'另文。'});
+  },source);
+  const read=async()=>(await service.state(id)).book!;
+  const run=async(name:'fourContexts'|'contextReading')=>{
+    const {manifest,maximum}=batchPlan(await read(),name,'mock','medium');
+    await service.combine({id,name,manifest,maximum,model:'mock',effort:'medium',observer:true});
+    await service.idle();
+  };
+  await run('fourContexts');
+  const failed=await read();
+  expect(failed.items[0].attempts.map(x=>x.state),failed.items[0].attempts[0].problem).toEqual(['completed','completed','failed']);
+  const resume=batchPlan(failed,'fourContexts','mock','medium');
+  expect(resume.missing).toEqual([{number:'X',method:'noNotes',failures:1}]);
+  expect(resume.maximum).toBe(1);
+  expect(resume.jobs.map(x=>'method' in x&&x.method)).toEqual(['noMemory']);
+  expect(()=>batchPlan(failed,'contextReading','mock','medium')).toThrow('单独核对');
+  expect(()=>batchPlan(failed,'fourContexts','mock','high')).toThrow('单独核对');
+  for(const change of [{state:'interrupted'},{briefHash:'other'},{finalHash:'stored'},{steps:[]}]){
+    const copy=structuredClone(failed);
+    Object.assign(copy.items[0].attempts[2],change);
+    expect(()=>batchPlan(copy,'fourContexts','mock','medium')).toThrow('单独核对');
+  }
+  const noReceipt=structuredClone(failed);
+  noReceipt.items[0].attempts[2].steps[0].task.calls=[];
+  expect(()=>batchPlan(noReceipt,'fourContexts','mock','medium')).toThrow('单独核对');
+  await run('fourContexts');
+  const plan=batchPlan(await read(),'contextReading','mock','medium');
+  expect(plan.unpaired.map(x=>x.pairing)).toEqual(['preferenceAlone','memoryAlone']);
+  expect(plan.maximum).toBe(2);
+  expect(plan.jobs.map(x=>'pairing' in x&&x.pairing)).toEqual(['preference','memory']);
+  await expect(service.combine({id,name:'contextReading',model:'mock',effort:'medium',observer:true,
+    manifest:plan.manifest.filter(x=>!x.includes('/missing/')),maximum:2})).rejects.toThrow('重新预览');
+  await run('contextReading');
+  expect(calls).toHaveLength(6);
+  const after=await read();
+  expect(after.items[0].judgments?.map(j=>j.state)).toEqual(['completed','completed']);
+  const closed=batchPlan(after,'contextReading','mock','medium');
+  expect(closed.jobs).toEqual([]);
+  expect(closed.unpaired).toHaveLength(2);
+  expect(after.items[0].attempts[2]).toEqual(failed.items[0].attempts[2]);
+},20000);
+
 it('原题缺少一项时不允许把它记作关闭两项的实验', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const {service,id,launch,calls} = await fixture(()=>'','【试写】X 书\n【要求】接着写\n【本书偏好】短些。');

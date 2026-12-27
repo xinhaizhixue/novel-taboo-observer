@@ -1,4 +1,4 @@
-import { invalidBallot, pairOf, passConflict, readingPasses, type Pairing } from './study-reading.js';
+import { invalidBallot, pairings, pairOf, passConflict, readingPasses, sampleOf, type Pairing } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -47,6 +47,7 @@ export const batchTitles = {
 };
 export type BatchName = keyof typeof batchTitles;
 export const batchNames = Object.keys(batchTitles) as BatchName[];
+const contextMethods = ['D', 'noPreference', 'noMemory', 'noNotes'] as const;
 const writings: Partial<Record<BatchName, Method[]>> = {
   full: ['A', 'B', 'D', 'E'],
   core: ['B', 'D', 'E'],
@@ -54,7 +55,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   selfEdit: ['freeEdit'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
-  fourContexts: ['D', 'noPreference', 'noMemory', 'noNotes'],
+  fourContexts: [...contextMethods],
   common: ['noLookup'],
   editExperiment: ['B', 'D', 'E', 'freeEdit'],
   skillTrial: ['D', 'noSkills', 'sceneOnly'],
@@ -144,6 +145,9 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
 export function batchPlan(book: StudyNotebook, name: BatchName, model: string, effort: StudyOrder['effort']) {
   const jobs: Assignment[] = [];
   const invalid: { number: string; pairing: Pairing }[] = [];
+  const missing: { number: string; method: Method; failures: number }[] = [];
+  const unpaired: { number: string; pairing: Pairing }[] = [];
+  const exclusions: string[] = [];
   let maximum = 0;
   const series = book.items[0].brief.series;
   if ((name === 'transfer' || name === 'discussReading') && !book.items.every(i => i.conversation))
@@ -179,6 +183,23 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     }
     if (['memory','fourContexts','contextReading'].includes(name) && (!brief.preference || !brief.memories?.length))
       throw Error('写法和原句记录需同时提供。');
+    // Only independent one-draft conditions can be absent. A missing baseline
+    // must never unlock a revision, a later chapter or a replacement ballot.
+    if (name === 'fourContexts' || name === 'contextReading') {
+      for (const method of contextMethods) {
+        const prior = item.attempts.filter(a => a.method === method);
+        if (!prior.length && name === 'fourContexts') continue;
+        if (!prior.length || prior.some(a => a.model !== model || a.effort !== effort ||
+          a.briefHash !== item.hash || !['failed', 'completed'].includes(a.state))) throw error(item);
+        if (sampleOf(item, method)?.text) continue;
+        if (brief.series || prior.some(a => a.state !== 'failed' || !a.ended || a.finalHash ||
+          a.steps.length !== 1 || a.steps.some(s => s.stage !== '初稿' || s.task.role !== 'writer' ||
+            s.task.state !== 'failed' || !s.task.calls?.length || !s.task.calls.every(c => c.endedAt) ||
+            s.text || s.hash || s.rejected))) throw error(item);
+        missing.push({ number: brief.number, method, failures: prior.length });
+        exclusions.push(item.hash + '/missing/' + method + '/' + prior.length);
+      }
+    }
     const methods = writings[name] ?? [];
     // Counterbalance which side writes first. The edit still follows its own draft.
     const ordered: Method[] =
@@ -197,6 +218,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         ? '四种写法的比较只用于无前文、无原稿的独立开篇。' : '本组连载不适用这种组合。');
       const prior = item.attempts.filter((x) => x.method === method);
       if (prior.length) {
+        if (name === 'fourContexts') continue;
         if (!prior.some((x) => x.state === 'completed' && x.model === model && x.effort === effort))
           throw error(item);
         continue;
@@ -210,6 +232,12 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     for (const item of rows) {
       if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
       if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
+      if (name === 'contextReading' && missing.some(x => x.number === item.brief.number &&
+        pairings[pairing].some(source => source === x.method))) {
+        if (item.judgments?.some(j => j.pairing === pairing)) throw error(item);
+        unpaired.push({ number: item.brief.number, pairing });
+        continue;
+      }
       const pair = pairOf(item, pairing);
       if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
       if (name === 'discussReading' && pairing === 'coauthor' && item.conversation?.ordinal === 1 &&
@@ -231,7 +259,9 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     (job) => 'solo' in job ? job.hash + '/solo/' + job.solo :
       job.item.hash + ('/' + ('method' in job ? 'write/' + job.method : 'read/' + job.pairing))
   );
-  return { jobs, manifest, maximum, rows, invalid };
+  if (jobs.length) manifest.push(...exclusions);
+  if (manifest.length > 192) throw Error('清单含缺项共超过 192 项，请分开执行。');
+  return { jobs, manifest, maximum, rows, invalid, missing, unpaired };
 }
 
 // Balance every position and all six orders without changing the original ballots.
