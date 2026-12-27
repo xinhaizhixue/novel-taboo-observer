@@ -19,22 +19,45 @@ const events = new Set([
   'result',
   'error',
 ]);
+// Classify only an explicit provider reconnect. Keep the provider's words
+// out of diagnostics and the progress panel (even a URL can contain secrets).
+const reconnectLabels = {
+  idle: '等候数据超时',
+  send: '请求发送中断',
+  closed: '回复还没传完，连接已关闭',
+  rate: '服务暂时限制请求频率',
+  upstream: '服务暂时无法响应',
+  unknown: '连接中断',
+};
+function reconnectReason(value: unknown): keyof typeof reconnectLabels {
+  const msg = typeof value === 'string' ? value.slice(0, 1024) : '';
+  if (/\bidle timeout waiting for (?:SSE|data|stream)\b/i.test(msg)) return 'idle';
+  if (/\b(?:unexpected status|HTTP(?: status)?)[: ]+429\b|\btoo many requests\b/i.test(msg)) return 'rate';
+  if (/\b(?:unexpected status|HTTP(?: status)?)[: ]+50[0234]\b/i.test(msg)) return 'upstream';
+  if (/\berror sending request\b/i.test(msg)) return 'send';
+  if (/\bstream closed before\b/i.test(msg)) return 'closed';
+  return 'unknown';
+}
 function receipt(line: string) {
   const bytes = Buffer.byteLength(line);
   let event = 'diagnostic';
+  let reason: keyof typeof reconnectLabels | undefined;
   if (line.startsWith('{')) {
     event = 'response';
     if (bytes <= 16384) {
       try {
         const frame = JSON.parse(line);
         if (events.has(frame?.type)) event = frame.type;
-        if (reconnectNotice(frame)) event = 'reconnecting';
+        if (reconnectNotice(frame)) {
+          event = 'reconnecting';
+          reason = reconnectReason(frame.message);
+        }
       } catch {
         /* Keep the byte count only. */
       }
     }
   }
-  return JSON.stringify({ at: now(), event, bytes }) + '\n';
+  return JSON.stringify({ at: now(), event, bytes, reason }) + '\n';
 }
 
 // In-depth reading can stay silent throughout the first reasoning pass.
@@ -99,7 +122,7 @@ export function progressForAuthor(
     } else if (event.type === 'error') {
       if (data?.type === 'turn.failed') message = '本次回复中断，正在核对结果。';
       else if (reconnectNotice(data))
-        message = '连接中断，助手正在重连。' + (responded ? '' : reconnect);
+        message = reconnectLabels[reconnectReason(data?.message)] + '，助手正在重连。' + (responded ? '' : reconnect);
       else message = '助手返回了异常提示，尚未交付。' + (responded ? '' : until);
     }
     if (!message || message === previous) return;
