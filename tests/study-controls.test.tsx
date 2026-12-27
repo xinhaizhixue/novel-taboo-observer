@@ -506,6 +506,23 @@ it('首次读本轮存稿跳过补读与落选稿，改稿完成时不偷换正�
   expect(holder.textContent).toContain('已补读');
 });
 
+it('初稿前段可以逐段阅读，章末能读到，不误报已交稿和已审读', async()=>{
+  const {brief}=single().items[0];
+  const story='一行文字。\n\n'.repeat(90)+'末行句子。';
+  const a: StudyAttempt={id:'split',method:'B',briefHash:'test',model:'mock',effort:'high',
+    started:'time',state:'failed',stage:'初稿',splitDelivery:true,
+    steps:[{stage:'初稿前段',task:{id:'test',role:'writer',state:'completed',startedAt:'time'},
+      answer:story,explanation:story}]};
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={a}/>));
+  expect(holder.textContent).toContain('前段不计作整章');
+  expect(holder.textContent).not.toContain('末行句子');
+  await click('阅读全文与意见');
+  const part=holder.querySelector('article[aria-label="初稿前段（仅此部分）"]');
+  expect(part?.querySelectorAll('[role="paragraph"]').length).toBeGreaterThan(90);
+  expect(part?.textContent).toBe(story);
+  expect(holder.textContent).toContain('364 汉字');
+  expect(holder.textContent).not.toMatch(/已交付|本轮存稿|已核对现稿阅读/);
+});
 it.each([true, false])('复核时直接读原句、偏好和实际取舍，试改采用 %s', async (adopt) => {
   const { brief } = single().items[0];
   const task = (id: string) => ({ id, role: 'writer' as const, state: 'completed' as const, startedAt: 'time' });
