@@ -22,6 +22,9 @@
 .idea-quote .idea-material {white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;padding:12px;background:var(--paper-2);margin-bottom:12px}
 .idea-room :is(fieldset,article),fieldset.idea-quote { margin:0; min-width:0; border:0; padding:0; }
 .idea-room .idea-log { padding:12px 32px 20px; overflow:auto; min-height:90px; flex:auto; }
+.idea-doubt {border-left:2px solid var(--accent);padding:3px 15px;margin:14px 0;overflow-wrap:anywhere}
+.idea-doubt p {margin:5px 0 9px;line-height:1.7;white-space:pre-wrap;user-select:text}
+.idea-doubt .idea-row {margin-top:10px}
 .idea-room article { padding:16px 0; border-bottom:1px solid var(--line); }
 .idea-room article:last-child { border:0; }
 .idea-room [role=alert], .idea-quote [role=alert] { color:var(--danger); }

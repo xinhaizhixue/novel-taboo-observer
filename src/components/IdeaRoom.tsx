@@ -18,7 +18,7 @@ import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnRe
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
-  angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, isPractice, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, isPractice, latestDoubt, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
   type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
@@ -85,6 +85,7 @@ export function IdeaRoom(props: Props) {
   const [pin,mark] = useState<Bookmark>();
   const [beside,compare] = useState<Bookmark>();
   const [practice, previewPractice] = useState<{ pair: PracticePair; tradeoff?: string; revision: string }>();
+  const [probing, previewDoubt] = useState<string>();
   const [branch, tryPin] = useState('');
   const [unsentTry, recoverTry] = useState('');
   const [busy,lock] = useState(false);
@@ -194,12 +195,14 @@ export function IdeaRoom(props: Props) {
   async function submit(action:IdeaAction) {
     if(!book||operation.current||book.working)return false;
     operation.current=true;lock(true);fail('');
-    const ask=action.type==='ask'||action.type==='listen'||action.type==='crossread';
+    const ask=action.type==='ask'||action.type==='listen'||action.type==='crossread'||action.type==='probe';
     if(ask){wait(true);stop(false);locate('');search('');}
     try {
       const next=await api.change(scope,book.revision,action);
       set(next);
-      if(action.type==='crossread'){
+      if(action.type==='probe'){
+        previewDoubt(undefined);
+      } else if(action.type==='crossread'){
         view('talk');
       } else if(action.type==='listen'){
         if(next.turns.at(-1)?.answer)selectPages([]);
@@ -240,6 +243,7 @@ export function IdeaRoom(props: Props) {
   }
   const {packet,error} = book && page==='write' ? preview(book,mode,intent.trim()) : {packet:undefined,error:''};
   const entries=book?.turns.filter(t=>!filter.trim()||[t.author,t.answer?.reply,...(t.answer?.clues||[]).map(c=>c.text)].some(s=>s?.includes(filter.trim())))??[];
+  const doubt = book && !study && !filter.trim() && page === 'talk' ? latestDoubt(book) : undefined;
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
   const labels = study ? '封存到试写集' : '带到写作页';
@@ -291,6 +295,18 @@ export function IdeaRoom(props: Props) {
                   const pair = practiceInBook(book, t);
                   if (pair) previewPractice({ pair, tradeoff: practiceTradeoff(book,t), revision: book.revision });
                 }}>把试笔放回原章读</button>}
+              {doubt?.turn === t.id && <div className="idea-doubt">
+                <small>搭档还有个疑问</small>
+                <p>{doubt.text}</p>
+                {probing === book.revision ? <>
+                  <small>用一次 Codex 请求。只带这个疑问和下方的讨论与标记，不发输入框、选读正文或另外选的走法。推演可以接着聊，只有标记的句子才随写作带走。</small>
+                  <IdeaPreview title="看看这回带的讨论和标记" {...previewDiscussion(book,doubt.text)}/>
+                  <div className="idea-row">
+                    <button className="primary" onClick={()=>void submit({type:'probe',turn:t.id,model,effort})}>请搭档推演一次</button>
+                    <button onClick={()=>previewDoubt(undefined)}>先放放</button>
+                  </div>
+                </> : <button onClick={()=>previewDoubt(book.revision)}>再想一步</button>}
+              </div>}
             </div>)}
           </fieldset>
         </div>

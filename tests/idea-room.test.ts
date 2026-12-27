@@ -217,6 +217,30 @@ function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
 
+it('沿上轮疑问推演只取本轮可见的摘记。不是作者的新决定，原文、不相干的线索和输入框不重发',async()=>{
+  const gap='旁人把柜台搬到门外以后，她还有必要排队吗？';
+  const {store,calls,adapter,base}=await fixture(async()=>calls.length===1
+    ? JSON.stringify({...content,clues:[{kind:'person',text:'另有一条猜测'},{kind:'gap',text:gap}]}) : json);
+  const first=await store.change(one,'',ask);
+  const source=first.turns[0];
+  const test={type:'probe',turn:source.id,model:'local',effort:'high'};
+  await expect(store.change(one,first.revision,{...test,author:'不要擅自添加'})).rejects.toThrow();
+  const paused=await store.change(one,first.revision,{type:'mark',pin:mark(source,{source:'clue',quote:'柜台',paused:true})});
+  await expect(store.change(one,paused.revision,test)).rejects.toThrow(/疑问/);
+  const next=await store.change(one,paused.revision,{type:'remove',id:paused.pins[0].id});
+  await expect(store.change(one,first.revision,test)).rejects.toThrow(/变化/);
+  await store.change(one,next.revision,test);
+  const saved=await new IdeaStore(base,adapter).read(one);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain(gap);
+  expect(calls[1].prompt).toContain(content.reply);
+  expect(calls[1].prompt).not.toContain('另有一条猜测');
+  expect(saved.turns[1].receipt).toMatchObject({promptVersion:'story-probe-1',state:'completed'});
+  expect(saved.turns[1].author).not.toContain(gap);
+  expect(ideaPacket(saved,'traces',true).text).not.toContain(saved.turns[1].author);
+  await expect(store.change(one,saved.revision,test)).rejects.toThrow(/疑问/);
+});
+
 function linesFixture(){
   const first='manuscript/第二章.md',last='manuscript/第十章.md';
   const raw=new Map([[first,'# 藏起来的题名\r\n\r\n答应了她。<!--旧页手记-->\n\n别急。'],

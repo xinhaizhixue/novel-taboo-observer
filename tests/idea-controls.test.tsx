@@ -137,6 +137,21 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('看见上次的疑问就能推演，先核对材料，不动作者正在打的字',async()=>{
+  const {api,props}=fixture();
+  const text='把扇子拿走以后，他做什么？';
+  const t={id:'last',at:'now',author:'问一句',angle:'talk' as const,
+    answer:{reply:'天热了。',clues:[{kind:'gap' as const,text}]}};
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[t]});
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await put(room,'这句话还没有写完');
+  await click('再想一步');
+  expect(document.body.textContent).toContain(text);
+  expect(api.change).not.toHaveBeenCalled();
+  await click('请搭档推演一次');
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'probe',turn:'last',model:'model',effort:'high'});
+  expect(value()).toBe('这句话还没有写完');
+});
 function spokenExample(){
   const {api,props}=fixture();
   const path='manuscript/第一章.md',hash='a'.repeat(64);
