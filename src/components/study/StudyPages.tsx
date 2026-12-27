@@ -211,6 +211,16 @@ function savedLength(brief: WritingBrief, text: string) {
 }
 
 function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }) {
+  if (attempt.splitDelivery && step.stage==='初稿前段' && step.task.state==='completed') {
+    const part=step.answer?.trim() || (step.inherited ? step.explanation : '');
+    if (!part) return <p>未找到这次收到的前段，请核对原始记录。</p>;
+    return <>
+      <p>只看前段 · {hanCharacters(part)} 汉字 · {step.inherited ? '沿用上次收到的文字' : '不单独交稿'}</p>
+      <article aria-label="初稿前段（仅此部分）">
+        {studyParagraphs(part,undefined,()=>{})}
+      </article>
+    </>;
+  }
   if (!step.comparison) {
     return step.explanation ? (
       <Disclosure label="查看本轮说明" defaultOpen={!step.text}>
