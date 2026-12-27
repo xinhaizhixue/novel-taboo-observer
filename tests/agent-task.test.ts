@@ -38,6 +38,45 @@ const failed = {
   writePaths: [second],
   startedAt: '1',
 } as AgentTaskRecord;
+it('同稿另起委托并修订验收后，不再提示重试空手而归的那一轮，旧失败仍可读',()=>{
+  const prior = { ...failed, state:'failed', mode:'continue',writerFormat:'append',workId:'book',
+    startedAt:'2026-01-01T00:00:00Z',endedAt:'2026-01-01T00:02:00Z',
+    changedFiles:[],startHashes:{[second]:'blank'},completionCriteria:['正文'] } as AgentTaskRecord;
+  const task={...base,latestRunId:prior.id,status:'blocked' as const};
+  const book=project(task);
+  const retry={...prior,id:'retry',creativeTaskId:'new',state:'completed',startedAt:'2026-01-01T00:05:00Z',
+    endedAt:'2026-01-01T00:08:00Z', changedFiles:[second],deliveryHashes:{[second]:'first'}} as AgentTaskRecord;
+  const finish={...retry,id:'finish',parentRunId:'retry',mode:'revise',writerFormat:'edits',
+    startHashes:{[second]:'first'},deliveryHashes:{[second]:'last'}} as AgentTaskRecord;
+  book.agentTasks=[finish,prior,retry];
+  book.tasks.push({...base,id:'new',latestRunId:'finish',status:'completed',
+    authorAcceptedAt:'2026-01-01T00:10:00Z',authorAcceptedHashes:{[second]:'last'}});
+  Object.assign(book.files[1],{bodyCharacters:500,hash:'last'});
+  const snapshot=structuredClone(book);
+  expect(taskProgress(book,task)).toMatchObject({action:'history',group:'closed',run:prior});
+  const lookup=attemptIndex(book.agentTasks,book.tasks,book.files);
+  expect(lookup.current(prior)).toBe(false);
+  expect(lookup.current(finish)).toBe(true);
+  expect(book).toEqual(snapshot);
+  for (const change of [
+    {objective:'另写一次'}, {workId:'other'}, {startHashes:{[second]:'other'}}, {readPaths:[third]},
+    {changedFiles:[second]}, {writerFormat:'passage'}, {writePaths:[first,second]}, {role:'editor'},
+    {endedAt:'2026-01-01T10:00:00Z'}, {openingSaved:{han:3,hash:'partial',promptHash:'query'}},
+  ]){
+    const changed=structuredClone(book);
+    Object.assign(changed.agentTasks[1],change);
+    expect(taskProgress(changed,changed.tasks[0]).action).toBe('retry');
+  }
+  const broken=structuredClone(book);
+  broken.agentTasks[0].startHashes[second]='intervening';
+  expect(taskProgress(broken,broken.tasks[0]).action).toBe('retry');
+  book.files[1].hash='changed';
+  expect(taskProgress(book,task).action).toBe('retry');
+  book.files[1].hash='last';
+  delete book.tasks[1].authorAcceptedAt;
+  expect(taskProgress(book,task).action).toBe('retry');
+});
+
 function project(task = base): ProjectState {
   return {
     manifest: { activeWorkId: 'book' },

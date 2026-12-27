@@ -45,6 +45,8 @@ export function taskProgress(project: ProjectState, task: CreativeTask, index = 
     return { run, label: delivery.label, group: closed ? 'closed' : 'decision', action: 'review' } as const;
   }
   if (task.status === 'completed') return { run, label: '已完成', group: 'closed', action: 'history' } as const;
+  if (run && index.coveredByAcceptedDraft(run))
+    return { run, label: '当时未交稿 · 同一委托已有验收稿', group: 'closed', action: 'history' } as const;
   const advice = run && adviceLabel(run.state);
   if (advice) return { run, label: advice, group: 'decision', action: 'retry' } as const;
   if (run && ['failed', 'interrupted', 'cancelled'].includes(run.state))

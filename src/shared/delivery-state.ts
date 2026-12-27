@@ -22,7 +22,7 @@ export function deliveryIndex(project: ProjectState) {
   }
   const spot = new Map<string, AgentTaskRecord>();
   const latest = new Map<string, AgentTaskRecord>();
-  const attempts=attemptIndex(project.agentTasks,project.tasks);
+  const attempts=attemptIndex(project.agentTasks,project.tasks,project.files);
   function record(map: Map<string, AgentTaskRecord>, key: string, row: AgentTaskRecord) {
     const before = map.get(key);
     if (!before || before.startedAt <= row.startedAt) map.set(key, row);

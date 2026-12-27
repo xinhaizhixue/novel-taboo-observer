@@ -55,7 +55,7 @@ function readableProgress(events: AgentEvent[]) {
 
 export function historyIndex(project: ProjectState) {
   return {
-    ...attemptIndex(project.agentTasks, project.tasks),
+    ...attemptIndex(project.agentTasks, project.tasks, project.files),
     reports: new Map(project.reviews?.map((report) => [report.taskId, report])),
     files: new Set(project.files.map((file) => file.path)),
   };
@@ -152,6 +152,8 @@ export function RunCard({
             ? '原稿已移走'
             : record.inspectedAt
             ? '已核对并结束'
+            : index.coveredByAcceptedDraft(record)
+            ? '当时未交稿 · 同一委托已有验收稿'
             : !latest
             ? '历史尝试'
             : observer && report?.stale
