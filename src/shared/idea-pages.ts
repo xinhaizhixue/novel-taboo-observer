@@ -5,8 +5,11 @@ import { chapterLabel, validRelativeFile } from './work-scope.js';
 export type IdeaReference = Pick<FileReadResult, 'path' | 'hash'>;
 export type IdeaPage = IdeaReference & { text: string };
 export type IdeaFileReader = (path: string) => Promise<Pick<FileReadResult, 'path' | 'hash' | 'content'>>;
-export const pageCount = 3;
+// Each chapter is still read and version-checked separately. A range is
+// explicit, one-turn input, never permission to look up unselected chapters.
+export const pageCount = 60;
 export const pageRoom = 12000;
+export const discussionRoom = 160000;
 
 export function manuscriptPath(path: string) {
   return validRelativeFile(path) && path.startsWith('manuscript/');
@@ -23,8 +26,8 @@ export function ideaPage(file: Awaited<ReturnType<IdeaFileReader>>): IdeaPage {
 
 export function checkPages(pages: IdeaPage[]) {
   if (new Set(pages.map(p => p.path)).size !== pages.length) throw Error('这章已选，请先移除再换版本。');
-  if (pages.length > pageCount || pages.reduce((sum, p) => sum + p.text.length, 0) > pageRoom)
-    throw Error('一次可带三章，共一万二千字符。请少选一章或改贴片段。');
+  if (pages.length > pageCount || pages.reduce((sum, p) => sum + p.text.length, 0) > discussionRoom)
+    throw Error('这一轮选读超出了 60 章或 16 万字符。请缩短范围。');
 }
 
 export async function resolvePages(refs: IdeaReference[], read?: IdeaFileReader) {

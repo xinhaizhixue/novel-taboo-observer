@@ -785,6 +785,60 @@ it('补前情不露出停用、单次和单独提问，不能越过省略处拼�
   expect(Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='添到问题里')?.disabled).toBe(true);
 });
 
+it('连选先看到范围，默认到正在看的章，按章序放入，去掉一章不改变其余版本',async()=>{
+  const {api,props}=fixture();
+  const chapters=[1,2,3,4,5,10].map(n=>'manuscript/第'+n+'章.md');
+  const read=vi.fn(async(path:string)=>({path,hash:String(chapters.indexOf(path)).repeat(64),
+    content:'# 标题\n\n故事从这里起。<!--旁注-->。'}));
+  const shelf={chapters:[chapters[5],...chapters.slice(0,5)],current:chapters[4],read};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await click('连选几章');
+  expect(read).not.toHaveBeenCalled();
+  await click('选入 5 章');
+  expect(read.mock.calls.map(x=>x[0])).toEqual(chapters.slice(0,5));
+  expect(document.body.textContent).not.toContain('旁注');
+  expect(api.change).not.toHaveBeenCalled();
+  await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="移除选读 第2章"]')!.click());
+  expect(document.body.textContent).toContain('非连续选读');
+  const refs=chapters.slice(0,5).filter(p=>p!==chapters[1])
+    .map(path=>({path,hash:String(chapters.indexOf(path)).repeat(64)}));
+  const pending=storeQuestion({input:'后来呢',angle:'talk',pages:refs.map(p=>({...p,text:'稿件'})),resume:[],checkRoute:false});
+  expect(pending).not.toContain('稿件');
+  expect(openQuestion(pending,undefined,'').resume).toEqual(refs);
+  await put(room,'后来呢');
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',expect.objectContaining({pages:refs}));
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+});
+it('在空章连选不默认加进后文，也不留下读取失败前的半份预览',async()=>{
+  const {api,props}=fixture();
+  const chapters=[1,2,4].map(n=>'manuscript/第'+n+'章.md');
+  const read=vi.fn(async(path:string)=>({path,hash:'a'.repeat(64),content:path===chapters[1]?'# 空章':'回来。'}));
+  const shelf={chapters,read,current:'manuscript/第3章.md'};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await click('连选几章');
+  await click('选入 2 章');
+  expect(read.mock.calls.map(x=>x[0])).toEqual(chapters.slice(0,2));
+  expect(document.body.textContent).toContain('还没有正文');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  expect(api.change).not.toHaveBeenCalled();
+});
+it('连选不越过未保存章，改选起止或放下全部只影响本地预览',async()=>{
+  const {api,props}=fixture();
+  const chapters=[1,2,3,4].map(n=>'manuscript/第'+n+'章.md');
+  const read=vi.fn(async(path:string)=>({path,hash:'a'.repeat(64),content:'到家了。'}));
+  const shelf={chapters,unsaved:chapters[1],read};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await click('连选几章');
+  expect(document.body.textContent).toContain('第2章还没保存');
+  expect(read).not.toHaveBeenCalled();
+  await chooseForQuestion('从哪章开始','第3章');
+  await click('选入 2 章');
+  expect(read.mock.calls.map(x=>x[0])).toEqual(chapters.slice(2));
+  await click('全部移除');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('讨论可只为这次选已保存的正文，预览及移除不发请求，换轮不再默认携带',async()=>{
   const {props,api}=fixture();
   const path='manuscript/第二章.md',hash='2'.repeat(64);

@@ -174,6 +174,32 @@ it('同一轮选读的章节按预览版本另送，保留来源，不把正文�
   expect(calls[1].prompt).toContain('原稿没有重发');
   expect(calls[1].prompt).not.toMatch(/选读正文|她在门口|手记/);
 });
+it('一轮能带着前面整段故事想下一步，只把核过版本的正文发这一次',async()=>{
+  const {store,calls,file}=await fixture();
+  const texts=Array.from({length:16},(_,i)=>'# 暂题\n起初'+i+'。<!--不外传-->\n'+'等。'.repeat(1600)+'收尾'+i+'。');
+  const pages=texts.map((s,i)=>({path:'manuscript/第'+(i+1)+'章.md',hash:hashText(s)}));
+  const get=async(path:string)=>{const i=pages.findIndex(p=>p.path===path);return {...pages[i],content:texts[i]}};
+  const req={...ask,pages};
+  await expect(store.change(one,'',req,async p=>p===pages[14].path?{...await get(p),hash:'f'.repeat(64)}:get(p)))
+    .rejects.toThrow('已变化');
+  expect(calls).toHaveLength(0);
+  const a=await store.change(one,'',req,get);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].prompt.match(/收尾(\d+)。/g)).toEqual(texts.map((_,i)=>'收尾'+i+'。'));
+  expect(calls[0].prompt).not.toMatch(/暂题|不外传|manuscript/);
+  expect((await store.read(one)).turns[0].pages).toHaveLength(16);
+  expect(await readFile(file,'utf8')).not.toMatch(/不外传|收尾15/);
+  await store.change(one,a.revision,{...ask,author:'后来呢？'});
+  expect(calls[1].prompt).not.toContain('收尾15');
+});
+it('一轮过大时整组不发，不悄悄去掉早先选的章节',async()=>{
+  const {store,calls}=await fixture();
+  const content='正文。'.repeat(3500), hash=hashText(content);
+  const pages=Array.from({length:16},(_,i)=>({path:'manuscript/第'+(i+1)+'章.md',hash}));
+  await expect(store.change(one,'',{...ask,pages},async path=>({path,content,hash}))).rejects.toThrow('16 万');
+  expect(calls).toHaveLength(0);
+  expect((await store.read(one)).turns).toHaveLength(0);
+});
 it('越界、过长、重复、被调换或换版本的章节不能发送，试写集没有正文读取权限',async()=>{
   const {store,calls}=await fixture();
   const path='manuscript/第八章.md',hash=hashText('旧。');

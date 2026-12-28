@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Select } from './Select';
-import { checkPages, ideaPage, pageCount, type IdeaFileReader, type IdeaPage } from '../shared/idea-pages';
+import { checkPages, ideaPage, manuscriptPath, pageCount, pageRoom, type IdeaFileReader, type IdeaPage } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
+import { compareNaturalPath } from '../shared/natural-sort';
 import { errorMessage } from '../lib/format';
 import { FindChapters } from './FindChapters';
 import type { DiscussionMatches, DiscussionQuery } from '../shared/prior-phrases';
 
 export interface DiscussionShelf {
   chapters: string[];
+  current?: string;
   read: IdeaFileReader;
   unsaved?: string;
   find?(query:DiscussionQuery):Promise<DiscussionMatches>;
@@ -22,9 +24,22 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
 }) {
   const [problem, warn] = useState('');
   const [loading, load] = useState(false);
-  async function add(path: string, hash?: string) {
-    if (!path || loading) return;
-    if (shelf.unsaved === path || !shelf.chapters.includes(path)) {
+  const [range, setRange] = useState<{start:string; end:string}>();
+  const paths = [...shelf.chapters].sort(compareNaturalPath);
+  const options = paths.map(path=>({value:path,label:chapterLabel(path)}));
+  const current = shelf.current && manuscriptPath(shelf.current) ? shelf.current : undefined;
+  // An empty chapter in the middle of a book is not a request to include
+  // later chapters. Default to the last readable one at or before the cursor.
+  const through = current ? paths.filter(p=>compareNaturalPath(p,current)<=0).at(-1) : paths.at(-1);
+  const start = range ? paths.indexOf(range.start) : -1;
+  const end = range ? paths.indexOf(range.end) : -1;
+  const span = start < 0 || end < start ? [] : paths.slice(start,end+1);
+  const reason = !span.length ? '请重新核对起止章节。' :
+    span.length>pageCount ? '这次最多选 60 章，请缩短范围。' :
+    shelf.unsaved && span.includes(shelf.unsaved) ? chapterLabel(shelf.unsaved)+'还没保存，请先保存或换个范围。' : '';
+  async function include(chapters: string[], expected?: string) {
+    if (!chapters.length || loading) return;
+    if (chapters.some(p=>shelf.unsaved === p || !shelf.chapters.includes(p))) {
       warn('这章还没保存或已移走，请重新选择。');
       return;
     }
@@ -32,41 +47,72 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
     load(true);
     warn('');
     try {
-      const file = await shelf.read(path);
-      if (file.path !== path || (hash !== undefined && file.hash !== hash))
-        throw Error('章节已变化，请重新找章再选。');
-      const next = pages.concat(ideaPage(file));
-      checkPages(next);
+      const next = [...pages];
+      for (const path of chapters) {
+        const file = await shelf.read(path);
+        if (file.path !== path || (expected !== undefined && file.hash !== expected))
+          throw Error('章节已变化，请重新找章再选。');
+        next.push(ideaPage(file));
+        checkPages(next);
+      }
       select(next);
+      setRange(undefined);
     } catch (e) { warn(errorMessage(e)); }
     finally { wait(false); load(false); }
   }
+  const add = (path:string,hash?:string)=>include([path],hash);
+  const characters = pages.reduce((n,p)=>n+p.text.length,0);
+  const first = pages.length ? paths.indexOf(pages[0].path) : -1;
+  const contiguous = first>=0 && pages.every((p,i)=>p.path===paths[first+i]);
+  const selected = pages.map(p=><div key={p.path} className="idea-page">
+    <details>
+      <summary>{chapterLabel(p.path)} · {p.text.length} 字符 · 预览</summary>
+      <small>已保存版本 {p.hash.slice(0,12)} · 不含章题及批注</small>
+      <p>{p.text}</p>
+    </details>
+    <button disabled={loading} aria-label={'移除选读 ' + chapterLabel(p.path)} onClick={()=>{
+      warn('');
+      select(pages.filter(entry=>entry!==p));
+    }}>移除</button>
+  </div>);
   return <div className="idea-pages">
     <div className="idea-row">
       <Select value="" aria-label="给搭档读本部正文" disabled={loading || pages.length >= pageCount}
         onChange={e=>void add(e.target.value)} collection="章节" entries={[
           { value:'', label:loading ? '正在读取正文…' : '选正文给搭档读…', disabled:true },
-          ...shelf.chapters.map(path=>({
+          ...paths.map(path=>({
             value:path, label:chapterLabel(path)+(path === shelf.unsaved ? ' · 请先保存' : ''),
             disabled:path === shelf.unsaved || pages.some(p=>p.path === path),
           })),
         ]}/>
-      <small>{pages.length ? '仅这轮选读 · 共 ' + pages.reduce((n,p)=>n+p.text.length,0) + ' 字符' : '可选，最多三章'}</small>
+      {!pages.length && paths.length>1 && <button type="button" aria-expanded={!!range} onClick={()=>{
+        warn('');
+        setRange(range ? undefined : {start:paths[0],end:through ?? ''});
+      }}>{range?'取消连选':'连选几章'}</button>}
+      {!!pages.length && <small>仅这轮选读 · {pages.length} 章 · 共 {characters} 字符</small>}
+      {pages.length>1 && <button type="button" onClick={()=>{warn('');select([]);}}>全部移除</button>}
     </div>
+    {range && !pages.length && <div className="idea-return">
+      <div className="idea-row">
+        <Select aria-label="从哪章开始" collection="章节" entries={options} value={range.start}
+          onChange={e=>{warn('');setRange({...range,start:e.target.value});}}/>
+        到
+        <Select aria-label="读到哪章" collection="章节" entries={end<0 ? [{value:'',label:'请选择末章',disabled:true},...options] : options} value={end<0?'':range.end}
+          onChange={e=>{warn('');setRange({...range,end:e.target.value});}}/>
+        <button type="button" disabled={!!reason || loading} onClick={()=>void include(span)}>选入 {span.length} 章</button>
+      </div>
+      <small>只选目录中可读的已保存正文，空章跳过。先点选入，在本机预览。发问才交给搭档。共限 16 万字符，每章最多 1.2 万。</small>
+      {reason && <div role="status">{reason}</div>}
+    </div>}
     {shelf.find && <FindChapters key={JSON.stringify([shelf.unsaved, !!question])}
       question={question} find={shelf.find} pages={pages} chapters={shelf.chapters} omit={shelf.unsaved}
       attach={add} wait={value=>{if(value)warn('');wait(value);}}/>}
-    {pages.map(p=><div key={p.path} className="idea-page">
-      <details>
-        <summary>{chapterLabel(p.path)} · {p.text.length} 字符 · 预览</summary>
-        <small>已保存版本 {p.hash.slice(0,12)} · 不含章题及批注</small>
-        <p>{p.text}</p>
-      </details>
-      <button disabled={loading} aria-label={'移除选读 ' + chapterLabel(p.path)} onClick={()=>{
-        warn('');
-        select(pages.filter(entry=>entry!==p));
-      }}>移除</button>
-    </div>)}
+    {pages.length>3 ? <details>
+      <summary>核对选中的 {pages.length} 章 · {contiguous ?
+        chapterLabel(pages[0].path)+' 至 '+chapterLabel(pages[pages.length-1].path) : '非连续选读'}</summary>
+      {selected}
+    </details> : selected}
+    {characters>pageRoom && <small>这些正文会全篇发送，可能需要更长时间。可以展开核对，逐章移除。</small>}
     {problem && <div role="alert">{problem}</div>}
     {pages.length>0 && <small>下次不重发原稿。回复和摘记可能引用正文，可在讨论记录中停用这一轮。</small>}
   </div>;

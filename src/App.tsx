@@ -1089,6 +1089,7 @@ export default function App() {
         model={settings.agents.codexWriterModel}
         effort={['high','xhigh'].includes(settings.agents.writerReasoning)?'high':'medium'}
         shelf={{
+          current:buffer && sameDocumentScope(buffer,viewScope(project)) ? buffer.path : undefined,
           chapters:project.files.filter(f=>f.category==='manuscript' && !f.unreadable && f.bodyCharacters!==0 &&
             editableFile(project.manifest,f.path)).map(f=>f.path),
           unsaved:buffer && (buffer.state!=='saved'||buffer.conflict||buffer.composing) ? buffer.path : undefined,
