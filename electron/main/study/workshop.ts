@@ -4,6 +4,7 @@ import {
   maySplitDelivery,
   studyMethods,
   selfRevision,
+  crossedRevision,
   usesAssistantDraft,
   reuseDraft,
   type Method,
@@ -31,7 +32,7 @@ import {
   type BatchOrder,
   type BatchName,
 } from '../../../src/shared/study-batches.js';
-import { invalidBallot, readingPasses, type ReadingOrder } from '../../../src/shared/study-reading.js';
+import { crossedSeeds, invalidBallot, readingPasses, type ReadingOrder } from '../../../src/shared/study-reading.js';
 import { judgePair, prepareJudging, readingOrder } from './judgment.js';
 import { readAlone } from './letters.js';
 import { attachSources } from './native-source.js';
@@ -82,6 +83,8 @@ export const availableMethods: Method[] = [
   'noMemory',
   'noNotes',
   'freeEdit',
+  'generalSelf',
+  'assistantEdited',
   'sketchEdit',
   'arcEdit',
   'revisit',
@@ -91,7 +94,7 @@ export const availableMethods: Method[] = [
 
 async function perform(context: StudyContext) {
   if (!availableMethods.includes(context.attempt.method)) throw new Error('请使用对应版本打开这一组试写。');
-  if (selfRevision(context.attempt.method)) return editDraft(context);
+  if (selfRevision(context.attempt.method) || crossedRevision(context.attempt.method)) return editDraft(context);
   if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'E')
@@ -186,6 +189,8 @@ export class WritingWorkshop implements StudyApi {
           throw Error('分段交稿只适用于独立分线的连载写作与审改或通用深写。');
         if (usesAssistantDraft(row.brief, order.method))
           sourceDraft(row, order.model, order.effort);
+        if (crossedRevision(order.method) && !crossedSeeds(row,order.model,order.effort))
+          throw Error('请在同一独立开篇上用相同条件完成通用深写和助手初稿。');
         if (
           ((order.method === 'noPreference' || order.method === 'noNotes') && !row.brief.preference) ||
           ((order.method === 'noMemory' || order.method === 'noNotes') && !row.brief.memories?.length)
@@ -354,7 +359,7 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (selfRevision(method) || ['B', 'E', 'revisit'].includes(method) || isOpeningExperiment(method)) &&
+          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'revisit'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )

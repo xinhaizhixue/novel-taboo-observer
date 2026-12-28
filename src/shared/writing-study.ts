@@ -143,6 +143,8 @@ export const studyMethods = [
   'D',
   'E',
   'freeEdit',
+  'generalSelf',
+  'assistantEdited',
   'sketchEdit',
   'arcEdit',
   'revisit',
@@ -173,6 +175,8 @@ export const methodLabels: Record<Method, string> = {
   D: '写作助手初稿',
   E: '写作与审改',
   freeEdit: '试验 · 通读自修',
+  generalSelf: '试验 · 通用初稿交给叙舟自修',
+  assistantEdited: '试验 · 助手初稿交给通用审改',
   sketchEdit: '试验 · 读编辑试笔再自修',
   arcEdit: '试验 · 读全章来信再自修',
   revisit: '另存复查 · 现稿待核对处',
@@ -378,11 +382,17 @@ export function selfRevision(method: string) {
   return method === 'freeEdit' || method === 'sketchEdit' || method === 'arcEdit';
 }
 
+export function crossedRevision(method: string): method is 'generalSelf' | 'assistantEdited' {
+  return method === 'generalSelf' || method === 'assistantEdited';
+}
+
 export function usesAssistantDraft(brief: WritingBrief, method: Method) {
   return selfRevision(method) || (method === 'E' && reuseDraft(brief));
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (crossedRevision(method)) return !brief.series && brief.mode === 'continue' && !brief.manuscript &&
+    !brief.history.length && !brief.selection && !brief.preference && !brief.memories?.length;
   if (method === 'revisit') return !!brief.series && brief.series.chapter > brief.series.common;
   if (method === 'traceLookup') return !brief.series && studyReading(brief).ask;
   if (method === 'mapDraft') return (!brief.series || brief.series.chapter === 1) &&

@@ -95,6 +95,17 @@ export async function generalWriting(ctx: StudyContext) {
   attempt.finalHash = draft.hash;
   await ctx.update('已核对初稿与保存版本');
   if (!full) return;
+  return generalRevision(ctx,project,draft,materials);
+}
+
+/** Run the very same general edit on either origin, without another opening. */
+export async function generalRevision(
+  ctx: StudyContext,
+  project: import('../project.js').ProjectService,
+  draft: import('../../../src/shared/types.js').FileReadResult,
+  materials: string,
+) {
+  const {brief}=ctx.item;
   const review = await studyTurn(
     ctx,
     {
@@ -159,7 +170,7 @@ export async function compareTrial(
   const candidate = await publishProse(trial.project, brief, trial.target, second.value, second.step, signal);
   if (candidate.hash === draft.hash) {
     await ctx.update(attempt.method === 'duet' ? '沿用主稿，等待读现稿' :
-      attempt.method === 'freeEdit' ? '自修未改，等待读现稿' : '试改与初稿相同，保留已读版本');
+      ['freeEdit','generalSelf'].includes(attempt.method) ? '自修未改，等待读现稿' : '试改与初稿相同，保留已读版本');
     return;
   }
   const side = ctx.item.attempts.find((x) => x.method === attempt.method && x.comparisonSide)?.comparisonSide;

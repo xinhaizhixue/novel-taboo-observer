@@ -64,6 +64,76 @@ const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
 const opening = '【试写】X 独立开篇\n【要求】写第一章。';
+it.each([true,false])('互换初稿时只带原始正文，原文相同则修订提示也相同 · %s', async (same) => {
+  const {sampleOf, pairOf, crossedSeeds} = await import('../src/shared/study-reading');
+  const {batchPlan} = await import('../src/shared/study-batches');
+  const first = same ? '改句。' : '通用原句。';
+  const {calls, launch, service} = await fixture((n,prompt) => {
+    const choose = (initial:string,revision:string) =>
+      vote('L1','R1', prompt.indexOf(revision)<prompt.indexOf(initial) ? 'left' : 'right');
+    return [
+      first, review, '通用改过。', choose(first,'通用改过。'),
+      firstDraft, '助手自修过。', choose('改句。','助手自修过。'),
+      '通用自修过。', choose(first,'通用自修过。'),
+      review, '助手经通用。', choose('改句。','助手经通用。'),
+    ][n-1];
+  },opening);
+  const general=await launch('B');
+  expect(general.state,general.problem).toBe('completed');
+  expect(general.finalHash).not.toBe(general.steps[0].hash);
+  await expect(launch('generalSelf')).rejects.toThrow('相同条件');
+  const direct=await launch('D');
+  const standard=await launch('freeEdit');
+  const ready=(await service.state()).book!;
+  expect(batchPlan(ready,'crossed','mock','medium').maximum).toBe(5);
+  expect(crossedSeeds(ready.items[0],'other','medium')).toBeUndefined();
+  expect(crossedSeeds(ready.items[0],'mock','high')).toBeUndefined();
+  const bf=await launch('generalSelf');
+  expect(bf.state, bf.problem).toBe('completed');
+  expect(batchPlan((await service.state()).book!,'crossed','mock','medium').maximum).toBe(3);
+  const dg=await launch('assistantEdited');
+  expect(dg.state, dg.problem).toBe('completed');
+  expect(calls).toHaveLength(12);
+  expect(bf.steps[0]).toMatchObject({inherited:general.steps[0].task.id,hash:general.steps[0].hash});
+  expect(dg.steps[0]).toMatchObject({inherited:direct.steps[0].task.id,hash:direct.steps[0].hash});
+  expect(new Set([bf,dg,standard,general,direct].map(a=>a.steps[0].copy)).size).toBe(5);
+  expect(calls[7].prompt).toContain(first);
+  expect(calls[7].prompt).not.toMatch(/测试建议|通用改过|助手自修过/);
+  expect(calls[9].prompt).toContain('改句。');
+  expect(calls[9].prompt).not.toMatch(/测试建议|通用改过|通用自修过|助手自修过/);
+  if(same) {
+    expect(calls[7].prompt).toBe(calls[5].prompt);
+    expect(calls[9].prompt).toBe(calls[1].prompt);
+    expect(calls[10].prompt).toBe(calls[2].prompt);
+  }
+  const book=(await service.state()).book!;
+  const item=book.items[0];
+  expect(sampleOf(item,'assistantEdited')?.text).toBe('助手经通用。');
+  expect(sampleOf(item,'generalSelf')?.text).toBe('通用自修过。');
+  expect(batchPlan(book,'crossedReadings','mock','medium').maximum).toBe(8);
+  for (const [name,x,y] of [
+    ['onGeneral',general,bf],['onAssistant',dg,standard],
+    ['bySelf',bf,standard],['byGeneral',general,dg],
+  ] as const) expect(pairOf(item,name)?.map(s=>s.hash)).toEqual([x.finalHash,y.finalHash]);
+  await expect(launch('assistantEdited', true)).rejects.toThrow('重抽');
+  item.attempts.find(a=>a.method==='generalSelf')!.steps[0].inherited=direct.steps[0].task.id;
+  expect(sampleOf(item,'generalSelf')).toBeUndefined();
+  item.attempts.push(structuredClone(general));
+  expect(crossedSeeds(item,'mock','medium')).toBeUndefined();
+  expect(sampleOf(item,'assistantEdited')).toBeUndefined();
+});
+it('助手初稿由通用编辑原样保留时只通读一次，两边都另存', async () => {
+  const { sampleOf }=await import('../src/shared/study-reading');
+  const keep = JSON.stringify({revise:false,reading:'保留'});
+  const {calls, launch, service}=await fixture(n=>['通用。',keep,firstDraft,keep][n-1],opening);
+  await launch('B');
+  const d=await launch('D');
+  const x=await launch('assistantEdited');
+  expect(x.state,x.problem).toBe('completed');
+  expect(x.finalHash).toBe(d.finalHash);
+  expect(calls).toHaveLength(4);
+  expect(sampleOf((await service.state()).book!.items[0],'assistantEdited')?.text).toBe('改句。');
+});
 it('第一场直接进初稿，接写只交尾段，整章可以从头改，独立复核只看全文', async () => {
   const { sampleOf, readingPasses } = await import('../src/shared/study-reading');
   const { batchPlan } = await import('../src/shared/study-batches');

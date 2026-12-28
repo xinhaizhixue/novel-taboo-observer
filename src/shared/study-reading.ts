@@ -3,6 +3,8 @@ import { type ReadingChoice, type Outcome, verdict } from './reading-votes.js';
 import {
   methodLabels,
   selfRevision,
+  crossedRevision,
+  seriesEligible,
   type Method,
   type StudyAttempt,
   type StudyItem,
@@ -103,6 +105,10 @@ export const pairings = {
   sceneF: ['freeEdit', 'sceneStart'],
   sceneJ: ['offstage', 'sceneStart'],
   sceneD: ['D', 'sceneLead'],
+  onGeneral: ['B', 'generalSelf'],
+  onAssistant: ['assistantEdited', 'freeEdit'],
+  bySelf: ['generalSelf', 'freeEdit'],
+  byGeneral: ['B', 'assistantEdited'],
   freeCandidate: ['D', 'freeTrial'],
   rehearsed: ['B', 'rehearsal'],
   combined: ['B', 'duet'],
@@ -154,6 +160,7 @@ export function readingPasses(key: Pairing, version?: string) {
     'arcFree', 'arcMain', 'arcSketch',
     'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',
     'sceneB', 'sceneF', 'sceneJ', 'sceneD',
+    'onGeneral', 'onAssistant', 'bySelf', 'byGeneral',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }
@@ -233,6 +240,27 @@ export interface ReadingOrder {
   retry?: true;
 }
 
+// Take the first saved draft, even when another version won publication.
+// No letter, judgment or later revision is a source of prose here.
+export function crossedSeeds(item: StudyItem, model: string, effort: StudyAttempt['effort']) {
+  if (!seriesEligible(item.brief,'generalSelf') || item.conversation) return;
+  const seed = (method:'B'|'D') => {
+    const attempts = item.attempts.filter(a=>a.method===method && a.state==='completed');
+    const a = attempts[0];
+    if (attempts.length!==1 || a.briefHash!==item.hash || a.model!==model ||
+        a.effort!==effort || !a.finalHash || a.splitDelivery) return;
+    const steps = a.steps.filter(s=>s.stage==='初稿');
+    const s = steps[0];
+    if (steps.length!==1 || !s.copy || !s.copyFolder || !s.hash || !s.text || !s.task.id ||
+        !['completed','kept'].includes(s.task.state) ||
+        (method==='B' ? !a.steps.some(t=>t.task.state==='completed' && t.reviewedHash===a.finalHash) :
+          s.hash!==a.finalHash)) return;
+    return s;
+  };
+  const B=seed('B'), D=seed('D');
+  if (B && D && B.task.id!==D.task.id && B.copy!==D.copy && B.copyFolder!==D.copyFolder) return {B,D};
+}
+
 export function sampleOf(item: StudyItem, source: Sample) {
   if (source === 'clientStory') {
     const record = item.conversation;
@@ -276,6 +304,14 @@ export function sampleOf(item: StudyItem, source: Sample) {
       clone.copy === prior.copy || clone.text !== prior.text ||
       JSON.stringify(origin.priorChapters) !== JSON.stringify(attempt.priorChapters)) return;
   }
+  if (crossedRevision(method)) {
+    const seeds = crossedSeeds(item,attempt.model,attempt.effort);
+    const sourceStep = method==='generalSelf' ? seeds?.B : seeds?.D;
+    if (!sourceStep || !initial?.copy || !initial.copyFolder ||
+        initial.inherited!==sourceStep.task.id || initial.hash!==sourceStep.hash ||
+        initial.text!==sourceStep.text || initial.copy===sourceStep.copy ||
+        initial.copyFolder===sourceStep.copyFolder) return;
+  }
   if (selfRevision(method)) {
     const draft = item.attempts.find((a) => a.method === 'D' && a.state === 'completed' && a.briefHash === item.hash);
     const sourceStep = draft?.steps.find((s) => s.stage === '初稿');
@@ -300,7 +336,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
   if (pick && selection && step.hash !== (source === 'lead' ? selection.hash : selection.otherHash)) return;
   if (
-    (selfRevision(source) || ['B', 'E', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise', 'offstage', 'sceneStart'].includes(source)) &&
+    (selfRevision(source) || crossedRevision(source) || ['B', 'E', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise', 'offstage', 'sceneStart'].includes(source)) &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;

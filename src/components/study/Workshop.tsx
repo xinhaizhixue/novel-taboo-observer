@@ -1,6 +1,6 @@
 import { Select } from '../Select';
 import { duration } from '../../lib/format';
-import { isOpeningExperiment, maySplitDelivery } from '../../shared/writing-study';
+import { crossedRevision, isOpeningExperiment, maySplitDelivery } from '../../shared/writing-study';
 import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { baselineManifest, methodLabels, studyReading, seriesEligible, reuseDraft, openReading, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
@@ -364,6 +364,10 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           ? '核对同条件初稿，另存副本试读。开篇只读正文，有资料时兼查衔接。允许把有依据的意见送改一次，再匿名复核两稿。新增 1 至 3 次请求。'
                           : chosen === 'revisit'
                           ? '只另存当前章。先回查现稿尚未解决的意见，可试改一次，改后匿名复核。共 1 至 3 次。保留原审改和后续各章，不改变续写依据。'
+                          : chosen === 'generalSelf'
+                          ? '用通用深写的原始初稿，交给叙舟通读自修一次并独立复核。另存，新增 2 次请求。'
+                          : chosen === 'assistantEdited'
+                          ? '用助手初稿，交给通用写手通读，可以不改。改后独立复核。另存，新增 1 至 3 次请求。'
                           : chosen === 'freeEdit'
                           ? '仅限独立篇。核对同一份助手初稿，在新副本上通读后自行改稿一次，无需先列问题。改过则匿名复核，未改则独立读现稿。新增 2 次请求。'
                           : chosen === 'sketchEdit'
@@ -378,7 +382,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                         随写提醒在本机执行，模型调用可能消耗额度。
                         {(chosen === 'traceLookup' || (!!item.brief.series && ['D','E'].includes(chosen))) &&
                           ' 追查变化时，补读会先从授权前文中浏览最多一千五百字符，再选最多六千字符原文。'}
-                        {!isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'sketchEdit', 'revisit', 'mapDraft','traceLookup'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {!crossedRevision(chosen) && !isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'sketchEdit', 'revisit', 'mapDraft','traceLookup'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       {canSplit && <div className="study-row">
@@ -395,7 +399,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             (chosen === 'revisit' && !openReading(item,model,effort))}
                           onClick={() => start([item.brief.number], retry)}
                         >
-                          {needsDraft ? '请先用相同条件完成本篇助手初稿' : retry && split ?
+                          {needsDraft ? (crossedRevision(chosen)?'请先核对两份同条件的独立开篇':'请先用相同条件完成本篇助手初稿') : retry && split ?
                             held ? '沿用存稿继续本篇' : '分段重试本篇' : retry ? '按原条件重试本篇' : chosen === 'revisit' ?
                             openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'}
                         </button>

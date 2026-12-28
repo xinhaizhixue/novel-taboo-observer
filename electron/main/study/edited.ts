@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   studyReading,
+  crossedRevision,
   openReading,
   unassignedReading,
   type StudyItem,
@@ -19,7 +20,8 @@ import { craft } from '../agents/writer-craft.js';
 import { readLimitedText } from '../limited-text.js';
 import { checkedPath, hashText, uid } from '../utils.js';
 import { studyChapter, studyCopy, type StudyContext } from './copies.js';
-import { compareTrial } from './general.js';
+import { compareTrial, generalRevision } from './general.js';
+import { crossedSeeds } from '../../../src/shared/study-reading.js';
 import { firstIncludedPage, permittedWindow, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
 
@@ -170,8 +172,12 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
   revisit?: { history: StudyStep['task']; question: string; reviewBoth: boolean }) {
   const { item, attempt, base, signal } = ctx;
   const { brief } = item;
-  const { step, text } = ownDraft
-    ? { step: ownDraft, text: await verifyPage(base, ownDraft, studyChapter(brief).path) }
+  const exchange = crossedRevision(attempt.method);
+  const seeds = exchange ? crossedSeeds(item,attempt.model,attempt.effort) : undefined;
+  if (exchange && (!seeds || ownDraft || revisit)) throw Error('请核对两份原始初稿与写作条件。');
+  const supplied = seeds ? (attempt.method==='generalSelf' ? seeds.B : seeds.D) : ownDraft;
+  const { step, text } = supplied
+    ? { step: supplied, text: await verifyPage(base, supplied, studyChapter(brief).path) }
     : await checkedDraft(base, item, attempt.model, attempt.effort);
   const { project, target: draft } = await studyCopy(base, { ...brief, selection: undefined }, text);
   const initial: StudyStep = {
@@ -183,6 +189,8 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
     inherited: step.task.id,
     task: { ...step.task, id: uid('reuse'), usage: undefined, calls: [], promptCharacters: 0 },
     explanation: revisit ? '另存原审改的现稿。沿用同一组前文，原连载不随复查改动。'
+      : attempt.method === 'generalSelf' ? '只带通用深写最初交的稿，另存给叙舟自修。'
+      : attempt.method === 'assistantEdited' ? '只带写作助手最初交的稿，另存给通用写手审改。'
       : attempt.method === 'offstage' ? '另存本次初稿，通读时不再附上自行想象的往事。'
       : attempt.method === 'sceneStart' ? '两段合成一份初稿，另存一份从头通读，开头同样可以修改。' : ownDraft
       ? '逐字沿用本条连载的首次交稿。'
@@ -191,10 +199,11 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
   attempt.steps.push(initial);
   attempt.finalHash = draft.hash;
   await ctx.update(revisit ? '核对原存稿及前文，另存复查' : '已核对初稿与独立副本');
+  if (attempt.method==='assistantEdited') return generalRevision(ctx,project,draft,rawMaterials(brief));
   const window = permittedWindow(brief, draft);
   const editable = window.quote;
   const { materials, sources, chapters, version } = editorMaterials(brief, revisit?.history ?? step.task);
-  const free = ['freeEdit', 'offstage', 'sceneStart'].includes(attempt.method);
+  const free = ['freeEdit', 'generalSelf', 'offstage', 'sceneStart'].includes(attempt.method);
   const sketch = attempt.method === 'sketchEdit';
   const arc = attempt.method === 'arcEdit';
   if (free || sketch || arc) {

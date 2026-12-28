@@ -1,4 +1,4 @@
-import { invalidBallot, pairings, pairOf, passConflict, positionBaseline, readingPasses, sampleOf, type Pairing, type SoloReading } from './study-reading.js';
+import { crossedSeeds, invalidBallot, pairings, pairOf, passConflict, positionBaseline, readingPasses, sampleOf, type Pairing, type SoloReading } from './study-reading.js';
 import {
   type Method,
   type StudyNotebook,
@@ -7,6 +7,7 @@ import {
   isOpeningExperiment,
   reuseDraft,
   usesAssistantDraft,
+  crossedRevision,
   seriesEligible,
   studyReading,
 } from './writing-study.js';
@@ -39,6 +40,8 @@ export const batchTitles = {
   arcReadings: '盲读 · 全章来信与通读自修、通用深写、编辑试笔各换序两读',
   openingLife: '交错试写 · 场外往事、通读自修与通用深写',
   sceneStart: '试写 · 从第一场接着写，通读自修并独立复核',
+  crossed: '试验 · 交换两份初稿的修订办法',
+  crossedReadings: '盲读 · 分别固定初稿和修订办法，四组换序各读两次',
   sceneReadings: '盲读 · 从第一场接写与通用深写、通读自修、场外往事和助手初稿',
   lifeReadings: '盲读 · 三种开篇定稿两两换序，另读场外往事和助手初稿',
   technique: '盲读 · 技法、交付、构思开关',
@@ -72,6 +75,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   arc: ['arcEdit'],
   openingLife: ['B', 'D', 'freeEdit', 'offstage'],
   sceneStart: ['sceneStart'],
+  crossed: ['generalSelf', 'assistantEdited'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
   fourContexts: [...contextMethods],
@@ -100,6 +104,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   arcReadings: ['arcFree', 'arcMain', 'arcSketch'],
   lifeReadings: ['offstageMain', 'offstageFree', 'freeMain', 'offstageFirst'],
   sceneReadings: ['sceneB', 'sceneF', 'sceneJ', 'sceneD'],
+  crossedReadings: ['onGeneral', 'onAssistant', 'bySelf', 'byGeneral'],
   skillReadings: ['craft', 'scene', 'narrow'],
   afterwardReading: ['aftermath', 'aftermathBare'],
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
@@ -129,7 +134,8 @@ export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'
 function writingCalls(row: StudyItem, m: Method) {
   const b = row.brief;
   if (m === 'A' || m === 'noLookup') return 1;
-  if (m === 'freeEdit') return 2;
+  if (m === 'freeEdit' || m === 'generalSelf') return 2;
+  if (m === 'assistantEdited') return 3;
   if (isOpeningExperiment(m)) return 4;
   if (m === 'sketchEdit' || m === 'arcEdit' || (m === 'E' && reuseDraft(b))) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
@@ -144,6 +150,7 @@ export const maxSerialLength = 30;
 // This is a preview. The main process also checks the original saved copy,
 // task state and hash before letting a revision reuse any prose.
 export function draftMissing(item: StudyItem, method: Method, model: string, effort: StudyOrder['effort']) {
+  if (crossedRevision(method)) return !crossedSeeds(item,model,effort);
   return usesAssistantDraft(item.brief, method) &&
     !item.attempts.some(a => a.method === 'D' && a.model === model && a.effort === effort &&
       a.state === 'completed' && a.finalHash && a.briefHash === item.hash);
@@ -294,10 +301,13 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         : name === 'traceTrial' ? lookupOrders[i % lookupOrders.length]
         : name === 'explore' ? openingOrders[i % openingOrders.length]
         : name === 'openingLife' ? lifeOrders[i % lifeOrders.length]
+        : name === 'crossed' && i%2!==0 ? [...methods].reverse()
         : i % 2 === 0 || !methods.includes('B') ? methods
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
+      if (crossedRevision(method) && draftMissing(item,method,model,effort))
+        throw Error('第 '+brief.number+' 篇需同条件的通用深写和助手初稿，仅限无前文、无共创的独立开篇。');
       if (withoutB && method === 'B') continue;
       if (withoutD && (method === 'D' || usesAssistantDraft(brief,method))) continue;
       if ((name === 'sketch' || name === 'arc') && draftMissing(item, method, model, effort))
@@ -365,6 +375,11 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     (job) => 'solo' in job ? job.hash + '/solo/' + job.solo :
       job.item.hash + ('/' + ('method' in job ? 'write/' + job.method : 'read/' + job.pairing))
   );
+  if (name==='crossed') for (const job of jobs) {
+    if (!('method' in job)) continue;
+    const seeds=crossedSeeds(job.item,model,effort)!;
+    manifest.push((job.method==='generalSelf'?seeds.B:seeds.D).hash+'/seed/'+job.method);
+  }
   if (jobs.length) manifest.push(...exclusions);
   if (manifest.length > 192) throw Error('清单含缺项共超过 192 项，请分开执行。');
   return { jobs, manifest, maximum, rows, invalid, missing, unpaired };
