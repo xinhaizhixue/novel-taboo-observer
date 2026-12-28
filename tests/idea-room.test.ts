@@ -10,6 +10,7 @@ import {
   type Bookmark, type IdeaState, type IdeaTurn,
 } from '../src/shared/ideas';
 import { parseBriefs } from '../src/shared/writing-study';
+import { selectedTalk, startChoice } from '../src/shared/selected-talk';
 import { ideaPrompt, writingPractice } from '../electron/main/agents/idea-partner';
 import { practiceInBook, practiceTradeoff, placePractice, practiceRequest } from '../src/shared/try-in-chapter';
 import { discussionWindow } from '../src/shared/discussion-window';
@@ -243,6 +244,63 @@ function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
 
+it('放开想用同一轮原话和正文，只收文字。可继续谈和选给写手，没做的摘记不替他总结',async()=>{
+  let reply=json;
+  const {store,base,adapter,calls}=await fixture(async()=>reply);
+  const first=await store.change(one,'',ask);
+  const path='manuscript/屋后.md',value='小哥把箩筐放下了。',hash=hashText(value);
+  const req={...ask,angle:'free',author:'要是都没赶上呢？',pages:[{path,hash}]};
+  const read=async()=>({path,content:value,hash});
+  reply='要不要听听窗外？\n\n“我没走，还在等你。”';
+  await expect(store.change(one,first.revision,req,async()=>({path,content:'另一稿。',hash:hashText('另一稿。')}))).rejects.toThrow();
+  const second=await store.change(one,first.revision,req,read);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toMatchObject({readOnly:true,isolateTools:true,ignoreUserConfig:true,networkAccess:false,pureText:true});
+  expect(calls[1].schemaPath).toBeUndefined();
+  expect(calls[1].prompt).not.toMatch(/clues|reply|检查步骤|推翻|重复奇遇|候选摘记/);
+  for(const s of [content.reply,req.author,value])expect(calls[1].prompt).toContain(s);
+  const t=second.turns.at(-1)!;
+  expect(t.receipt).toMatchObject({promptVersion:'story-free-talk-1',state:'completed'});
+  expect(t.angle).toBe('talk');
+  expect(t.answer).toEqual({reply,clues:[]});
+  const again=await new IdeaStore(base,adapter).read(one);
+  expect(again.revision).toBe(second.revision);
+  expect(ideaPacket(again,'traces',true).text).toContain(reply);
+  const map=ideaPacket(again,'map',true).text;
+  expect(map).toContain('这轮放开想，没有搭档摘记');
+  expect(map).not.toContain(reply);
+  reply='外头有声音。';
+  const fresh=await store.change(one,again.revision,{...req,fromPages:true},read);
+  expect(fresh.turns.at(-1)?.receipt?.promptVersion).toBe('story-free-pages-1');
+  expect(calls[2].prompt).toContain(value);
+  expect(calls[2].prompt).not.toContain(content.reply);
+  expect(calls[2].prompt).not.toContain(t.answer!.reply);
+  reply=json;
+  await store.change(one,fresh.revision,ask);
+  expect(calls[3].schemaPath).toBeTruthy();
+  expect(calls[3].prompt).toContain(t.answer!.reply);
+  expect(calls[3].prompt).not.toContain(value);
+  const chosen=selectedTalk(again,{...startChoice(again),exchanges:[t.id]});
+  expect(chosen.text).toContain(t.answer!.reply);
+  expect(chosen.text).not.toContain(value);
+  expect(chosen.text).not.toContain(content.reply);
+  const current=await store.read(one);
+  const muted=await store.change(one,current.revision,{type:'mute',turn:t.id,hidden:true});
+  expect(()=>selectedTalk(muted,{...startChoice(muted),exchanges:[t.id]})).toThrow();
+  await store.change(one,muted.revision,{...ask,angle:'free'});
+  expect(calls[4].prompt).not.toContain(value);
+  expect(calls[4].prompt).not.toContain(t.answer!.reply);
+  expect(calls[4].prompt).toContain('外头有声音。');
+});
+it('放开想也不接受超出可保存长度的回复，没有半截原话混进以后讨论',async()=>{
+  const {store,base,adapter,calls}=await fixture(async()=>'停'.repeat(20001));
+  await store.change(one,'',{...ask,angle:'free'});
+  const t=(await new IdeaStore(base,adapter).read(one)).turns[0];
+  expect(t.receipt?.state).toBe('failed');
+  expect(t.author).toBe(ask.author);
+  expect(t.answer).toBeUndefined();
+  expect(calls).toHaveLength(1);
+});
 it('只让搭档从正文重新想一次，留下已定和拒绝的原话，不带猜想、一次、暂停或旧讨论',async()=>{
   const {store,calls}=await fixture(async()=>calls.length===1?json:JSON.stringify({reply:'她真的会走吗？',clues:[]}));
   let book=await store.change(one,'',ask);

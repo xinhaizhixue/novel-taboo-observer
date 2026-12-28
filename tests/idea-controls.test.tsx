@@ -1081,6 +1081,22 @@ async function chooseForQuestion(label:string, text:string) {
 }
 const blockedAsk=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==='发给搭档')?.disabled;
 const draftChapters=['manuscript/旧址.md','manuscript/新家.md'];
+it('放开想不改变默认聊法，跨窗口保留待发选择，可切回一起想想',async()=>{
+  const {api,props}=fixture();
+  const render=()=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await render();
+  expect(document.body.textContent).not.toContain('不要求搭档做摘记');
+  await chooseForQuestion('这次怎么聊','放开想');
+  await put(room,'聊点新鲜的');
+  await act(async()=>root.render(null));await render();
+  expect(value()).toBe('聊点新鲜的');
+  expect(document.body.textContent).toContain('不要求搭档做摘记');
+  await click('发给搭档');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,'',expect.objectContaining({angle:'free'}));
+  await chooseForQuestion('这次怎么聊','一起想想');
+  await put(room,'能接着说吗');await click('发给搭档');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,'new',expect.objectContaining({angle:'talk'}));
+});
 it('搭档未能回答时，保留问题、正文版本以及不附旧讨论的选择，等作者主动重试',async()=>{
   const {api,props}=fixture();
   const path=draftChapters[0],hash='4'.repeat(64);

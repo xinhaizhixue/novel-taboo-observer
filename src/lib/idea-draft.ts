@@ -1,5 +1,5 @@
 import type { DirectionExcerpt } from '../shared/direction-notes';
-import { angles, type IdeaAngle, type IdeaScope } from '../shared/ideas';
+import { approaches, type Approach, type IdeaScope } from '../shared/ideas';
 import { manuscriptPath, pageCount, type IdeaPage, type IdeaReference } from '../shared/idea-pages';
 
 export function pendingKey(scope: IdeaScope) {
@@ -11,7 +11,7 @@ export function pendingKey(scope: IdeaScope) {
 
 export interface QuestionDraft {
   input: string;
-  angle: IdeaAngle;
+  angle: Approach;
   pages: IdeaPage[];
   // Restored references are unavailable to the sender until checked and chosen.
   resume: IdeaReference[];
@@ -51,7 +51,7 @@ export function openQuestion(raw: string, direction: DirectionExcerpt | undefine
       saved.pages.every((p: IdeaReference) => typeof p?.path === 'string' && manuscriptPath(p.path) &&
         typeof p.hash === 'string' && /^[a-f0-9]{64}$/.test(p.hash));
     return {
-      ...fresh, input: saved.input, angle: typeof saved.angle === 'string' && Object.hasOwn(angles, saved.angle) ? saved.angle : 'talk',
+      ...fresh, input: saved.input, angle: typeof saved.angle === 'string' && Object.hasOwn(approaches, saved.angle) ? saved.angle : 'talk',
       resume: valid ? saved.pages.map(({path,hash}: IdeaReference) => ({path,hash})) : [],
       ...(saved.fromPages===true && {fromPages:true as const}),
       checkRoute: !!direction || !!saved.route, broken: !valid,

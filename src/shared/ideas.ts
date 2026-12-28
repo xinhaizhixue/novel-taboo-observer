@@ -35,6 +35,16 @@ export const ranges = {
 };
 export type IdeaScope = ViewScope | { study: string };
 export type IdeaAngle = keyof typeof angles;
+// A free reply is stored as an ordinary conversation with its own receipt.
+// Older installations can still open the same book and read its raw words.
+export const approaches = {...angles, free:'放开想'};
+export type Approach = keyof typeof approaches;
+export const freeTalkVersion = 'story-free-talk-1';
+export const freePagesVersion = 'story-free-pages-1';
+export function isFreeTalk(t: IdeaTurn) {
+  const version=t.receipt?.promptVersion;
+  return version===freeTalkVersion || version===freePagesVersion;
+}
 export type Trace = { kind: keyof typeof threads; text: string };
 export interface IdeaReply {
   reply: string;
@@ -84,7 +94,7 @@ export type IdeaAction =
   | { type: 'probe'; turn: string; basis?: 'path'; model: string; effort: 'medium' | 'high' }
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
-  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:true }
+  | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:true }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
   | { type: 'mute'; turn: string; hidden: boolean }
@@ -247,7 +257,8 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
       '作者说　' + visible(t.author) +
       (t.direction ? '\n〔这一轮另读过一条设想，本次没有附上。推演不代表作者决定或已经写进正文。〕' : '') +
       (t.pages?.length ? '\n〔这一轮另读过正文，原稿没有重发。旧回复里的引文和推断可能已过时。〕' : '');
-    const map = t.answer!.clues.map(c => '· ' + threads[c.kind] + '　' + visible(c.text)).join('\n');
+    const map = isFreeTalk(t) ? '〔这轮放开想，没有搭档摘记。〕' :
+      t.answer!.clues.map(c => '· ' + threads[c.kind] + '　' + visible(c.text)).join('\n');
     const note = mode === 'map' ? map : '搭档说　' + visible(t.answer!.reply);
     return { author, note };
   });

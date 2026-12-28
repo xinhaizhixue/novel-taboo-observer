@@ -20,7 +20,7 @@ import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnRe
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
-  angles, ways, ideaPacket, discussionMaterial, defaultScene, planningRequest, isLetter, isPractice, latestDoubt, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  approaches, ways, ideaPacket, discussionMaterial, defaultScene, planningRequest, isLetter, isPractice, latestDoubt, type Bookmark, type IdeaAction, type Approach, type IdeaMode,
   type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
@@ -127,7 +127,7 @@ export function IdeaRoom(props: Props) {
     if(visibleQuestion.current!==question)return;
     const next = {...question, ...change};
     setQuestion(next);
-    save(key,study ? next.input : storeQuestion(next));
+    save(key,study && next.angle!=='free' ? next.input : storeQuestion(next));
   }
   const draft = (input:string)=>edit({input});
   const selectPages = (pages:IdeaPage[])=>edit({pages, resume:[]});
@@ -392,7 +392,7 @@ export function IdeaRoom(props: Props) {
           <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder={angle==='learn' ? '我写到这儿总想快点跳过去，这一段要多留一会儿吗？' : '我有个想法，还不知道能不能写成长篇……'}
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
-            <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={angle=>edit({angle})}/>
+            <Choose<Approach> title="这次怎么聊" options={approaches} value={angle} set={angle=>edit({angle})}/>
             {!fromEditor && props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
             <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || (fromPages && !canStartFresh) || !input.trim() || input.length>6000} onClick={()=>void submit({
@@ -404,6 +404,7 @@ export function IdeaRoom(props: Props) {
               <SendHorizonal size={16}/> 发给搭档
             </button>
           </div>
+          {angle==='free' && <small>不要求搭档做摘记或按步骤推演。准备动笔时，可以把这轮原话带给写手。</small>}
           {(fromPages || (canStartFresh && book.turns.length>0)) && <div className="idea-row">
             <button type="button" aria-pressed={!!fromPages}
               onClick={()=>edit({fromPages:fromPages?undefined:true})}>{fromPages?'恢复旧讨论':'从正文重新想'}</button>
