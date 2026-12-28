@@ -212,8 +212,8 @@ function savedLength(brief: WritingBrief, text: string) {
 }
 
 function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }) {
-  if (attempt.splitDelivery && step.stage==='初稿前段' && step.task.state==='completed') {
-    const part=step.answer?.trim() || (step.inherited ? step.explanation : '');
+  if ((attempt.splitDelivery || attempt.method==='sceneStart') && step.stage==='初稿前段' && step.task.state==='completed') {
+    const part=step.explanation?.trim() || step.answer?.trim();
     if (!part) return <p>未找到这次收到的前段，请核对原始记录。</p>;
     return <>
       <p>只看前段 · {hanCharacters(part)} 汉字 · {step.inherited ? '沿用上次收到的文字' : '不单独交稿'}</p>
@@ -335,7 +335,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
       <h2>
         {methodLabels[attempt.method]} · {stateLabel[attempt.state]}
       </h2>
-      {attempt.splitDelivery && <p>分两次交一份初稿 · {attempt.steps.some(s=>s.stage==='初稿' && s.hash)
+      {(attempt.splitDelivery || attempt.method==='sceneStart') && <p>分两次交一份初稿 · {attempt.steps.some(s=>s.stage==='初稿' && s.hash)
         ? '已接成整章' : '前段不计作整章'}</p>}
       <p>
         {attempt.model} · {attempt.effort === 'medium' ? '推理适中' : '深入推理'} · {attempt.state!=='running' && attempt.state!=='completed' && '最后记录 · '}{readingStage(attempt)} ·{' '}

@@ -143,8 +143,23 @@ async function offstage(ctx: StudyContext, materials: string) {
   await writeThenEdit(ctx, past.value);
 }
 
+async function sceneStart(ctx: StudyContext, materials: string) {
+  const opening = await studyTurn(ctx, {
+    role: 'writer', stage: '初稿前段', version: 'scene-start-1',
+    prompt: arrange([
+      skilledRequest, materials,
+      '先把读者带到一个人正在做的事里。写到这个场面有了变化，你还有点舍不得离开的时候，停一下。现在只交第一章开头约四分之一的正文，后面会紧接着往下写。两次合起来才是作者要求的篇幅。别预先收尾。',
+      format,
+    ]),
+  }, trialProse(''));
+  opening.step.explanation = opening.value;
+  await ctx.update('开场已保存，待写完本章');
+  ctx.signal.throwIfAborted();
+  await writeThenEdit(ctx, undefined, opening.value);
+}
+
 export async function openingExperiment(ctx: StudyContext) {
   const { method } = ctx.attempt;
   if (!isOpeningExperiment(method) || !seriesEligible(ctx.item.brief, method)) throw Error('请选独立开篇。');
-  return { rehearsal, duet, improvise, offstage }[method](ctx, rawMaterials(ctx.item.brief));
+  return { rehearsal, duet, improvise, offstage, sceneStart }[method](ctx, rawMaterials(ctx.item.brief));
 }

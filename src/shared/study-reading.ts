@@ -48,6 +48,7 @@ export const sampleLabels = {
   blended: '选择性吸收后的试稿',
   firstScene: '人物即兴初稿',
   offstageDraft: '场外往事初稿',
+  sceneLead: '从第一场接写的完整初稿',
   recasting: '自行重写试稿',
   clientStory: '原生连续共创',
 };
@@ -98,6 +99,10 @@ export const pairings = {
   offstageMain: ['B', 'offstage'],
   offstageFree: ['freeEdit', 'offstage'],
   offstageFirst: ['D', 'offstageDraft'],
+  sceneB: ['B', 'sceneStart'],
+  sceneF: ['freeEdit', 'sceneStart'],
+  sceneJ: ['offstage', 'sceneStart'],
+  sceneD: ['D', 'sceneLead'],
   freeCandidate: ['D', 'freeTrial'],
   rehearsed: ['B', 'rehearsal'],
   combined: ['B', 'duet'],
@@ -148,6 +153,7 @@ export function readingPasses(key: Pairing, version?: string) {
     'sketchFree', 'sketchPath', 'sketchMain',
     'arcFree', 'arcMain', 'arcSketch',
     'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',
+    'sceneB', 'sceneF', 'sceneJ', 'sceneD',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }
@@ -171,7 +177,7 @@ export type Impression = Pick<Assessment, 'follow' | 'fatigue'> & {
   quote: string;
   letter: string;
 };
-export const soloSources = ['B', 'E', 'freeEdit', 'offstage'] as const;
+export const soloSources = ['B', 'E', 'freeEdit', 'offstage', 'sceneStart'] as const;
 export interface SoloReading {
   source: (typeof soloSources)[number];
   hash: string;
@@ -246,6 +252,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
       : source === 'E0' || source === 'trial' ? 'E'
       : source === 'freeTrial' ? 'freeEdit'
       : source === 'offstageDraft' ? 'offstage'
+      : source === 'sceneLead' ? 'sceneStart'
       : source === 'lead' || source === 'alt' || source === 'blended' ? 'duet'
       : source === 'firstScene' || source === 'recasting' ? 'improvise' : source;
   const attempt = item.attempts.find(
@@ -253,6 +260,12 @@ export function sampleOf(item: StudyItem, source: Sample) {
   );
   if (!attempt) return;
   const initial = attempt.steps.find((x) => x.stage === '初稿');
+  if (method === 'sceneStart') {
+    const part = attempt.steps.find(s => s.stage === '初稿前段' && s.task.state === 'completed');
+    const prefix = part?.explanation?.trim();
+    const body = initial?.text && manuscriptBody(initial.text);
+    if (!prefix || !body || !body.startsWith(prefix + '\n\n') || !body.slice(prefix.length).trim()) return;
+  }
   if (method === 'revisit') {
     const origin = item.attempts.find(a => a.method === 'E' && a.state === 'completed' &&
       a.briefHash === item.hash && a.effort === attempt.effort && a.model === attempt.model);
@@ -279,7 +292,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
   if (pick && !selection) return;
   const step = pick && selection
     ? attempt.steps.find(s => s.stage === (((selection.side === 'left') === selection.firstOnLeft) === (source === 'lead') ? '初稿' : '另稿'))
-    : source === 'B0' || source === 'E0' || source === 'C' || source === 'firstScene' || source === 'offstageDraft'
+    : source === 'B0' || source === 'E0' || source === 'C' || source === 'firstScene' || source === 'offstageDraft' || source === 'sceneLead'
       ? initial
       : source === 'trial' || source === 'Btrial' || source === 'freeTrial' || source === 'blended' || source === 'recasting'
         ? attempt.steps.find((s) => s.stage === '试改')
@@ -287,7 +300,7 @@ export function sampleOf(item: StudyItem, source: Sample) {
   if (!step?.text || !step.hash || !step.copy || !['completed', 'kept'].includes(step.task.state)) return;
   if (pick && selection && step.hash !== (source === 'lead' ? selection.hash : selection.otherHash)) return;
   if (
-    (selfRevision(source) || ['B', 'E', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise', 'offstage'].includes(source)) &&
+    (selfRevision(source) || ['B', 'E', 'revisit', 'frozenFinal', 'rehearsal', 'duet', 'improvise', 'offstage', 'sceneStart'].includes(source)) &&
     !attempt.steps.some((s) => s.reviewedHash === step.hash && s.task.state === 'completed')
   )
     return;

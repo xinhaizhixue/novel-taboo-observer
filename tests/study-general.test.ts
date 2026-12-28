@@ -64,6 +64,51 @@ const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
 const opening = '【试写】X 独立开篇\n【要求】写第一章。';
+it('第一场直接进初稿，接写只交尾段，整章可以从头改，独立复核只看全文', async () => {
+  const { sampleOf, readingPasses } = await import('../src/shared/study-reading');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { calls, launch, service } = await fixture((n, prompt) => [
+    '开头。', firstDraft, '改得更好。',
+    vote('L1', 'R1', prompt.indexOf('改得更好。') < prompt.indexOf('开头。') ? 'left' : 'right'),
+  ][n - 1], opening);
+  expect(batchPlan((await service.state()).book!, 'sceneStart', 'mock', 'medium').maximum).toBe(4);
+  const a = await launch('sceneStart');
+  expect(a.state, a.problem).toBe('completed');
+  expect(a.steps.map(s => s.stage)).toEqual(['初稿前段', '初稿', '审改副本', '试改', '复核两稿']);
+  expect(calls).toHaveLength(4);
+  expect(calls[0].prompt).toContain('写第一章。');
+  expect(calls[1].prompt).toContain('开头。');
+  expect(calls[1].prompt).toContain('不要重贴前段');
+  for (const { prompt } of calls.slice(2)) {
+    expect(prompt).toContain('开头。');
+    expect(prompt).toContain('改句。');
+    expect(prompt).not.toContain('四分之一');
+  }
+  const item = (await service.state()).book!.items[0];
+  expect(sampleOf(item, 'sceneLead')?.text).toBe('开头。\n\n改句。');
+  expect(sampleOf(item, 'sceneStart')?.text).toBe('改得更好。');
+  for (const name of ['sceneB', 'sceneF', 'sceneD', 'sceneJ'] as const) expect(readingPasses(name)).toBe(2);
+  item.attempts[0].steps[0].explanation = '另一场。';
+  expect(sampleOf(item, 'sceneStart')).toBeUndefined();
+  expect(sampleOf(item, 'sceneLead')).toBeUndefined();
+  await expect(launch('sceneStart', true)).rejects.toThrow('重抽');
+});
+it('后段重贴开头时不交稿，重试沿用同一开头，原有正文不允许套用开篇', async () => {
+  const repeat = JSON.stringify({action: 'write', text: '开头。\n\n结尾。'});
+  const { calls, launch } = await fixture(n =>
+    ['开头。', repeat, firstDraft, '开头。\n\n改句。', report()][n - 1], opening);
+  const a = await launch('sceneStart');
+  expect(a.state).toBe('failed');
+  expect(a.finalHash).toBeUndefined();
+  const b = await launch('sceneStart', true);
+  expect(b.state, b.problem).toBe('completed');
+  expect(b.steps[0].inherited).toBe(a.steps[0].task.id);
+  expect(b.steps[0].explanation).toBe('开头。');
+  expect(calls[2].prompt).toContain('开头。');
+  const other = await fixture(() => '');
+  await expect(other.launch('sceneStart')).rejects.toThrow('独立开篇');
+  expect(other.calls).toHaveLength(0);
+});
 it('场外往事只供第一稿想象，重写和同版复核不接受未写入正文的事实',async()=>{
   const { sampleOf, pairOf, readingPasses } = await import('../src/shared/study-reading');
   const {calls, launch, service}=await fixture((n,p)=>[
