@@ -1471,6 +1471,65 @@ it('四种材料只切换作者偏好和原句提示，保留相同前文与关�
   }
 },20000);
 
+it('助手两次没回原稿时不替它重起两份修订，其他题照原顺序继续', async () => {
+  const {batchPlan} = await import('../src/shared/study-batches');
+  const {launch,service,id} = await fixture(async () => { throw Error('没有收到初稿'); },opening);
+  const state = async () => (await service.state(id)).book!;
+  const plan = (b:Awaited<ReturnType<typeof state>>) => batchPlan(b,'editExperiment','mock','medium');
+  await launch('D');
+  const once=await state();
+  expect(()=>plan(once)).toThrow('单独核对');
+  await launch('D',true);
+  const empty=await state(), row=empty.items[0];
+  expect(row.attempts[0].steps[0].task.promptDigest).toBe(row.attempts[1].steps[0].task.promptDigest);
+  expect(plan(empty).jobs.map(j=>'method' in j && j.method)).toEqual(['B']);
+  expect(plan(empty).missing).toEqual([{number:'X',method:'D',failures:2}]);
+  expect(plan(empty).maximum).toBe(4);
+  const other=structuredClone(empty);
+  other.items[0].attempts[0].steps[0].task.promptDigest='0'.repeat(64);
+  expect(()=>plan(other)).toThrow('单独核对');
+  const both=structuredClone(empty);
+  await launch('B');
+  await launch('B',true);
+  both.items[0]=(await state()).items[0];
+  expect(plan(both).jobs).toEqual([]);
+  expect(plan(both).missing.map(s=>s.method)).toEqual(['B','D']);
+  for (const name of ['primary','editReadings','positionReading'] as const) {
+    const remaining=batchPlan(both,name,'mock','medium');
+    expect(remaining.jobs).toEqual([]);
+    expect(remaining.unpaired).toHaveLength(name==='positionReading'?1:3);
+  }
+  expect(batchPlan(both,'freeLetters','mock','medium').jobs).toEqual([]);
+  both.items.push({...row,brief:{...row.brief,number:'Y'},hash:'a'.repeat(64),attempts:[]});
+  expect(plan(both).jobs.map(j=>'method' in j&&j.method)).toEqual(['D','freeEdit','E','B']);
+  expect(plan(both).manifest.slice(-2)).toEqual([row.hash+'/missing/B/2',row.hash+'/missing/D/2']);
+},20000);
+
+it('助手两次未交时通用仍可单读，不能补出自修稿或重配换序票', async () => {
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {launch,service,id}=await fixture(async n=>{
+    if(n<=2)throw Error('无回复');
+    return n===3?'新稿。':JSON.stringify({revise:false,reading:'不动。'});
+  },opening);
+  await launch('D');
+  await launch('D',true);
+  const original=await launch('B');
+  expect(original.state,original.problem).toBe('completed');
+  const b=(await service.state(id)).book!;
+  const plan=batchPlan(b,'freeLetters','mock','medium');
+  expect(plan.jobs).toEqual([{item:b.items[0],solo:'B',hash:original.finalHash}]);
+  expect(plan.maximum).toBe(1);
+  expect(batchPlan(b,'editExperiment','mock','medium').jobs).toEqual([]);
+  for(const name of ['editReadings','primary','positionReading'] as const){
+    const p=batchPlan(b,name,'mock','medium');
+    expect(p.maximum).toBe(0);
+    expect(p.unpaired).toHaveLength(name==='positionReading'?1:3);
+  }
+  const item=b.items[0];
+  item.attempts.push({...original,method:'freeEdit'});
+  expect(()=>batchPlan(b,'editReadings','mock','medium')).toThrow('单独核对');
+},20000);
+
 it('独立开篇两次无回只留通用稿缺口，后续照常交错，仍可读改前改后和单稿', async () => {
   const {batchPlan} = await import('../src/shared/study-batches');
   const {launch,service,id,calls} = await fixture(async n => {
