@@ -16,7 +16,7 @@ import { chapterReferences } from '../shared/review-selection';
 import { viewScope } from '../shared/work-scope';
 import type { PanelReading } from '../lib/panel-reading';
 import { recheckReceipt, type RecheckRequest } from '../lib/recheck-receipt';
-import { pinRecheck } from '../shared/recheck';
+import { comparisonQuestions, pinRecheck } from '../shared/recheck';
 import type { ObserverComment, RecheckPin } from '../shared/types';
 import { ModelRequest } from '../lib/model-request';
 import { PassageReading } from './PassageReadings';
@@ -76,7 +76,11 @@ export function ReviewPanel(options: Props) {
   const resultsId = useId();
   const [file, setFile] = useState(initial?.path || '');
   const [scope, setScope] = useState<Scope>('chapter');
-  const [reference, setReference] = useState<{ chapter: string; path: string; hash?: string }>();
+  const [reference, setReference] = useState<{
+    chapter: string; path: string; hash?: string;
+    questions?: ReturnType<typeof comparisonQuestions>;
+    independent?: boolean;
+  }>();
   const extra = scope === 'chapter' && reference?.chapter === file ? reference : undefined;
   const [includeChanged, includeUpdates] = useState(false);
   const [includeIncomplete, rereadIncomplete] = useState(false);
@@ -221,7 +225,8 @@ export function ReviewPanel(options: Props) {
     force?: boolean,
     reuseReadingId?: string,
     checks?: RecheckPin[],
-    earlierReference?: string
+    earlierReference?: string,
+    questions?: ReturnType<typeof comparisonQuestions>
   ) =>
     start(async () => {
       const request = new ModelRequest(window.workbench);
@@ -233,7 +238,11 @@ export function ReviewPanel(options: Props) {
           if (!task) throw new Error('未取得复查结果，请先查看本轮进度。');
           setRecheck({ pins: checks, path: file, taskId: task.id });
         } else if (earlierReference) {
-          await onRun(file, scope, size, writer, paths, force, request, reuseReadingId, undefined, earlierReference);
+          if (questions) {
+            await onRun(file, scope, size, writer, paths, force, request, reuseReadingId, undefined, earlierReference, questions);
+          } else {
+            await onRun(file, scope, size, writer, paths, force, request, reuseReadingId, undefined, earlierReference);
+          }
           setReference(undefined);
         } else await onRun(file, scope, size, writer, paths, force, request, reuseReadingId);
       } catch (error) {
@@ -270,7 +279,7 @@ export function ReviewPanel(options: Props) {
   const submit = () =>
     scope === 'chapter' || scope === 'sequence'
       ? startReading(file, scope, group.length, scope === 'chapter' ? linkedWriter : undefined, group,
-          undefined, undefined, undefined, extra?.path)
+          undefined, undefined, undefined, extra?.path, extra?.independent ? undefined : extra?.questions)
       : start(() =>
           window.workbench.reviewBatch({
             ...viewScope(project),
@@ -648,7 +657,10 @@ export function ReviewPanel(options: Props) {
                 value={extra?.path ?? ''}
                 onChange={(event) => {
                   const row = optionsBefore.find((item) => item.path === event.target.value);
-                  setReference(row ? { chapter: file, path: row.path, hash: row.hash } : undefined);
+                  setReference(row ? {
+                    chapter: file, path: row.path, hash: row.hash,
+                    questions: comparisonQuestions(latest, file, selected?.hash, project.comments),
+                  } : undefined);
                   setError('');
                 }}
                 entries={[
@@ -663,6 +675,17 @@ export function ReviewPanel(options: Props) {
             </label>
           )}
           {invalidReference && <button onClick={() => setReference(undefined)}>清除对照章</button>}
+          {extra?.questions && !invalidReference && (
+            <label className="review-auto">
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={!extra.independent}
+                onChange={event => setReference({ ...extra, independent: !event.target.checked })}
+              />
+              第二遍一并核对这版的 {extra.questions.pins.length} 条待处理意见
+            </label>
+          )}
           <button className="primary" disabled={busy || unavailable || !valid || invalidReference} onClick={submit}>
             {starting ? (
               <LoaderCircle size={15} className="spin" />
@@ -775,6 +798,7 @@ export function ReviewPanel(options: Props) {
                     ? '。只读参考 ' + visibleRefs.map((f) => fileTitle(f.path)).join('、')
                     : '') +
                   (extra ? '。仅本次在第二遍另对照' + fileTitle(extra.path) + '，不审改对照章' : '') +
+                  (extra?.questions && extra.independent ? '。不带上次的意见，重读完成后原意见移到历史' : '') +
                   (scope === 'chapter' &&
                   (latest?.status === 'running' ? latest.sourceWriterTaskId : linkedWriter)
                     ? '。先独立阅读，再核对资料和本轮写作要求。'

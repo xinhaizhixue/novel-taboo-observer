@@ -10,7 +10,8 @@ import type {
   RecheckTarget,
   ReviewReport,
 } from './types.js';
-import { latestReadingByChapter, isFullReading } from './review-state.js';
+import { latestReadingByChapter, isFullReading, primarySources, revisedBasis } from './review-state.js';
+import { commentNeedsAction } from './comments.js';
 
 const finalStates = new Set(['rejected', 'intentional', 'obsolete', 'resolved']);
 const labels = {
@@ -23,7 +24,7 @@ const labels = {
 export const recheckLabels = labels;
 
 export function recheckLabel(report: ReviewReport, row: RecheckResult) {
-  if (row.result === 'resolved' && report.reusedReadingId &&
+  if (row.result === 'resolved' && (report.reusedReadingId || report.earlierReference) &&
       report.recheckTargets?.some((item) => item.commentId === row.commentId && item.sameDraft))
     return '同稿复核已排除';
   return labels[row.result];
@@ -37,6 +38,47 @@ export function pinRecheck(comment: ObserverComment): RecheckPin {
     version: commentVersion(comment),
     updatedAt: comment.updatedAt,
   };
+}
+
+// The independent first pass never sees these. Only questions that the
+// author can still act on in the latest report belong in a second pass.
+export function comparisonQuestions(
+  report: ReviewReport | undefined,
+  file: string,
+  hash: string | undefined,
+  comments: ObserverComment[],
+): ObserverRunRequest['comparisonQuestions'] {
+  if (!report || !hash || !isFullReading(report) || report.orderChanged || report.sourceRemoved ||
+      revisedBasis(report) || !primarySources(report).some(s => s.filePath === file && s.hash === hash)) return;
+  const ids = new Set(report.commentIds);
+  for (const row of report.rechecks ?? []) {
+    if (row.result === 'partial' || row.result === 'unresolved') ids.add(row.commentId);
+  }
+  const pins = comments.filter(note =>
+    ids.has(note.id) && note.taskId === report.taskId && note.anchor.filePath === file &&
+    note.anchor.snapshotHash === hash && note.status !== 'stale' && commentNeedsAction(note)
+  ).map(pinRecheck).sort((a,b) => a.id.localeCompare(b.id));
+  if (pins.length) return { reportId: report.id, pins };
+}
+
+export function checkedComparisonQuestions(
+  input: ObserverRunRequest, state: Pick<ProjectState, 'reviews' | 'comments'>,
+) {
+  const choice = input.comparisonQuestions;
+  if (choice === undefined) return [];
+  const { filePath, hash } = input.snapshot;
+  const latest = latestReadingByChapter(state.reviews ?? []).get(filePath);
+  const actual = comparisonQuestions(latest, filePath, hash, state.comments);
+  if (!input.earlierReference || input.mode !== 'manual' || input.reviewScope !== 'chapter' ||
+      input.reuseReadingId || input.batchId || input.commentId || input.recheckPins ||
+      !actual || !choice || !Array.isArray(choice.pins) || choice.reportId !== actual.reportId ||
+      choice.pins.length !== actual.pins.length || actual.pins.length > MAX_RECHECKS ||
+      actual.pins.some(({ id, hash, updatedAt, version }, i) => {
+        const seen = choice.pins[i];
+        return seen?.id !== id || seen.hash !== hash || seen.updatedAt !== updatedAt || seen.version !== version;
+      }))
+    throw new Error('本稿待处理的意见已有变化或不适合一并核对，请重新选择对照章。');
+  return actual.pins.map(pin => pin.id);
 }
 
 /** A single author action covers one chapter. Never drop an out-of-date

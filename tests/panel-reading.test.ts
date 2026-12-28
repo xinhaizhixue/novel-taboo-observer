@@ -89,8 +89,9 @@ it('指定前文也校验编辑中的缓冲，仍只把主章交给独立首读'
   const d = await desk();
   const main = d.project.files[2];
   const earlier = d.project.files[0];
+  const choice = { reportId:'verified', pins:[{ id:'note', hash:d.file.hash, version:'v', updatedAt:'1' }] };
   const open = () => d.read(three, 'chapter', 1, undefined, [three], undefined, undefined, undefined,
-    undefined, one);
+    undefined, one, choice);
   d.state.active!.path = one;
   await expect(open()).rejects.toThrow('未保存');
   expect(d.api.runObserver).not.toHaveBeenCalled();
@@ -100,6 +101,9 @@ it('指定前文也校验编辑中的缓冲，仍只把主章交给独立首读'
   await open();
   const request = d.api.runObserver.mock.calls[0][0];
   expect(request.earlierReference).toBe(one);
+  expect(request.comparisonQuestions).toEqual(choice);
+  expect(request.mode).toBe('manual');
+  expect(request.recheckPins).toBeUndefined();
   expect(reviewPins(request)).toEqual({
     expectedHashes: { [three]: d.file.hash },
     referenceHashes: { [one]: earlier.hash, [two]: d.project.files[1].hash },

@@ -14,7 +14,7 @@ import {
 } from './spot-check.js';
 import { bindingMaterial, latestReadingByChapter, readingPaths } from '../../../src/shared/review-state.js';
 import { commentVersion } from '../../../src/shared/comment-decisions.js';
-import { checkedRechecks, reviewTargets } from '../../../src/shared/recheck.js';
+import { checkedComparisonQuestions, checkedRechecks, MAX_RECHECKS, reviewTargets } from '../../../src/shared/recheck.js';
 import { chapterPositions, continuousGroup, excludedChapters } from '../../../src/shared/review-plan.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import { belongsToWork } from '../../../src/shared/work-scope.js';
@@ -61,6 +61,8 @@ export class ReviewInput {
     };
     if (input.lens !== undefined && input.mode !== 'selection') throw new Error('当前试读方式只适用于单章。');
     if (input.recheckPins !== undefined && input.mode !== 'review') throw new Error('只可在复查中选取原意见。');
+    if (input.comparisonQuestions !== undefined && !input.earlierReference)
+      throw new Error('仅在选择对照章时可一并核对本稿的意见。');
     if (
       input.reuseReadingId !== undefined &&
       (typeof input.reuseReadingId !== 'string' ||
@@ -86,7 +88,7 @@ export class ReviewInput {
       )
         throw new Error('连读的章节不再连续、内容不完整或超出上限。请重新选择范围，本次没有调用模型。');
     }
-    const sameDraft = new Set<string>();
+    const sameDraft = new Set(checkedComparisonQuestions(input, state));
     if (input.reuseReadingId) {
       const previous = state.reviews?.find((row) => row.id === input.reuseReadingId);
       const reader = state.agentTasks.find((row) => row.id === previous?.taskId);
@@ -164,6 +166,8 @@ export class ReviewInput {
       // Preserve implicit cross-version targets too. A nonempty explicit
       // list passed directly to reviewTargets would otherwise replace them.
       const ids = new Set([...input.recheckTargets.map((row) => row.commentId), ...sameDraft]);
+      if (input.comparisonQuestions && ids.size > MAX_RECHECKS)
+        throw new Error('待核对的意见超过 ' + MAX_RECHECKS + ' 条。请先处理其中几条，或取消一并核对。');
       input.recheckTargets = reviewTargets(state.comments, bundle.sources, [...ids]).map((row) =>
         sameDraft.has(row.commentId) ? { ...row, sameDraft: true } : row
       );

@@ -1,4 +1,4 @@
-import type { AgentTaskRecord, ProjectState, RecheckPin, ReviewScope, WorkbenchApi } from '../shared/types';
+import type { AgentTaskRecord, ObserverRunRequest, ProjectState, RecheckPin, ReviewScope, WorkbenchApi } from '../shared/types';
 import { viewScope } from '../shared/work-scope';
 import { reviewVersions } from '../shared/review-selection';
 import type { BufferState } from './document-session';
@@ -15,7 +15,8 @@ export type PanelReading = (
   request?: ModelRequest,
   reuseReadingId?: string,
   recheckPins?: RecheckPin[],
-  earlierReference?: string
+  earlierReference?: string,
+  comparisonQuestions?: ObserverRunRequest['comparisonQuestions']
 ) => Promise<AgentTaskRecord | void>;
 
 // A decision made in the review workspace is about the chapter on the card,
@@ -38,7 +39,8 @@ export function panelReader(
     request = new ModelRequest(api),
     reuseReadingId,
     recheckPins,
-    earlierReference
+    earlierReference,
+    comparisonQuestions
   ) => {
     if (!adapter) throw new Error('选定的审阅助手当前不可用，请到设置里重新检测。');
     const versions = reviewVersions(project.files, filePath, reviewScope, reviewPaths, earlierReference);
@@ -81,6 +83,7 @@ export function panelReader(
         reuseReadingId,
         recheckPins,
         earlierReference,
+        comparisonQuestions,
         snapshot,
         reviewScope,
         reviewWindow,

@@ -1,7 +1,7 @@
 import { RecoveryStore } from '../electron/main/recovery.js';
 import { DEFAULT_SETTINGS } from '../src/shared/constants.js';
 import { hashText } from '../electron/main/utils.js';
-import { pinRecheck } from '../src/shared/recheck.js';
+import { comparisonQuestions, pinRecheck } from '../src/shared/recheck.js';
 import { readingFixture } from './reading-fixture';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -15,16 +15,25 @@ const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
-async function setup(invalid = false, hold = false, wrapped = false, issue = false) {
+async function setup(invalid = false, hold = false, wrapped = false, issue = false, third = false) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'two-pass-'));
   roots.push(root);
   const project = new ProjectService('two-pass');
   await project.create({ root: path.join(root, 'novel'), title: '样本', kind: 'novel' });
-  await project.writeFile('manuscript/第一章.md', '门没开。他把信塞进门缝。');
+  const main = third ? 'manuscript/第三章.md' : 'manuscript/第一章.md';
+  if (third) {
+    await project.writeFile('manuscript/第一章.md', '先前的门闩。');
+    await project.writeFile('manuscript/第二章.md', '敲门。');
+  }
+  await project.writeFile(main, '门没开。他把信塞进门缝。');
   await project.writeFile('canon/寄信人.md', '寄信人知道的事实 SECRET_OUTLINE。', undefined, true);
-  const file = await project.readFile('manuscript/第一章.md');
+  const file = await project.readFile(main);
   const calls: AdapterRunOptions[] = [];
   const response: Record<string, unknown> = {};
+  if (third) {
+    const fixture = readingFixture([main],file.hash,file.content);
+    Object.assign(response, { assessments: fixture.assessments, chapterReadings: fixture.chapterReadings });
+  }
   const adapter: AgentAdapter = {
     id: 'claude',
     info: async () => ({
@@ -458,6 +467,62 @@ it.each(['same', 'otherCopy', 'differentChapter', 'missing', 'partial'])(
       expect(report.status).toBe('incomplete');
       expect(report.gaps.join(' ')).toMatch(/改前|差异/);
     }
+  }
+);
+
+it.each(['unresolved', 'resolved', 'missed', 'changed'])(
+  '加读对照章只在第二遍带同稿的待办，意见变动要重新选择 · %s', async answer => {
+    const { project, task, hub, calls, response } = await setup(false, false, false, true, true);
+    await hub.waitForTask(task.id);
+    const state = await project.state();
+    const previous = state.reviews.find(r => r.taskId === task.id)!;
+    expect(previous.status, previous.gaps.join(' ')).toBe('findings');
+    const note = state.comments[0];
+    const old = await project.readFile('manuscript/第一章.md');
+    const near = await project.readFile('manuscript/第二章.md');
+    const file = await project.readFile(note.anchor.filePath);
+    const choice = comparisonQuestions(previous, file.path, file.hash, state.comments);
+    expect(choice?.pins).toEqual([pinRecheck(note)]);
+    calls.length = 0;
+    const input = {
+      adapterId:'claude' as const, mode:'manual' as const, reviewScope:'chapter' as const,
+      snapshot: { ...file, filePath:file.path, id:'third', createdAt:new Date().toISOString(), editorVersion:0 },
+      expectedHashes:{ [file.path]:file.hash },
+      referenceHashes:{ [old.path]:old.hash, [near.path]:near.hash },
+      earlierReference:old.path, comparisonQuestions:choice,
+    };
+    if (answer === 'changed') {
+      await expect(hub.runObserver({ ...input, comparisonQuestions:{reportId:previous.id,pins:[]} }))
+        .rejects.toThrow('重新选择');
+      await expect(hub.runObserver({ ...input, earlierReference:undefined })).rejects.toThrow('对照章');
+      await project.eventStore.append('comment.updated', { ...note, status:'intentional' } as never,'author');
+      await expect(hub.runObserver(input)).rejects.toThrow('重新选择');
+      expect(calls).toHaveLength(0);
+      return;
+    }
+    const fixture = readingFixture([file.path],file.hash,file.content);
+    fixture.assessments!.find(a => a.dimension==='world')!.evidence.push({filePath:old.path,quote:old.content});
+    Object.assign(response,{
+      assessments:fixture.assessments, comments:[],
+      rechecks: answer==='missed' ? [] : [{commentId:note.id,filePath:file.path,quote:file.content,
+        result:answer,reason:'对过前文。'}],
+    });
+    const reader = await hub.runObserver(input);
+    await hub.waitForTask(reader.id);
+    const result = await project.state();
+    const report = result.reviews.find(r=>r.taskId===reader.id)!;
+    expect(calls).toHaveLength(2);
+    expect(calls[0].prompt).not.toContain(note.id);
+    expect(calls[0].prompt).not.toContain(old.content);
+    expect(calls[1].prompt).toContain(note.id);
+    expect(calls[1].prompt).toContain(old.content);
+    expect(calls[1].prompt).toContain('"sameDraft":true');
+    expect(report.recheckTargets).toMatchObject([{commentId:note.id,sameDraft:true}]);
+    expect(report.status,report.gaps.join(' ')).toBe(answer==='missed' ? 'incomplete' :
+      answer==='resolved' ? 'clear' : 'findings');
+    const current = result.comments.find(c=>c.id===note.id)!;
+    expect(current.version).toBe(answer==='missed' ? 'needs-review' : answer==='resolved' ? 'historical' : 'current');
+    if (answer==='resolved') expect(current.messages.at(-1)?.body).toContain('同稿复核已排除');
   }
 );
 

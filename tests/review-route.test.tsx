@@ -138,6 +138,29 @@ it.each([true, false])('历史由报告决定，同稿早期意见与改稿前�
   expect(label).toContain(same ? '同稿早期意见' : '来自旧稿');
   expect(container.querySelector('.comment-actions')).toBeNull();
 });
+it.each([true,false])('另选前文时可以把同稿问题交给第二遍，不带邻章意见或作者拒绝的项 · %s', async carry => {
+  const notes = [row(1),row(2,'rejected'),row(3)];
+  for (const note of notes) note.taskId = 'reader';
+  notes[0].anchor.filePath = second;
+  notes[1].anchor.filePath = second;
+  const p = create(notes);
+  p.files.unshift({ ...p.files[0], path:'manuscript/开头.md' });
+  await render(p);
+  await click('[aria-label="另对照一章"]');
+  await click('[role=option]', '开头');
+  const label = Array.from(container.querySelectorAll('label')).find(el =>
+    el.textContent?.includes('第二遍一并核对这版的 1 条待处理意见'));
+  const box = label?.querySelector('input')!;
+  expect(box.checked).toBe(true);
+  if (!carry) {
+    await act(async()=>box.click());
+    expect(container.textContent).toContain('原意见移到历史');
+  }
+  await click('.review-compose button.primary');
+  expect(run.mock.lastCall?.[9]).toBe('manuscript/开头.md');
+  if (carry) expect(run.mock.lastCall?.[10]).toMatchObject({reportId:'report',pins:[{id:'c-1'}]});
+  else expect(run.mock.lastCall?.[10]).toBeUndefined();
+});
 it('手动精读可只在本次另选较早章节，换章后不继承，普通精读仍用原先范围', async () => {
   const p = create([]);
   const earlier = 'manuscript/开头.md';

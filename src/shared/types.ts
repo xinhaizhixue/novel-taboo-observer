@@ -794,6 +794,8 @@ export interface ObserverRunRequest {
   reviewPaths?: string[];
   /** One earlier chapter, chosen explicitly for the contextual pass only. */
   earlierReference?: string;
+  /** Open questions visible when the author added an earlier chapter. No prose from the client. */
+  comparisonQuestions?: { reportId: string; pins: RecheckPin[] };
   batchId?: string;
   batchPlan?: ReviewGrouping;
   projectRoot?: string;
