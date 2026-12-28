@@ -41,6 +41,7 @@ export function Delivery({
   run,
   options,
   review,
+  comparison,
   busy,
   index,
   showSource,
@@ -50,6 +51,7 @@ export function Delivery({
   run: AgentTaskRecord;
   options: ReviewCardOptions;
   review: (path: string) => void;
+  comparison?: { chapter: string; path: string; invalid: boolean };
   busy: boolean;
 }) {
   const { chapterLabel } = useFileNames();
@@ -59,6 +61,7 @@ export function Delivery({
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const { pending } = state;
+  const paired = comparison && comparison.chapter === pending[0] ? comparison : undefined;
   const preview = run.objective.length > 100 && !confirm ? previewEnds(run.objective) : undefined;
   const signature = JSON.stringify([
     state.hashes,
@@ -129,9 +132,11 @@ export function Delivery({
         )}
         {run.deliveryHashes && <button onClick={() => onCompare(run)}>比较本轮改动</button>}
         {state.canDecide && !!pending.length && (
-          <button disabled={busy} onClick={() => review(pending[0])}>
+          <button disabled={busy || paired?.invalid} onClick={() => review(pending[0])}>
             {state.basisChanged ? '按新资料核对' : state.read ? '核对本轮要求' : '复查'}{' '}
-            {chapterLabel(pending[0])} · 最多调用 2 次
+            {chapterLabel(pending[0])}
+            {paired?.invalid ? ' · 请更换或清除对照章' :
+              (paired ? ' · 另对照' + chapterLabel(paired.path) : '') + ' · 最多调用 2 次'}
           </button>
         )}
         {state.canDecide && !confirm && (

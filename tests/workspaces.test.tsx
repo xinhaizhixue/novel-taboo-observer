@@ -2971,6 +2971,40 @@ it('首页与助手按同一次任务显示二次复核、联合章名和缺口�
  expect(heads[1]).not.toContain('已交付');
 });
 
+it.each(['对照','换稿','排除'])('手改后在交付卡同时核对本轮要求与另选的前文 · %s',async variant=>{
+ const state=project(),paths=[filePath,'manuscript/二.md','manuscript/三.md'];
+ const main=paths[2];
+ state.files=paths.map(path=>({...state.files[0],path,hash:'current',bodyCharacters:30}));
+ state.tasks=[{...state.tasks[0],id:'t',latestRunId:'r',links:[main]}];
+ state.agentTasks=[{...state.agentTasks[1],id:'r',creativeTaskId:'t',changedFiles:[main],deliveryHashes:{[main]:'before'},
+   materialChoices:variant==='排除'?[{kind:'manuscript',source:filePath,included:false} as never]:[]}];
+ state.reviews=[readingFixture([main])];
+ const onRun=vi.fn();
+ const draw=()=>act(async()=>root.render(createElement(ReviewPanel,{project:{...state},currentFile:main,
+   agents:[{id:'codex',available:true,name:'测试'}],settings:DEFAULT_SETTINGS,actions:{},adapter:'codex',onRefresh:vi.fn(),onRun} as never)));
+ await draw();
+ const card=()=>[...host.querySelectorAll<HTMLButtonElement>('.delivery-actions button')].find(b=>b.textContent?.includes('核对本轮要求'))!;
+ expect(card().textContent).not.toContain('另对照');
+ await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="另对照一章"]')!.click());
+ const option=[...host.querySelectorAll<HTMLButtonElement>('[role=option]')].find(b=>b.textContent==='一');
+ await act(async()=>option!.click());
+ if(variant==='换稿'){
+   state.files=state.files.map(row=>row.path===filePath?{...row,hash:'later'}:row);
+   await draw();
+ }
+ if(variant!=='对照'){
+   expect(card().disabled).toBe(true);
+   expect(card().textContent).toContain('清除对照章');
+   expect(onRun).not.toHaveBeenCalled();
+   return;
+ }
+ expect(card().textContent).toContain('另对照一');
+ await act(async()=>card().click());
+ expect(onRun).toHaveBeenCalledTimes(1);
+ expect(onRun).toHaveBeenCalledWith(main,'chapter',1,'r',[main],undefined,expect.anything(),undefined,undefined,filePath);
+ expect(host.querySelector('[aria-label="另对照一章"]')?.textContent).toContain('不添加');
+});
+
 it('交付只把当前章放在审改首屏，不截掉最后一条要求，作者对照与重新调用明确分开',async()=>{
  const state=project(),paths=[filePath,'manuscript/二.md','manuscript/三.md'];
  state.files=paths.map(path=>({...state.files[0],path}));

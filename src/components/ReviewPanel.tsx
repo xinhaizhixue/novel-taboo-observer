@@ -443,7 +443,15 @@ export function ReviewPanel(options: Props) {
       options={options}
       run={run}
       busy={busy}
-      review={(path) => void startReading(path, 'chapter', 1, run.id, [path])}
+      comparison={extra && {
+        chapter: file, path: extra.path, invalid: invalidReference || excludedChapters(run).has(extra.path),
+      }}
+      review={(path) => {
+        const paired = path === file ? extra : undefined;
+        if (paired && (invalidReference || excludedChapters(run).has(paired.path))) return;
+        void startReading(path, 'chapter', 1, run.id, [path], undefined, undefined, undefined,
+          paired?.path, paired?.independent ? undefined : paired?.questions);
+      }}
     />
   );
   const candidate = index.latest.get(file);
