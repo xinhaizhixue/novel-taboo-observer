@@ -29,6 +29,55 @@ afterEach(async () => {
   localStorage.clear();
 });
 
+it('从报告自己改原句，已保存的新稿可直接复查，保留原意见与返回路径', async () => {
+  const {api,write,state,paths,material}=await fixture(2,0,1);
+  const path=paths[1],note=state.comments[0],report=readingFixture([path],'fixture-1','单元测试');
+  report.status='findings';
+  report.commentIds=[note.id];
+  state.reviews=[report];
+  state.comments=[{...note,taskId:report.taskId,status:'accepted',version:'current',
+    anchor:{...note.anchor,filePath:path,quote:'单元测试',start:0,end:4,snapshotHash:'fixture-1'}}];
+  const content='新稿'+material.slice(4);
+  const {createHash}=await import('node:crypto');
+  const hash=createHash('sha256').update(content).digest('hex');
+  let changed=false;
+  write.mockImplementation(async request=>{
+    changed=true;
+    return {path,content:request.content,hash,size:content.length,modifiedAt:'2'};
+  });
+  api.syncProject=vi.fn(async()=>({state:changed?{...state,
+    files:state.files.map(file=>file.path===path?{...file,hash}:file),
+    comments:[{...state.comments[0],version:'needs-review' as const}],
+    reviews:[{...report,stale:true}]}:state,version:changed?'fresh':'old'}));
+  vi.mocked(api.runObserver).mockResolvedValue({id:'again',role:'observer',state:'running'} as AgentTaskRecord);
+  vi.spyOn(api,'listAgents').mockResolvedValue([{id:'codex',name:'Codex',available:true} as never]);
+  await act(async()=>root.render(<App />));
+  await clickAt('.rail nav button','审改');
+  await clickAt('[data-comment] button','我来改');
+  const nav=()=>host.querySelector('.chapter-nav')?.textContent;
+  expect(nav()).toContain('返回审阅处');
+  expect(nav()).not.toContain('复查刚改');
+  const view=editor();
+  await act(async()=>view.dispatch({changes:{from:0,to:4,insert:'新稿'},userEvent:'input.type'}));
+  expect(nav()).not.toContain('复查刚改');
+  await key(view.contentDOM,'s',{metaKey:true});
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(nav()).not.toContain('复查刚改');
+  vi.mocked(api.readFile).mockResolvedValue({path,content,hash,size:content.length,modifiedAt:'2'});
+  // The filesystem watcher and window focus both refresh the on-disk opinion.
+  await act(async()=>{window.dispatchEvent(new Event('focus'))});
+  expect(nav()).toContain('返回审阅处');
+  expect(nav()).toContain('复查刚改的一处');
+  expect(api.runObserver).not.toHaveBeenCalled();
+  await clickAt('.chapter-nav button','复查刚改的一处 · 最多 2 次');
+  await act(async()=>{await new Promise(r=>setTimeout(r,20))});
+  expect(api.runObserver).toHaveBeenCalledTimes(1);
+  expect(api.runObserver).toHaveBeenCalledWith(expect.objectContaining({
+    mode:'review',snapshot:expect.objectContaining({filePath:path,hash,content}),
+    recheckPins:[expect.objectContaining({id:note.id,hash:'fixture-1'})],
+  }));
+});
+
 async function fixture(count = 3, runs = 30, comments = 12) {
   const demo = createBrowserWorkbench();
   const state: ProjectState = await demo.openProject('test');

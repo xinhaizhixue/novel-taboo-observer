@@ -59,7 +59,7 @@ export interface CommentActions {
   explaining?: string;
   explanationFailure?: { id: string; error: string };
   onCancelExplanation?(): Promise<void>;
-  onSelect(comment: ObserverComment, origin?: ReviewVisit): void;
+  onSelect(comment: ObserverComment, origin?: ReviewVisit, manual?: true): void;
   onRecheck?(comments: ObserverComment[]): Promise<void>;
   recheckTime?: string;
   onFeedback(comment: ObserverComment, action: Feedback, reason?: string): Promise<ObserverComment | void>;
@@ -154,6 +154,7 @@ export function CommentList({
   }, [resume]);
   const visit = (row: ObserverComment, control: FeedbackPosition['control']) => {
     if (onVisit) onVisit(row, { id: row.id, control, limits, choices: chosen });
+    else if (control === 'locate' && row.status === 'accepted') onSelect(row, undefined, true);
     else onSelect(row);
   };
   const corroboration = (row: ObserverComment) => {

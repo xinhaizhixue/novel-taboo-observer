@@ -31,6 +31,7 @@ import { directionMemo, nextScene, type DirectionExcerpt } from './shared/direct
 import { prepareTaskAction } from './lib/agent-task';
 import { CommentsPanel, type CommentActions } from './components/CommentsPanel';
 import { pinRecheck,revisionPlan } from './shared/recheck';
+import { beginChange,changedNote,type ManualChange } from './lib/manual-recheck';
 import { recentReadingTime } from './shared/review-policy';
 import {useDraftProtection} from './lib/use-draft-protection';
 import { PassageInquiry } from './components/PassageInquiry';
@@ -168,7 +169,7 @@ export default function App() {
     });
     return ()=>cancelAnimationFrame(frame);
   },[restorePoint,buffer?.path,view]);
-  const [commentTarget,setCommentTarget] = useState<{id:string;nonce:number;resume?:FeedbackPosition}>();
+  const [commentTarget,setCommentTarget] = useState<{id:string;nonce:number;resume?:FeedbackPosition;manual?:ManualChange}>();
   const [documents] = useState(() => new DocumentSession(api, setBuffer, (error) => setNotice({ kind: 'error', text: errorMessage(error), unsaved:error instanceof DraftProtectionError })));
   const setLocate=useEditorLocation(documents,editorRef,view==='editor'||view==='planning',setNotice);
   const [syncError,setSyncError]=useState('');
@@ -804,9 +805,11 @@ export default function App() {
     const passage=await selectedText();
     if(passage)openAgent('writer','',undefined,{mode,writePaths:[passage.filePath],passage});
   };
+  const selfEdited = !observerRunning && !switching && !writerOwnsCurrentBuffer &&
+    changedNote(commentTarget?.manual,buffer,comments);
   const commentActions: CommentActions = {
     explaining,explanationFailure, onCancelExplanation:cancelObserver,
-    onSelect: async (comment, origin) => {
+    onSelect: async (comment, origin, manual) => {
       const epoch = projectSession.epoch;
       const editorPath=documents.current?.path;
       const target = comment.anchor;
@@ -818,7 +821,8 @@ export default function App() {
         setStoryReturn(undefined);
         setEvidenceReturn({ ...origin, filePath: target.filePath,editorPath });
       }
-      setRightOpen(true); setRightTab('comments'); setCommentTarget({id:comment.id,nonce:Date.now()});
+      setRightOpen(true); setRightTab('comments');
+      setCommentTarget({id:comment.id,nonce:Date.now(),manual:beginChange(comment,current,origin,manual)});
       setLocate(commentLocation(target,current,comment.pastRecheck?.quote).location);
     },
     recheckTime,
@@ -947,6 +951,11 @@ export default function App() {
           onCompare={lastChange?()=>setComparison(lastChange):undefined} onSelection={selectForWriter} onAssist={()=>selectNavigation('agents')}
           onBackToStory={storyReturn&&storyReturn.filePath===buffer?.path?()=>selectNavigation('story',true):undefined}
           onBackToReview={evidenceReturn&&evidenceReturn.filePath===buffer?.path?()=>void returnFromEvidence(evidenceReturn):undefined}
+          manualRecheck={selfEdited ? { summary:selfEdited.summary, run:()=>{
+            if(!buffer || documents.current?.diskHash!==buffer.diskHash || !projectSession.owns(project) ||
+              projectSession.switching || changedNote(commentTarget?.manual,documents.current,comments)!==selfEdited)return;
+            void analyze('review',[pinRecheck(selfEdited)]);
+          }}:undefined}
           onNew={()=>createFile('manuscript')} onComments={()=>selectNavigation('comments')} onReturn={goBack} comments={buffer && !buffer.conflict && buffer.content===buffer.savedContent ? activeComments.filter(comment => comment.anchor.snapshotHash===buffer.diskHash) : []} files={project.files} preview={preview} focusMode={focusMode} readOnly={switching || writerOwnsCurrentBuffer} onOpen={openFile} onChange={updateContent}
           onComposition={active=>{
             if(!buffer)return;

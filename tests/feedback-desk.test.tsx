@@ -168,7 +168,7 @@ it('采纳后从评论自己动手改，旧稿对照只放在选中的那条旁�
   expect(container.querySelectorAll('.comment-current')).toHaveLength(1);
   expect(container.querySelector('.highlighted .comment-current')?.textContent).toContain('刚改的这一句。');
   await click('我来改');
-  expect(actions.onSelect).toHaveBeenCalledWith(first);
+  expect(actions.onSelect).toHaveBeenCalledWith(first, undefined, true);
   await show(other.id, '');
   expect(container.querySelector('.highlighted .comment-current')?.textContent).toContain('已无内容');
   expect(container.textContent).not.toContain('刚改的这一句。');

@@ -64,6 +64,7 @@ interface Props {
   onSelection(mode: WritingMode): void;
   onReturn?: () => void;
   onBackToReview?: () => void;
+  manualRecheck?: { summary: string; run(): void };
   onBackToStory?: () => void;
 }
 
@@ -438,6 +439,12 @@ export function EditorWorkspace(props: Props) {
       )}
       {!focusMode && (
         <div className="chapter-nav">
+          {props.manualRecheck && !props.readOnly && (
+            <button title={props.manualRecheck.summary + '。按已保存的正文精读本章，核对这条意见。'}
+              onClick={props.manualRecheck.run}>
+              复查刚改的一处 · 最多 2 次
+            </button>
+          )}
           {props.onBackToReview && <button onClick={props.onBackToReview}>返回审阅处</button>}
           {props.onBackToStory && <button onClick={props.onBackToStory}>返回故事记录</button>}
           {props.onReturn && <button onClick={props.onReturn}>返回停笔处</button>}
