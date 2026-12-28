@@ -288,13 +288,13 @@ export function ReviewEvidence({
       )}
       {!!report.quoteNormalizations?.length && (
         <Disclosure keepMounted label={<>引用格式核对（{report.quoteNormalizations.length}处）</>}>
-          <p>已去除外层展示引号，内部文字与送审时的原稿逐字匹配。</p>
+          <p>已核对外层引号或首尾空格，保留的文字与送审时的原稿逐字匹配。</p>
           {report.quoteNormalizations.map((item, i) => (
             <article key={i}>
               <b>
                 {item.phase === 'reading' ? '初读' : '复核'} · {fileTitle(item.filePath)}
               </b>
-              <p>原始引句　{item.originalQuote}</p>
+              <p>原始引句　<span style={{ whiteSpace: 'pre-wrap' }}>「{item.originalQuote}」</span></p>
               {ref('normalization-' + i, item)}
             </article>
           ))}

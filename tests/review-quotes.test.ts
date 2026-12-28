@@ -1,13 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeReviewQuotes } from '../electron/main/review-quotes.js';
 import { dialogueGaps } from '../electron/main/review-dialogue.js';
+import { resolutionGaps } from '../electron/main/cold-resolutions.js';
 
 const sources = [
   { filePath: 'manuscript/第1章.md', content: '她说：“请把水杯放在桌上，等风停了再走。”\n他推开了门。' },
   { filePath: 'manuscript/第2章.md', content: '院里的灯灭了。' }
 ];
 
-describe('审阅引用的展示引号', () => {
+describe('审阅引用的格式核对', () => {
+  it('前文已交代的疑点不能被一条旁证末尾多出的展示空格挡住，留原句和版次', () => {
+    const quote = '院里的灯灭了。';
+    const filePath = sources[1].filePath;
+    const reading = { readings: [{ filePath, quote, understanding: '院里的动静',
+      frictions: [{ quote, difficulty: '哪里传来的声音', suggestion: '看看前文' }],
+      sceneTrace: [{windowIndex:1,quote,placeAndPeople:'院里',immediateGoal:'找灯',actionAndResult:'灯灭',
+        bridge:'开门后',clarity:'unclear' as const,readerQuestion:'之前的门是谁开的？'}] }] };
+    const answers = [{ filePath, quote, decision:'dismiss', reason:'他先推开了门。', evidence:[
+      { filePath: sources[0].filePath, quote:'他推开了门。' },
+      { filePath, quote: quote+' ' },
+    ] }];
+    const pages = new Map(sources.map(s => [s.filePath, s.content]));
+    expect(resolutionGaps(reading, answers, pages, [], false)).toHaveLength(2);
+    const {value,normalizations} = normalizeReviewQuotes(answers,sources,'context');
+    expect(resolutionGaps(reading,value,pages,[],false)).toEqual([]);
+    expect(answers[0].evidence[1].quote).toBe(quote+' ');
+    expect(normalizations).toEqual([{filePath,quote,originalQuote:quote+' ',phase:'context'}]);
+    expect(normalizeReviewQuotes(value,sources,'context').normalizations).toEqual([]);
+  });
+  it('边缘空格仅在同章唯一可见时处理，不移除原稿的空格、内部空白、换行或引号', () => {
+    const filePath = sources[1].filePath;
+    const handle = (content:string, quote:string) =>
+      normalizeReviewQuotes({filePath,quote},[{filePath,content}],'reading');
+    const s = '“门开了。”';
+    expect(handle(s,' '+s+'　').value.quote).toBe(s);
+    for(const [text,quote] of [[s+' ',s+' '],[s+s,s+' '],['<!--'+s+'-->',s+' '],[s,s+'\n'],
+      [s,'门 开了。 '],[s,'“门关了。” '],['门开了。','“门开了。” '],[s,' ']]) {
+      expect(handle(text,quote)).toEqual({value:{filePath,quote},normalizations:[]});
+    }
+  });
   it('跨章引句只按前一份已读原文剥展示引号，变动记在真正引用的章上', () => {
     const check = {filePath:sources[1].filePath,quote:'院里的灯灭了。',basis:'previous-chapter',priorEvidence:'“他推开了门。”'};
     const parsed = normalizeReviewQuotes(check, sources, 'reading');

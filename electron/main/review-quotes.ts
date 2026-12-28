@@ -1,7 +1,8 @@
 import type { AnalysisSnapshot, ReviewQuoteNormalization } from '../../src/shared/types.js';
 import { previousReading } from '../../src/shared/dialogue.js';
+import { visibleQuote } from '../../src/shared/manuscript.js';
 
-/** Strip presentation delimiters only when the inner text is an exact source substring. */
+/** Remove one layer of presentation only. Never edit the source or join fragments. */
 export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapshot, 'filePath' | 'content' | 'referenceOnly'>[], phase: ReviewQuoteNormalization['phase']) {
   const normalizations: ReviewQuoteNormalization[] = [];
   const pairs = [['“', '”'], ['‘', '’'], ['"', '"'], ["'", "'"]];
@@ -22,6 +23,16 @@ export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapsho
     for (const [field, chapter] of fields) {
       const original = row[field];
       if (typeof original !== 'string' || !original.trim() || chapter.content.includes(original)) continue;
+      // A stray space in a secondary citation can otherwise invalidate an
+      // entire resolution. Never guess which occurrence the reader saw.
+      const bare = original.replace(/^[ \u3000]+|[ \u3000]+$/gu, '');
+      if (bare !== original) {
+        if (visibleQuote(chapter.content, bare) && chapter.content.indexOf(bare) === chapter.content.lastIndexOf(bare)) {
+          result[field] = bare;
+          normalizations.push({ filePath: chapter.filePath, originalQuote: original, quote: bare, phase });
+        }
+        continue;
+      }
       for (const [open, close] of pairs) {
         if (!original.startsWith(open) || !original.endsWith(close)) continue;
         const inner = original.slice(open.length, -close.length);
