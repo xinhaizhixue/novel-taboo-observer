@@ -1081,6 +1081,60 @@ async function chooseForQuestion(label:string, text:string) {
 }
 const blockedAsk=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==='发给搭档')?.disabled;
 const draftChapters=['manuscript/旧址.md','manuscript/新家.md'];
+it('搭档未能回答时，保留问题、正文版本以及不附旧讨论的选择，等作者主动重试',async()=>{
+  const {api,props}=fixture();
+  const path=draftChapters[0],hash='4'.repeat(64);
+  const shelf={chapters:[path],read:async()=>({path,hash,content:'走出去。'})};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await put(room,'前几天说的事。');await click('发给搭档');
+  await chooseForQuestion('给搭档读本部正文','旧址');
+  await put(room,'接着呢？');await click('从正文重新想');
+  const current=await api.read(homeScope);
+  vi.mocked(api.change).mockResolvedValueOnce({...current,turns:[...current.turns,
+    {id:'x',angle:'talk',author:'接着呢？',at:'x',problem:'已停止。'}]});
+  await click('发给搭档');
+  expect(value()).toBe('接着呢？');
+  expect(api.change).toHaveBeenCalledTimes(2);
+  expect(blockedAsk()).toBe(false);
+  await click('发给搭档');
+  const sent=vi.mocked(api.change).mock.calls;
+  expect(sent[2][2]).toEqual(sent[1][2]);
+  expect(sent[2][2]).toMatchObject({pages:[{path,hash}],fromPages:true});
+  expect(value()).toBe('');
+});
+it('从正文重新想只管选中那一轮，关窗未发的问题不会悄悄改回去',async()=>{
+  const {api,props}=fixture();
+  const pages=draftChapters.map(path=>({path,hash:'5'.repeat(64),content:'有人收拾店面。'}));
+  const shelf={chapters:draftChapters,read:async(path:string)=>pages.find(x=>x.path===path)!};
+  const render=()=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await render();
+  await put(room,'我想让她去上学');await click('发给搭档');
+  await chooseForQuestion('给搭档读本部正文','旧址');
+  await put(room,'那接下来呢？');
+  await click('从正文重新想');
+  const preview=()=>document.querySelector('.idea-compose .idea-preview')!.textContent;
+  expect(preview()).not.toContain('让她去上学');
+  expect(document.body.textContent).toContain('不带旧讨论');
+  await click('移除');
+  expect(blockedAsk()).toBe(true);
+  expect(document.body.textContent).toContain('请先选好正文');
+  await click('恢复旧讨论');
+  expect(blockedAsk()).toBe(false);
+  expect(preview()).toContain('让她去上学');
+  await chooseForQuestion('给搭档读本部正文','旧址');
+  await click('从正文重新想');
+  await act(async()=>root.render(null));await render();
+  expect(blockedAsk()).toBe(true);
+  await click('核对版本并放回选读');
+  expect(preview()).not.toContain('让她去上学');
+  await click('发给搭档');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,'new',expect.objectContaining({
+    author:'那接下来呢？',fromPages:true,pages:[{path:draftChapters[0],hash:'5'.repeat(64)}],
+  }));
+  expect(preview()).toContain('让她去上学');
+  await put(room,'往下呢？');await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[2][2]).not.toHaveProperty('fromPages');
+});
 it('按问题找章只在本机预览，不能替作者选中、提交或沿用已变化的稿件',async()=>{
   const {props,api}=fixture();
   const path=draftChapters[0],hash='a'.repeat(64);

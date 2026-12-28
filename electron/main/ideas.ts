@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  angles, letterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
+  angles, fromPagesVersion, letterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
   marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
@@ -47,6 +47,7 @@ const action = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(angles)),
     tryPin: markId.optional(),
+    fromPages: z.literal(true).optional(),
     pages: z.array(page).min(1).max(pageCount).optional(),
     direction:direction.optional(),
     ...assistant,
@@ -185,6 +186,9 @@ export class IdeaStore {
           const doubt = a.type === 'probe' ? latestDoubt(book) : undefined;
           if (a.type === 'probe' && (doubt?.turn !== a.turn || doubt.basis !== a.basis))
             throw Error('这条疑问或走法已经改变或停用，请回到讨论核对。');
+          const fresh = a.type==='ask' && a.fromPages;
+          if (a.type==='ask' && fresh && (!a.pages?.length || a.tryPin || a.direction || a.angle==='learn'))
+            throw Error('请选好正文，不带其他走法或试笔，才能从正文重新想。');
           const aside = a.type === 'ask' && a.tryPin ? tryOneIdea(book, a.tryPin) : undefined;
           if (aside && a.type === 'ask' && (a.pages || a.direction))
             throw Error('单独推演只看标记，不再附带正文或其他走法。');
@@ -208,7 +212,9 @@ export class IdeaStore {
             ...(a.type === 'crossread' && {excerpts:a.excerpts}),
           };
           const prompt = doubt ? probePrompt(book, doubt.text, doubt.basis) : lines ? crossReadPrompt(lines,t.author) :
-            letter?.prompt ?? practice?.prompt ?? ideaPrompt(book, t.author, t.angle, pages, route?.text, aside?.text);
+            letter?.prompt ?? practice?.prompt ?? ideaPrompt(book, t.author, t.angle, {
+              pages, direction:route?.text, aside:aside?.text, fromPages:fresh,
+            });
           if (aside) t.aside = {pinId:aside.source.id, turnId:aside.source.turn, hash:hashText(aside.text)};
           if (route) {
             const {proposalId,routeId,text}=route;
@@ -226,7 +232,7 @@ export class IdeaStore {
                 stage: doubt ? '再想一步' : lines ? '原句对读' : letter ? '单章试读' : angles[t.angle],
                 version: doubt?.basis === 'path' ? pathCheckVersion : doubt ? probeVersion :
                   lines ? 'story-excerpts-2' : letter ? letterVersion : practice ? practiceVersion :
-                  aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-4' : ideaVersion,
+                  fresh ? fromPagesVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-4' : ideaVersion,
                 schema: letter?.schema ?? practice?.schema ?? ideaSchema, prompt,
               },
               raw => {

@@ -243,6 +243,36 @@ function mark(t:IdeaTurn,overrides:Partial<Bookmark>={}):Bookmark{
   return {id:'',turn:t.id,quote:'街角那把伞',source:'reply',kind:'love',reason:'留着悬念',scope:'book',person:'',paused:false,...overrides};
 }
 
+it('只让搭档从正文重新想一次，留下已定和拒绝的原话，不带猜想、一次、暂停或旧讨论',async()=>{
+  const {store,calls}=await fixture(async()=>calls.length===1?json:JSON.stringify({reply:'她真的会走吗？',clues:[]}));
+  let book=await store.change(one,'',ask);
+  const source=book.turns[0];
+  for(const p of [
+    mark(source,{quote:'街角',kind:'keep',reason:'作者肯定的地方'}),
+    mark(source,{quote:'那把伞',kind:'avoid',reason:'已经让人用过'}),
+    mark(source,{quote:'要不要',kind:'love',reason:'还没拿准'}),
+    mark(source,{quote:'给他',kind:'avoid',scope:'once',reason:'只管下一稿'}),
+    mark(source,{quote:'有人在等',kind:'keep',paused:true,reason:'先不要讲'}),
+  ])book=await store.change(one,book.revision,{type:'mark',pin:p});
+  const path='manuscript/出门.md',s='他转了个身。',hash=hashText(s);
+  const read=async()=>({path,content:s,hash});
+  const req={...ask,pages:[{path,hash}],author:'接下来呢？',fromPages:true};
+  for(const extra of [{pages:undefined},{angle:'learn'},{tryPin:book.pins[0].id}])
+    await expect(store.change(one,book.revision,{...req,...extra},read)).rejects.toThrow();
+  expect(calls).toHaveLength(1);
+  const fresh=await store.change(one,book.revision,req,read);
+  expect(calls[1].prompt).toContain('街角\n作者的分寸或理由　作者肯定的地方');
+  expect(calls[1].prompt).toContain('那把伞\n作者的分寸或理由　已经让人用过');
+  expect(calls[1].prompt).toContain(s);
+  expect(calls[1].prompt).toContain(req.author);
+  expect(calls[1].prompt).not.toMatch(/一开始只有|要不要给他|有人在等|店员|还没拿准|只管下一稿|先不要讲/);
+  expect(fresh.turns.at(-1)?.receipt?.promptVersion).toBe('story-from-pages-1');
+  expect(fresh.pins).toEqual(book.pins);
+  await store.change(one,fresh.revision,{...ask,author:'我们再想想。'});
+  expect(calls[2].prompt).toContain(ask.author);
+  expect(calls[2].prompt).toContain('她真的会走吗？');
+  expect(calls[2].prompt).not.toContain(s);
+});
 it('沿上轮疑问推演只取本轮可见的摘记。不是作者的新决定，原文、不相干的线索和输入框不重发',async()=>{
   const gap='旁人把柜台搬到门外以后，她还有必要排队吗？';
   const {store,calls,adapter,base}=await fixture(async()=>calls.length===1

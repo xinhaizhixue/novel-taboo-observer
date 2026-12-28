@@ -20,7 +20,7 @@ import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnRe
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
-  angles, ways, ideaPacket, defaultScene, planningRequest, isLetter, isPractice, latestDoubt, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
+  angles, ways, ideaPacket, discussionMaterial, defaultScene, planningRequest, isLetter, isPractice, latestDoubt, type Bookmark, type IdeaAction, type IdeaAngle, type IdeaMode,
   type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
@@ -78,7 +78,8 @@ export function IdeaRoom(props: Props) {
   const [book,set] = useState<IdeaState>();
   const [home,leave] = useState(()=>homeIdea(scope));
   const [question,setQuestion] = useState(()=>openQuestion(savedText(key), study ? undefined : props.direction, tryMiddle));
-  const {input, angle, direction, pages, resume, checkRoute, broken} = question;
+  const {input, angle, direction, pages, resume, checkRoute, broken, fromPages} = question;
+  const canStartFresh = !study && !!props.shelf && !!pages.length && !direction && angle!=='learn';
   const [putAside, dismissPractice] = useState(false);
   const fromEditor = !study && props.practice !== undefined;
   const practiceInput = fromEditor && props.practice
@@ -223,8 +224,8 @@ export function IdeaRoom(props: Props) {
         view('talk');
       } else if(action.type==='listen'){
         if(next.turns.at(-1)?.answer)selectPages([]);
-      } else if(action.type==='ask' && !action.tryPin){
-        edit({input:'', pages:[], resume:[], direction:undefined, checkRoute:false, angle:direction ? 'talk' : angle});
+      } else if(action.type==='ask' && !action.tryPin && next.turns.at(-1)?.answer){
+        edit({input:'', pages:[], resume:[], fromPages:undefined, direction:undefined, checkRoute:false, angle:direction ? 'talk' : angle});
       }
       return true;
     } catch(e){
@@ -394,18 +395,25 @@ export function IdeaRoom(props: Props) {
             <Choose<IdeaAngle> title="这次怎么聊" options={angles} value={angle} set={angle=>edit({angle})}/>
             {!fromEditor && props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
-            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || !input.trim() || input.length>6000} onClick={()=>void submit({
+            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || (fromPages && !canStartFresh) || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
+              ...(fromPages && {fromPages:true}),
               ...(direction ? {direction} : {}),
               ...(pages.length ? {pages:pages.map(({path,hash})=>({path,hash}))} : {}),
             })}>
               <SendHorizonal size={16}/> 发给搭档
             </button>
           </div>
+          {(fromPages || (canStartFresh && book.turns.length>0)) && <div className="idea-row">
+            <button type="button" aria-pressed={!!fromPages}
+              onClick={()=>edit({fromPages:fromPages?undefined:true})}>{fromPages?'恢复旧讨论':'从正文重新想'}</button>
+            <small>{fromPages?'本轮不带旧讨论，只带你的问题、选读正文和可用的“已定”“这条不走”标记。下次正常接着聊。':'想听一个没看过旧设想的回答？'}</small>
+            {fromPages && !canStartFresh && <small role="status">请先选好正文，不带其他走法或试笔。也可以恢复旧讨论。</small>}
+          </div>}
           <small>一次发送用一次 Codex 请求。可在下方核对随问题带上的讨论和标记。{direction ? '另附这条走法。' : ''}{pages.length ? '另附这次选读的正文。' : ''}不会自行查书或修改正文。</small>
           <IdeaPreview title="核对这次带的讨论和标记"
             hint={'Codex CLI · '+(model || '默认模型')+' · '+(effort==='high'?'深入':'适中')+'。本轮输入、另选的走法和正文请在各自位置核对。'}
-            {...previewDiscussion(book,input.trim())}/>
+            {...previewDiscussion(book,input.trim(),fromPages)}/>
         </fieldset>
       </>}
       {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
@@ -492,9 +500,9 @@ export function IdeaRoom(props: Props) {
   </Modal>;
 }
 
-function previewDiscussion(book: IdeaState, question: string) {
+function previewDiscussion(book: IdeaState, question: string, fromPages=false) {
   try {
-    const p=ideaPacket(book,'traces',false,undefined,question);
+    const p=discussionMaterial(book,question,fromPages);
     return { text: p.text, empty:'这次没有附上旧讨论或标记。', omitted:p.omitted, shortened:p.shortened };
   } catch(e) { return { text:'', empty:errorMessage(e) }; }
 }

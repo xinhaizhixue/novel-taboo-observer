@@ -15,6 +15,7 @@ export interface QuestionDraft {
   pages: IdeaPage[];
   // Restored references are unavailable to the sender until checked and chosen.
   resume: IdeaReference[];
+  fromPages?: true;
   direction?: DirectionExcerpt;
   checkRoute: boolean;
   broken?: boolean;
@@ -24,12 +25,13 @@ const prefix = '\0idea-question-1\n';
 
 export function storeQuestion(draft: QuestionDraft) {
   if (!draft.input && !draft.pages.length && !draft.resume.length) return '';
-  if (!draft.input.startsWith(prefix) && !draft.direction && !draft.checkRoute && draft.angle === 'talk' && !draft.pages.length && !draft.resume.length)
+  if (!draft.input.startsWith(prefix) && !draft.direction && !draft.checkRoute && !draft.fromPages && draft.angle === 'talk' && !draft.pages.length && !draft.resume.length)
     return draft.input;
   // One write keeps the author's words and chapter versions together. Neither
   // the manuscript nor the text of the proposed route belongs in this cache.
   return prefix + JSON.stringify({
     input: draft.input, angle: draft.angle,
+    ...(draft.fromPages && {fromPages:true}),
     pages: (draft.resume.length ? draft.resume : draft.pages).map(({path, hash}) => ({path, hash})),
     route: !!draft.direction || draft.checkRoute,
   });
@@ -44,13 +46,14 @@ export function openQuestion(raw: string, direction: DirectionExcerpt | undefine
   const broken = { ...fresh, input: '', broken: true, checkRoute: false };
   try {
     const saved = JSON.parse(raw.slice(prefix.length));
-    if (typeof saved?.input !== 'string') return broken;
+    if (typeof saved?.input !== 'string' || (saved.fromPages !== undefined && saved.fromPages !== true)) return broken;
     const valid = Array.isArray(saved.pages) && saved.pages.length <= pageCount &&
       saved.pages.every((p: IdeaReference) => typeof p?.path === 'string' && manuscriptPath(p.path) &&
         typeof p.hash === 'string' && /^[a-f0-9]{64}$/.test(p.hash));
     return {
       ...fresh, input: saved.input, angle: typeof saved.angle === 'string' && Object.hasOwn(angles, saved.angle) ? saved.angle : 'talk',
       resume: valid ? saved.pages.map(({path,hash}: IdeaReference) => ({path,hash})) : [],
+      ...(saved.fromPages===true && {fromPages:true as const}),
       checkRoute: !!direction || !!saved.route, broken: !valid,
     };
   } catch {

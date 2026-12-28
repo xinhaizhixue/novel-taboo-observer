@@ -84,7 +84,7 @@ export type IdeaAction =
   | { type: 'probe'; turn: string; basis?: 'path'; model: string; effort: 'medium' | 'high' }
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
-  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string }
+  | { type: 'ask'; author: string; angle: IdeaAngle; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:true }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
   | { type: 'mute'; turn: string; hidden: boolean }
@@ -212,6 +212,16 @@ export interface IdeaPacket {
   shortened: number;
   oneTime: string[];
 }
+export const fromPagesVersion = 'story-from-pages-1';
+
+/** For one discussion, read the manuscript without seeing proposed stories.
+ * The ordinary mark filters still apply. No history or pin is changed. */
+export function discussionMaterial(book: IdeaBook, question: string, fromPages = false) {
+  if (!fromPages) return ideaPacket(book,'traces',false,undefined,question);
+  const pins=book.pins.filter(p=>p.kind==='keep'||p.kind==='avoid');
+  return ideaPacket({...book,pins},'chosen',false);
+}
+
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
   // One reader's impression may be discussed afterwards. Keep it out of the
   // writing request unless the author explicitly selects an excerpt.
