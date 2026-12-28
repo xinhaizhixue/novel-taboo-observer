@@ -189,6 +189,36 @@ it('续写两路都没有收到初稿时，空位和原始分母都保留，其�
   book.items[0].attempts[3].steps[0].task.inputHash='f'.repeat(64);
   expect(read).toThrow('单独核对');
 });
+it('同一委托两次补读选了不同章且都未交稿，仍让无关题继续，查证失败不放行',async()=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const long=nextDay+'\n【前文】又一章。'.repeat(6);
+  const {launch,service,id}=await fixture(async n=>{
+    if(n%2)return JSON.stringify({terms:[],chapters:[n===1?1:2],order:'first'});
+    throw Error('首稿未收');
+  },long);
+  await launch('D');
+  await launch('D',true);
+  const book=(await service.state(id)).book!;
+  const item=book.items[0];
+  book.items.push({...item,brief:{...item.brief,number:'Y'},hash:'a'.repeat(64),attempts:[]});
+  const plan=()=>batchPlan(book,'enhanced','mock','medium');
+  const [a,b]=item.attempts.map(x=>x.steps[0].task);
+  expect(b.historyReading?.requestHash).toBe(a.historyReading?.requestHash);
+  expect(b.historyReading?.pages).not.toEqual(a.historyReading?.pages);
+  expect(b.promptDigest).not.toBe(a.promptDigest);
+  expect(plan().jobs.map(j=>[j.item.brief.number,'method' in j&&j.method])).toEqual([['Y','D'],['Y','E']]);
+  expect(plan().missing).toEqual([{number:'X',method:'D',failures:2}]);
+  const history=b.historyReading!;
+  b.historyReading={...history,requestHash:'1'.repeat(64)};
+  expect(plan).toThrow('单独核对');
+  b.historyReading={...history,pages:[{...history.pages[0],end:5000}]};
+  expect(plan).toThrow('单独核对');
+  b.historyReading={...history,pages:[{...history.pages[0],hash:'2'.repeat(64)}]};
+  expect(plan).toThrow('单独核对');
+  b.historyReading=history;
+  b.calls![1].metered=true;
+  expect(plan).toThrow('单独核对');
+});
 it('授权补读后两次写作均无回复，其他独立篇继续，不能越过本篇助手首稿做审改', async()=>{
   const {batchPlan}=await import('../src/shared/study-batches');
   const long=nextDay+'\n【前文】又一章。'.repeat(6);

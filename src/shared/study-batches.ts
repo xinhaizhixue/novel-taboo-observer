@@ -4,6 +4,7 @@ import {
   type StudyNotebook,
   type StudyItem,
   type StudyOrder,
+  type StudyStep,
   isOpeningExperiment,
   reuseDraft,
   usesAssistantDraft,
@@ -202,6 +203,28 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
   return { choices };
 }
 
+// The search question is fixed, the passages chosen by the model are not.
+// Distinct empty deliveries can be counted as absent, never as one prompt.
+function differentHits(brief: StudyItem['brief'], first: StudyStep['task'], next: StudyStep['task']) {
+  const a = first.historyReading, b = next.historyReading;
+  if (!a || !b || !/^[a-f0-9]{64}$/.test(a.requestHash) || a.requestHash !== b.requestHash ||
+      first.writerFormat !== next.writerFormat || first.calls?.length !== 2 ||
+      first.calls[0].phase !== '查找前文' || first.calls[0].promptCharacters !== next.calls?.[0]?.promptCharacters)
+    return false;
+  const positions = (pages: typeof a.pages) => pages.map(p => [p.source,p.start,p.end]);
+  for (const task of [first,next]) {
+    const {pages} = task.historyReading!;
+    if (!Array.isArray(pages) || pages.length > 6 || !pages.every(p => {
+      const match = /^manuscript\/第([1-9]\d*)章\.md$/.exec(p.source);
+      const original = match && brief.history[Number(match[1]) - 1];
+      return !!original && Number.isInteger(p.start) && Number.isInteger(p.end) &&
+        p.start >= 0 && p.end > p.start && p.end <= original.length && /^[a-f0-9]{64}$/.test(p.hash) &&
+        task.materialSummary?.some(m => m.source === p.source && m.hash === p.hash && m.characters === p.end-p.start);
+    })) return false;
+  }
+  return JSON.stringify(positions(a.pages)) !== JSON.stringify(positions(b.pages));
+}
+
 /** Two recorded empty attempts at an independent baseline need not strand
  * unrelated drafts. Never substitute another draft, extend a series, or
  * discard a rejected, partially delivered or live response. */
@@ -242,7 +265,8 @@ function emptyDraft(item: StudyItem, method: 'B' | 'D' | 'twoFutures' | 'openSel
       // B hashes the submitted request. D's context id also names its
       // independent copy, so compare the actual rendered prompt instead.
       (method !== 'D' ? t.inputHash === first.inputHash :
-        /^[a-f0-9]{64}$/.test(t.promptDigest ?? '') && t.promptDigest === first.promptDigest) &&
+        /^[a-f0-9]{64}$/.test(t.promptDigest ?? '') && (t.promptDigest === first.promptDigest ||
+          (lookedUp && differentHits(brief,first,t)))) &&
       t.promptVersion && t.promptVersion === first.promptVersion &&
       (lookedUp || (calls.length === 1 && !t.usage)) && last?.startedAt && last.endedAt &&
       !last.usage && last.metered === false;
