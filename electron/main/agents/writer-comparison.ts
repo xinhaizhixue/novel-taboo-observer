@@ -17,50 +17,47 @@ export async function writerComparison(
     gaps: string[] = [];
   let remaining = 40_000;
   const read = await comparisonReader(base, project).catch(() => undefined);
+  // Only diff the visible layers. Context lines can otherwise bring a private
+  // note back into the second reading, including one deleted since delivery.
+  const add = (file: string, from: string, to: string, oldLabel: string, newLabel: string) => {
+    if (remaining > 0 && from.length <= 1_000_000 && to.length <= 1_000_000) {
+      const diff = createPatch(file, readingText(from), readingText(to), oldLabel, newLabel,
+        { context: 2, timeout: 120, maxEditLength: 3000 });
+      if (diff !== undefined && diff.length <= remaining) {
+        pieces.push(diff);
+        remaining -= diff.length;
+        return;
+      }
+    }
+    gaps.push(file + ' 从' + oldLabel + '到' + newLabel + '的差异未能完整展开。');
+  };
   for (const source of sources) {
     const { filePath } = source;
     const hash = writer.startHashes[filePath];
+    const delivered = writer.deliveryHashes?.[filePath];
+    const changed = !!delivered && delivered !== source.hash;
+    const sent = changed ? await read?.(filePath, delivered).catch(() => undefined) : source.content;
+    if (sent === undefined) {
+      gaps.push(filePath + ' 的写手交稿无法在这份作品里核对，不能把改前到现稿的全部变化归给写手。');
+      continue;
+    }
+    if (!delivered) pieces.push(filePath + ' 未记交稿版次，只能比较改前与现稿，不能断定每处变化由谁所作。');
+    const before = hash && hash !== 'missing' ? await read?.(filePath, hash).catch(() => undefined) : undefined;
     if (hash === 'missing') {
       pieces.push(filePath + ' 是新文件，没有改前正文。');
-      continue;
-    }
-    let before: string | undefined;
-    if (read && hash) before = await read(filePath, hash).catch(() => undefined);
-    if (before === undefined) {
+    } else if (before === undefined) {
       gaps.push(filePath + ' 的改前版本无法在这份作品里核对。');
-      continue;
-    }
-    if (before.length > 1_000_000 || remaining <= 0) {
+    } else if (before.length > 1_000_000 || remaining <= 0) {
       gaps.push(filePath + ' 的差异超出本轮核对范围。');
-      continue;
-    }
-    // A first draft is already included once, in full, as a primary source.
-    // Compare the same visible layers on both sides so a hidden note cannot
-    // re-enter the second read through unchanged lines of diff context.
-    if (!hasDraftedChapter(before)) {
+    } else if (!hasDraftedChapter(before)) {
       const title = readingText(before).trim();
       pieces.push(filePath + ' 没有改前正文。现稿见主章。' + (title ? ' 原章题 ' + title.slice(0, 160) : ''));
-      continue;
-    }
-    const diff = createPatch(
-      filePath,
-      readingText(before),
-      readingText(source.content),
-      '本轮改稿前',
-      '送审正文',
-      {
-        context: 2,
-        timeout: 120,
-        maxEditLength: 3000,
-      }
-    );
-    if (diff === undefined || diff.length > remaining) {
-      gaps.push(filePath + ' 的差异未能完整展开。');
-      if (diff) pieces.push(diff.slice(0, remaining));
-      remaining = 0;
     } else {
-      pieces.push(diff);
-      remaining -= diff.length;
+      add(filePath, before, sent, '本轮改稿前', changed ? '写手交稿' : '送审正文');
+    }
+    if (changed) {
+      pieces.push(filePath + ' 下列变化发生在交稿后，不能归给写手或据此判写手越界。仍以送审正文判断读感和要求是否达到。');
+      add(filePath, sent, source.content, '写手交稿', '送审正文');
     }
   }
   if (gaps.length) {

@@ -464,6 +464,43 @@ it('交付对照只发送新旧正文，首次填空章不在差异里重复整�
   expect(await (await store.comparisonReader(project))(filePath,hashText(before))).toBe(before);
 });
 
+it('写手交稿与后来改动分开核对，首次从空章开写也能认出交稿后的改动',async()=>{
+  const {project,input,bundle}=await fixture();
+  const base=await mkdtemp(path.join(os.tmpdir(),'review-after-'));roots.push(base);
+  const store=new RecoveryStore(base,async()=>DEFAULT_SETTINGS);
+  const {projectId}=project.activeManifest;
+  const {filePath}=input.snapshot;
+  const before='# 第五章\n<!--之前的批注-->\n窗开了。';
+  const delivered='# 第五章\n<!--中间的批注-->\n他打开窗。';
+  const current='# 第五章\n<!--现在的批注-->\n他推开窗。';
+  const add=(t:string)=>store.create(projectId,filePath,t,'before-writer',false,project.localCopyId);
+  await add(before);
+  await add(delivered);
+  const check=(start:string,final:string,now=current)=>{
+    const writer={startHashes:{[filePath]:start},deliveryHashes:{[filePath]:hashText(final)}} as AgentTaskRecord;
+    return writerComparison(base,project,writer,[{...input.snapshot,content:now,hash:hashText(now)}],bundle);
+  };
+  const split=await check(hashText(before),delivered);
+  expect(split).not.toContain('批注');
+  expect(split).toMatch(/-窗开了。[\s\S]*\+他打开窗。[\s\S]*交稿后[\s\S]*-他打开窗。[\s\S]*\+他推开窗。/);
+  expect(split).toContain('不能归给写手');
+  const plain=await check(hashText(before),delivered,delivered);
+  expect(plain).not.toContain('交稿后');
+  expect(plain).toContain('+他打开窗。');
+  const empty='# 第五章\n';
+  await add(empty);
+  for(const start of ['missing',hashText(empty)]){
+    const first=await check(start,delivered);
+    expect(first).toContain('没有改前正文');
+    expect(first).toContain('-他打开窗。');
+    expect(first).not.toContain('批注');
+  }
+  expect(bundle.comparisonGaps).toBeUndefined();
+  const missing=await check(hashText(before),'未存的交付');
+  expect(missing).not.toContain('+他推开窗。');
+  expect(bundle.comparisonGaps?.join('')).toContain('写手交稿');
+});
+
 import { projectReview as projectAuthorChoice } from '../electron/main/review-projection';
 import type { AgentTaskRecord as ChoiceReader, ObserverComment as AuthorNote, ContextItem as ChoiceItem } from '../src/shared/types';
 
