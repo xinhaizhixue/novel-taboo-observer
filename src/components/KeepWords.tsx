@@ -6,8 +6,8 @@ export function rememberMode(value: string): IdeaMode {
   return value === 'chosen' || value === 'map' ? value : 'traces';
 }
 
-export function CarryDiscussion({ book, mode, set }: {
-  book: IdeaBook; mode: IdeaMode; set(mode: IdeaMode): void;
+export function CarryDiscussion({ book, mode, set, choosing, pick }: {
+  book: IdeaBook; mode: IdeaMode; set(mode: IdeaMode): void; choosing?: boolean; pick?():void;
 }) {
   const missing = book.turns.filter(t => !t.hidden && !pinsForWriting(t) && t.answer && !t.answer.clues.length).length;
   const guide = {
@@ -19,9 +19,10 @@ export function CarryDiscussion({ book, mode, set }: {
   return <div className="idea-carry" role="group" aria-label="带上哪些讨论">
     <div className="idea-row">
       {(Object.keys(ways) as IdeaMode[]).map(id=>
-        <button type="button" key={id} aria-pressed={mode===id} onClick={()=>set(id)}>{ways[id]}</button>)}
+        <button type="button" key={id} aria-pressed={!choosing && mode===id} onClick={()=>set(id)}>{ways[id]}</button>)}
+      {pick && <button type="button" aria-pressed={!!choosing} onClick={pick}>这次自己挑</button>}
     </div>
-    <small>{guide[mode]} 本机记住这本书的选法。</small>
+    {!choosing && <small>{guide[mode]} 本机记住这本书的选法。</small>}
   </div>;
 }
 

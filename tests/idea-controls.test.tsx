@@ -137,6 +137,47 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('从作者一句感想回到那一幕，不额外发问。只暂停交出去的单次引用，离开后不记这回的临时选择',async()=>{
+  const {api,props}=fixture();
+  const book:IdeaState={...empty(),turns:['我也不知道写什么了','这个我特别喜欢！'].map((author,i)=>({
+    id:'t'+i,author,at:'',angle:'talk',answer:{reply:i?'另一段没挑。':'有人悄悄坐了下来。',clues:[]},
+  })),pins:['有人','悄悄'].map((quote,i)=>({id:'p'+i,turn:'t0',quote,source:'reply',
+    reason:'心思'+i,kind:'love',scope:'once',person:'',paused:false}))};
+  vi.mocked(api.read).mockResolvedValue(book);
+  vi.mocked(api.change).mockResolvedValue(book);
+  const attrs={...props,scope:homeScope,onPlan:vi.fn()};
+  await act(async()=>root.render(<IdeaRoom {...attrs}/>));
+  await click('准备动笔');
+  await click('这次自己挑');
+  expect(node.textContent).not.toContain('带去推演全书方向');
+  const scope=document.querySelector('.idea-handpick')!;
+  await act(async()=>scope.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+  const search=scope.querySelector<HTMLInputElement>('input[type=search]')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'特别喜欢');
+    search.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await act(async()=>scope.querySelector<HTMLInputElement>('[aria-label="带上第1轮原话"]')!.click());
+  const text=document.querySelector('.idea-preview p')!.textContent!;
+  expect(text).toContain('紧接着我说　这个我特别喜欢！');
+  expect(text).toContain('心思1');
+  expect(text).not.toMatch(/心思0|有人|另一段没挑/);
+  expect(api.change).not.toHaveBeenCalled();
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith(defaultScene,expect.objectContaining({text,oneTime:['p1']}),'chosen');
+  expect(api.change).toHaveBeenCalledWith(homeScope,book.revision,{type:'used',ids:['p1']});
+  await act(async()=>root.render(<IdeaRoom key="next" {...attrs}/>));
+  await click('准备动笔');
+  expect(document.querySelector('.idea-handpick')).toBeNull();
+});
+it('原实验的讨论入口不接受临时挑选',async()=>{
+  const {props}=fixture();
+  await act(async()=>root.render(<IdeaRoom {...props}/>));
+  await put(room,'想写一点。');
+  await click('发给搭档');
+  await click('准备动笔');
+  expect(document.body.textContent).not.toContain('这次自己挑');
+});
 it.each(['reply','check'] as const)('收起讨论不停止，底栏只报这一轮的结果，再展开也不重复发送 %s',async state=>{
   const {api,props}=fixture();
   const mark=vi.fn();

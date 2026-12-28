@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { currentWritingIntent, writingRequest, type IdeaBook, type IdeaTurn } from '../src/shared/ideas';
+import { selectedTalk, startChoice, talkChoices } from '../src/shared/selected-talk';
+
+const turn=(id:string, author:string, reply:string):IdeaTurn=>
+  ({id,at:'',angle:'talk',author,answer:{reply,clues:[{kind:'path',text:'别带摘记'}]}});
+const example=():IdeaBook=>({
+  revision:'1',
+  turns:[turn('a','我想看她试一次。','试的是借他的手。'),turn('b','我喜欢他把那只手缩了回去。','请她再开一次口。'),
+    turn('c','我又不想叫她求他了。','换她自己去吧。')],
+  pins:[],
+});
+describe('挑当时的一来一回交给写手',()=>{
+  it('作者先选后来否定的一轮，再选开头，原话按顺序带去。中间不是默认同意',()=>{
+    const b=example();
+    const packet=selectedTalk(b,{...startChoice(b),exchanges:['c','a']});
+    expect(packet.omitted).toBe(1);
+    expect(packet.text).toMatch(/试的是借他的手。[\s\S]*紧接着我说　我喜欢.*[\s\S]*第3轮[\s\S]*又不想/);
+    expect(packet.text).not.toContain('请她再开一次口');
+    expect(packet.text).not.toContain('别带摘记');
+    expect(currentWritingIntent(writingRequest('往下写',packet.text))).toBe('往下写');
+    expect(selectedTalk(b,{...startChoice(b),exchanges:['a','b','b']}).text.split('把那只手')).toHaveLength(2);
+  });
+  it('没带的标记在原话里也遮住，带上的单次只出现一回；不动本书开关',()=>{
+    const b=example();
+    const pin={id:'p',turn:'a',source:'reply' as const,quote:'借他的手',reason:'仅此一次',kind:'love' as const,
+      scope:'once' as const,person:'',paused:false};
+    b.pins=[pin,{...pin,id:'x',turn:'b',source:'author',quote:'缩了回去',reason:'以后再想',scope:'book'},
+      {...pin,id:'z',turn:'c',quote:'换她自己',paused:true}];
+    const before=structuredClone(b);
+    const s={...startChoice(b),pins:['p'],exchanges:['a','c']};
+    const p=selectedTalk(b,s);
+    expect(p.oneTime).toEqual(['p']);
+    expect(p.text.split('借他的手')).toHaveLength(2);
+    expect(p.text).not.toMatch(/缩了回去|以后再想|换她自己/);
+    expect(selectedTalk(b,{...s,pins:[]}).text).not.toContain('借他的手');
+    expect(b).toEqual(before);
+  });
+  it.each(['reader-letter-1','story-practice-1','story-probe-1','story-path-check-1','story-excerpts-1','hidden','interrupted'])(
+    '相邻的 %s 不得重新发出，不能跨过这一轮连接到下一句',kind=>{
+      const b=example(), t=b.turns[1];
+      if (kind==='hidden') t.hidden=true;
+      else if (kind==='interrupted') t.problem='中断';
+      else t.receipt={promptVersion:kind} as IdeaTurn['receipt'];
+      const s=startChoice(b);
+      expect(talkChoices(b,s)?.exchanges.map(r=>r.index)).toEqual([1,3]);
+      expect(selectedTalk(b,{...s,exchanges:['a']}).text).not.toMatch(/紧接着|缩了|又不想/);
+      expect(()=>selectedTalk(b,{...s,exchanges:['b']})).toThrow('重新挑选');
+    });
+  it('讨论更新、正文太长、无效引用必须重选。只挑原话不引入选读正文',()=>{
+    const b=example(),s={...startChoice(b),exchanges:['a']};
+    b.turns[0].pages=[{path:'manuscript/不重发.md',hash:'hash',characters:500}];
+    expect(selectedTalk(b,s).text).toContain('当时另看过材料');
+    expect(selectedTalk(b,s).text).not.toContain('不重发.md');
+    b.turns[0].answer!.reply='一个长故事。'.repeat(2000);
+    expect(()=>selectedTalk(b,s)).toThrow('放不下');
+    expect(()=>selectedTalk(b,{...s,pins:['z']})).toThrow('重新挑选');
+    expect(()=>selectedTalk({...b,revision:'2'},s)).toThrow('重新挑选');
+  });
+});

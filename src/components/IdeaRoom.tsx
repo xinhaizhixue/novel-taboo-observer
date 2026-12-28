@@ -14,6 +14,8 @@ import { ReadBesideIdea } from './ReadBesideIdea';
 import { PracticeInChapter } from './PracticeInChapter';
 import { practiceInBook, practiceTradeoff, type PracticePair } from '../shared/try-in-chapter';
 import { IdeaPreview } from './IdeaPreview';
+import { SelectTalk } from './SelectTalk';
+import { selectedTalk, startChoice, type TalkChoice } from '../shared/selected-talk';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
@@ -57,8 +59,8 @@ type Props = {
 function savedText(key: string) {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
 }
-function preview(book: IdeaState, mode: IdeaMode, intent: string) {
-  try { return { packet: ideaPacket(book,mode,true,undefined,intent) }; }
+function preview(book: IdeaState, mode: IdeaMode, intent: string, choice?:TalkChoice) {
+  try { return { packet: choice ? selectedTalk(book,choice) : ideaPacket(book,mode,true,undefined,intent) }; }
   catch(error) { return { error: errorMessage(error) }; }
 }
 type Page = 'talk' | 'notes' | 'write' | 'excerpts';
@@ -83,6 +85,8 @@ export function IdeaRoom(props: Props) {
     ? (input ? input + '\n\n' : '') + '我想聊的原文\n' + props.practice : '';
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
   const [mode,selectMode] = useState<IdeaMode>(()=> study ? 'traces' : rememberMode(savedText(key+'.mode')));
+  const [picked,pick] = useState<TalkChoice>();
+  const choice = study ? undefined : picked;
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
   const [pin,mark] = useState<Bookmark>();
@@ -244,7 +248,8 @@ export function IdeaRoom(props: Props) {
     try {
       const current=await api.read(scope);
       if(current.working || current.revision!==book.revision)throw Error('讨论已变动。请先重新打开，核对要带的内容。');
-      const ok=plan ? await props.onPlan?.(planningRequest(intent,packet.text)) : await props.onPrepare(intent.trim(), packet, mode);
+      const ok=plan ? await props.onPlan?.(planningRequest(intent,packet.text)) :
+        await props.onPrepare(intent.trim(), packet, choice ? 'chosen' : mode);
       if(!ok){fail('准备没有完成，内容仍在这里。请检查当前章节和未保存的修改。');return;}
       transferred=true;
       if(!plan) save(key+'.write','');
@@ -255,7 +260,7 @@ export function IdeaRoom(props: Props) {
     }finally{operation.current=false;lock(false);}
   }
   if(props.parked)return null;
-  const {packet,error} = book && page==='write' ? preview(book,mode,intent.trim()) : {packet:undefined,error:''};
+  const {packet,error} = book && page==='write' ? preview(book,mode,intent.trim(),choice) : {packet:undefined,error:''};
   const entries=book?.turns.filter(t=>!filter.trim()||[t.author,t.answer?.reply,...(t.answer?.clues||[]).map(c=>c.text)].some(s=>s?.includes(filter.trim())))??[];
   const doubt = book && !study && !filter.trim() && page === 'talk' ? latestDoubt(book) : undefined;
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
@@ -427,19 +432,22 @@ export function IdeaRoom(props: Props) {
             {study && <small>多章请用单独一行 --- 分隔，先封存，之后再选择写法和审阅。</small>}
             <div className="idea-row">
               {study ? <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
-                : <CarryDiscussion book={book} mode={mode} set={v=>{selectMode(v);save(key+'.mode',v);}}/>}
-              {packet && <small>带上 {packet.text.length} 字 · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</small>}
-              {packet && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
+                : <CarryDiscussion book={book} mode={mode} choosing={!!choice}
+                    pick={book.turns.length ? ()=>pick(choice ?? startChoice(book)) : undefined}
+                    set={v=>{pick(undefined);selectMode(v);save(key+'.mode',v);}}/>}
+              {choice && <SelectTalk book={book} choice={choice} set={pick}/>}
+              {packet && <small>带上 {packet.text.length} 字{!choice && <> · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</>}</small>}
+              {packet && !choice && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
                 <small>长谈优先保留你的原话和这次提到的内容。请核对“就这么写”之类的回应还指不指得清，重要的话可以先标记。</small>}
             </div>
             {error && <p role="alert">{error}</p>}
             {packet && <>
               <IdeaPreview title="预览会送出的材料" text={packet.text} empty="只用本次的写作要求。"
-                recall={study ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision,mode])} term={term}
+                recall={study || choice ? undefined : term=><KeepWords key={JSON.stringify([term,book.revision,mode])} term={term}
                   outgoing={packet.text} book={book} mark={mark}/>}
                 hint="这里只列出将随要求一起带过去的讨论和标记。"/>
               {!!packet.oneTime.length && <p>交给写作页后将暂停 {packet.oneTime.length} 条单次标记。可随时恢复。</p>}
-              {props.onPlan && packet.text && <small>{packet.oneTime.length ?
+              {props.onPlan && !choice && packet.text && <small>{packet.oneTime.length ?
                 '单次标记只用于写作。想先推演全书，请先暂停这类标记。' :
                 '推演全书也会带上你填的要求和这里的材料。到下一页核对后再发送。'}</small>}
               <p>{study?'每条要求会单独保留。':'要求和选中的讨论会放到本章的“未发送的文字”。打开本机暂存后可跨重启找回。发送前请核对范围，随任务保存的要求可能进入作品记录。'}</p>
@@ -451,7 +459,7 @@ export function IdeaRoom(props: Props) {
             <div className="idea-row">
               <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
               {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}
-              {props.onPlan && <button disabled={!packet.text || !!packet.oneTime.length} onClick={()=>void prepare(packet,true)}>带去推演全书方向</button>}
+              {props.onPlan && !choice && <button disabled={!packet.text || !!packet.oneTime.length} onClick={()=>void prepare(packet,true)}>带去推演全书方向</button>}
               <small>现在只准备材料，不调用助手。</small>
             </div>
           </fieldset>

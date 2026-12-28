@@ -462,8 +462,9 @@ export function CommentList({
             </button>
           )}
           {!!marked.length && !selectionChanged && (
-            <button className="primary" disabled={busy} onClick={() => void run(() => onRevise(marked))}>
-              <Bot size={14} />
+            <button className="primary" aria-label={'一起改 ' + marked.length + ' 处'}
+              disabled={busy} onClick={() => void run(() => onRevise(marked))}>
+              <Bot aria-hidden="true" size={14} />
               一起改 {marked.length} 处
             </button>
           )}

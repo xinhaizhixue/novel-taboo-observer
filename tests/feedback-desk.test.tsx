@@ -190,6 +190,7 @@ it('采纳仅代表认可，取消最后的勾选、取消全选都不会退回�
   await click('只选已采纳');
   expect(container.querySelectorAll('input:checked')).toHaveLength(2);
   expect(container.querySelector('.comment-batch')?.textContent).toContain('2 章');
+  expect(container.querySelector('button[aria-label="一起改 2 处"]')?.textContent).toBe('一起改 2 处');
   await click('一起改 2 处');
   expect(actions.onRevise.mock.calls[1][0].map((c) => c.id)).toEqual(['c1', 'c3']);
 });
