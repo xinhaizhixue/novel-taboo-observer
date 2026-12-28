@@ -767,6 +767,11 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 .task-links .linked-files button,.task-link-picker>button {display:inline-flex;gap:4px;align-items:center;overflow-wrap:anywhere;text-align:left;padding:6px 9px;border:1px solid var(--line);border-radius:5px;color:var(--detail);background:var(--paper-2);max-width:100%;font-size:13px}
 .task-links .linked-files button svg {flex-shrink:0}
 
+.review-report .revision-readings {margin:12px 0;overflow-wrap:anywhere}
+.review-report .revision-readings .disclosure-trigger {color:var(--accent-2);min-height:34px}
+.revision-readings [aria-expanded=true] + div {padding:8px 12px 0;border-left:2px solid var(--line)}
+.revision-readings [aria-expanded=true] + div > div {margin-top:14px}
+.review-report .revision-readings p {margin:5px 0 14px}
 .comment-list .comment-batch[data-marked=true] {
   position:sticky;top:0;z-index:2;gap:6px;background:var(--paper);padding:6px 0;
   border-bottom:1px solid var(--line)

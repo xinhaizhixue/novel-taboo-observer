@@ -9,6 +9,7 @@ import { BookOpen, Check, ChevronRight } from 'lucide-react';
 import { CommentList, type CommentActions } from './CommentsPanel';
 import { ReviewEvidence, Reference } from './ReviewEvidence';
 import { matchedQuote, type ReviewBrowser } from '../lib/report-window';
+import { revisionReadings } from '../lib/revision-readings';
 import { commentReferences, type ReviewBookmark, type TraceEvidence } from '../lib/evidence-navigation';
 import { DIRECTIONS_MATERIAL, STORY_FACTS_MATERIAL, readingPaths, revisedBasis } from '../shared/review-state';
 import { recheckLabel } from '../shared/recheck';
@@ -220,6 +221,7 @@ export function ReportView({
   const quote = matchedQuote(report, options.browser?.query);
   const paths = readingPaths(report);
   const updated = historyOnly ? [] : paths.filter((path) => readings.get(path)?.id !== report.id);
+  const reactions = !historyOnly && !updated.length && revisionReadings(project,report,writer);
   const allowSecond =
     onRecheck &&
     !historyOnly &&
@@ -369,6 +371,18 @@ export function ReportView({
             })
           }
         />
+      )}
+      {reactions && (
+        <Disclosure className="revision-readings" label="改前改后，读者惦记什么">
+          <small>两次精读各自的第一遍，摘自 AI 读完{chapterLabel(report.primaryFile)}时的记录。未向它们展示另一稿，也没有让它们投票。</small>
+          {[reactions.original,reactions.current].map((item,i)=>(
+            <div key={item.report}>
+              <b>{i ? '改后' : '改前'}</b>
+              <small> · {item.paths.length===1 ? '单章' : '连读'} {item.paths.map(p=>chapterLabel(p)).join('、')} · {item.hash.slice(0,10)}</small>
+              <p>{item.response}</p>
+            </div>
+          ))}
+        </Disclosure>
       )}
       <ReviewEvidence report={report} onOpen={onOpen} onTrace={options.onTrace} comments={project.comments} />
       {report.sourceRemoved && (
