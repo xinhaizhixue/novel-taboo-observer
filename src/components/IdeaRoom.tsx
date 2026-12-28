@@ -29,7 +29,10 @@ export interface Outline {
   instructions: string;
 }
 
+export type ParkedTalk = { id:string; state:'waiting'|'reply'|'check' };
 type Props = {
+  parked?: ParkedTalk;
+  onPark?(turn: ParkedTalk): void;
   scope: IdeaScope;
   api: IdeasApi;
   name: string;
@@ -174,12 +177,15 @@ export function IdeaRoom(props: Props) {
   },[reload]);
   useEffect(()=>{
     if (!asking) return;
-    let dead=false;
+    let dead=false, reading=false;
     const {api,scope}=stable.current;
     const timer=window.setInterval(()=>{
+      if(reading)return;
+      reading=true;
       void api.read(scope).then(b=>{
-        if (!dead && (b.working || !pending)) set(b);
-      }).catch(e=>{if(!dead)fail(errorMessage(e));});
+        if (!dead && (b.working || !pending))
+          set(old=>old?.revision===b.revision && old.working===b.working ? old : b);
+      }).catch(e=>{if(!dead)fail(errorMessage(e));}).finally(()=>{reading=false;});
     },1400);
     return ()=>{dead=true;window.clearInterval(timer);};
   },[asking,pending]);
@@ -191,7 +197,14 @@ export function IdeaRoom(props: Props) {
       : latest.current;
     // Scrolling the entire dialog hides the tabs and search on small screens.
     if (target) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-  },[page,anchor,book?.turns.length,book?.working]);
+  },[page,anchor,book?.turns.length,book?.working,!!props.parked]);
+  useEffect(()=>{
+    const turn=props.parked;
+    if(turn?.state!=='waiting' || asking || !book)return;
+    // Only this saved turn can light up the reply. An older answer is not proof.
+    const reply=book.turns.find(t=>t.id===turn.id)?.answer;
+    props.onPark?.({...turn,state:reply?'reply':'check'});
+  },[asking,book,props.parked,props.onPark]);
   async function submit(action:IdeaAction) {
     if(!book||operation.current||book.working)return false;
     operation.current=true;lock(true);fail('');
@@ -241,6 +254,7 @@ export function IdeaRoom(props: Props) {
       fail((transferred ? '已经交到写作页，单次标记未能暂停，请在标记页核对。' : '')+errorMessage(e));
     }finally{operation.current=false;lock(false);}
   }
+  if(props.parked)return null;
   const {packet,error} = book && page==='write' ? preview(book,mode,intent.trim()) : {packet:undefined,error:''};
   const entries=book?.turns.filter(t=>!filter.trim()||[t.author,t.answer?.reply,...(t.answer?.clues||[]).map(c=>c.text)].some(s=>s?.includes(filter.trim())))??[];
   const doubt = book && !study && !filter.trim() && page === 'talk' ? latestDoubt(book) : undefined;
@@ -312,7 +326,11 @@ export function IdeaRoom(props: Props) {
           </fieldset>
         </div>
         {asking && <div className="idea-row" role="status">
-          正在想这一回的事，原话会保留。<button disabled={!book.working||stopping} onClick={()=>void cancel()}>{stopping?'正在停下':'停止讨论'}</button>
+          正在想这一回的事，原话会保留。
+          {!study && !branch && !pin && !beside && !practice && !stopping && book.working && props.onPark &&
+            <><button onClick={()=>props.onPark?.({id:book.working!,state:'waiting'})}>先回工作台</button>
+              <small>讨论会继续，回复到达后从底栏查看。</small></>}
+          <button disabled={!book.working||stopping} onClick={()=>void cancel()}>{stopping?'正在停下':'停止讨论'}</button>
         </div>}
         <fieldset className="idea-compose" disabled={active}>
           {nextLine && <button onClick={()=>draft(nextLine)} disabled={!!input}>填入提纲第 {book.turns.filter(t=>t.answer).length+1} 句</button>}

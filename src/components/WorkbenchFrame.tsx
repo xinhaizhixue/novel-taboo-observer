@@ -250,6 +250,7 @@ const saveLabel: Record<SaveState, string> = {
 };
 
 interface StatusProps {
+  discussion?: ReactNode;
   project: ProjectState;
   buffer: BufferState | null;
   focusMode: boolean;
@@ -264,6 +265,7 @@ interface StatusProps {
   navigate: Navigate;
 }
 export function WritingStatus({
+  discussion,
   project,
   buffer,
   focusMode,
@@ -301,6 +303,7 @@ export function WritingStatus({
             : saveLabel[buffer.state]}
         </span>
       )}
+      {discussion}
       <button onClick={() => navigate('git')}>
         <History size={14} />
         {project.git.files.length ? project.git.files.length + ' 项变更' : '版本'}

@@ -137,6 +137,40 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it.each(['reply','check'] as const)('收起讨论不停止，底栏只报这一轮的结果，再展开也不重复发送 %s',async state=>{
+  const {api,props}=fixture();
+  const mark=vi.fn();
+  const turn={id:'now',author:'风停了吗？',angle:'talk' as const,at:'now'};
+  const old={...turn,id:'old',answer:{reply:'上一回。',clues:[]}};
+  vi.mocked(api.read).mockResolvedValue({...empty(),working:'now',turns:[old,turn]});
+  const attrs={...props,scope:homeScope,onPark:mark};
+  const parked={id:'now',state:'waiting' as const};
+  vi.useFakeTimers();
+  try{
+    await act(async()=>root.render(<IdeaRoom {...attrs}/>));
+    await click('先回工作台');
+    expect(mark).toHaveBeenCalledWith(parked);
+    await act(async()=>root.render(<IdeaRoom {...attrs} parked={parked}/>));
+    expect(document.querySelector(room)).toBeNull();
+    vi.mocked(api.read).mockResolvedValue({...empty(),revision:'done',turns:[old,{...turn,...(
+      state==='reply'?{answer:{reply:'帆落了。',clues:[]}}:{problem:'这一轮中断'})}]});
+    await act(async()=>vi.advanceTimersByTimeAsync(1500).then(()=>{}));
+    expect(mark).toHaveBeenCalledTimes(2);
+    expect(mark).toHaveBeenLastCalledWith({id:'now',state});
+    await act(async()=>root.render(<IdeaRoom {...attrs}/>));
+    expect(document.body.textContent).toContain(state==='reply'?'帆落了。':'这一轮中断');
+    expect(api.change).not.toHaveBeenCalled();
+    expect(api.stop).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  }finally{vi.useRealTimers();}
+});
+it('独立试写没有工作台底栏，不提供收起',async()=>{
+  const {api,props}=fixture();
+  vi.mocked(api.read).mockResolvedValue({...empty(),working:'now'});
+  await act(async()=>root.render(<IdeaRoom {...props} onPark={vi.fn()}/>));
+  expect(document.body.textContent).toContain('停止讨论');
+  expect(document.body.textContent).not.toContain('先回工作台');
+});
 it('看见上次的疑问就能推演，先核对材料，不动作者正在打的字',async()=>{
   const {api,props}=fixture();
   const text='把扇子拿走以后，他做什么？';

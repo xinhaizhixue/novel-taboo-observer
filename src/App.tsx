@@ -21,7 +21,7 @@ import { chapterReading } from './lib/chapter-reading';
 import { prepareFactCheck } from './shared/story-range';
 import { StoryPanel, type StoryBookmark } from '@/components/StoryPanel';
 import { DirectionPanel } from './components/DirectionPanel';
-import { IdeaRoom } from './components/IdeaRoom';
+import { IdeaRoom, type ParkedTalk } from './components/IdeaRoom';
 import type { RevisitIdea } from './components/IdeaOnReturn';
 import { writingRequest } from './shared/ideas';
 import { placePractice, practiceRequest } from './shared/try-in-chapter';
@@ -149,8 +149,19 @@ export default function App() {
   const [fileMove, setFileMove] = useState<(ProjectFile & {hash:string}) | null>(null);
   const [newWork, setNewWork] = useState<{ title: string; error: string; submitting: boolean } | null>(null);
   const [looseDraft,setLooseDraft]=useState<ImportPreview>();
-  const [discussion,talk]=useState<{owner:string;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea;excerpts?:LineRef[];
+  const [discussion,updateDiscussion]=useState<{owner:string;parked?:ParkedTalk;seed?:string;chapter?:string;direction?:DirectionExcerpt;revisit?:RevisitIdea;excerpts?:LineRef[];
     practice?:{source:BufferState;quote:string}}>();
+  const talk=(next:typeof discussion)=>{
+    if(next && discussion?.parked && next.owner===discussion.owner){
+      if(next.practice || next.excerpts || next.direction || next.revisit){
+        setNotice({kind:'info',text:'底栏还有一轮讨论。请先回去看完并关闭，再带新材料来聊。'});
+        return;
+      }
+      updateDiscussion({...discussion,parked:undefined});
+      return;
+    }
+    updateDiscussion(next);
+  };
   const opening=useRef(false);
   const [projectHub, setProjectHub] = useState<'home' | StartMode | null>(null);
 
@@ -1037,6 +1048,10 @@ export default function App() {
         }}
       />
       <WritingStatus {...{project,buffer,activeBufferFile,settings,observer,focusMode,view}} explaining={!!explaining} navigate={selectNavigation}
+        discussion={discussion?.owner===bookKey && discussion.parked &&
+          <button aria-live="polite" onClick={()=>talk({owner:bookKey})}>
+            {{waiting:'回到讨论',reply:'查看讨论回复',check:'核对讨论结果'}[discussion.parked.state]}
+          </button>}
         assistantBusy={assistantBusy} reviewBusy={observerRunning} hintCount={localHints.length}/>
 
       {replacement!==undefined && <Modal title="跨章替换" locked={replacementLocked} onClose={()=>setReplacement(undefined)}>
@@ -1062,6 +1077,9 @@ export default function App() {
       {importDraft}
       {window.ideas && discussion?.owner===bookKey && <IdeaRoom key={bookKey} scope={viewScope(project)}
         api={window.ideas} name={project.manifest.title}
+        parked={discussion.parked}
+        onPark={parked=>updateDiscussion(prev=>prev?.owner===bookKey &&
+          (parked.state==='waiting' || prev.parked?.id===parked.id) ? {...prev,parked} : prev)}
         direction={discussion.direction}
         excerpts={discussion.excerpts}
         practice={discussion.practice ? (sameDraft(buffer,discussion.practice.source) && !buffer?.composing
