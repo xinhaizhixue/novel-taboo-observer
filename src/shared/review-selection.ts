@@ -1,6 +1,6 @@
 import { REVIEW_BUDGET, reviewLength } from './review-plan.js';
 import { storyOrder } from './story-range.js';
-import type { ObserverRunRequest, ProjectFile, ReviewScope } from './types.js';
+import type { ObserverComment, ObserverRunRequest, ProjectFile, ProjectState, ReviewScope } from './types.js';
 
 /** A blank target can be written. The earlier source must already exist in full. */
 export function deliveryReference(files: ProjectFile[], primary: string, reference: string) {
@@ -57,29 +57,54 @@ export function reviewVersions(
   return { expectedHashes, referenceHashes };
 }
 
+// A hand edit can still need the passage that prompted the original note.
+// undefined = no prior comparison. null = tell the author it cannot travel.
+export function originalComparison(note: ObserverComment, state: Pick<ProjectState, 'reviews' | 'files'>) {
+  const report = state.reviews?.find(row => row.taskId === note.taskId);
+  const extra = report?.earlierReference;
+  if (!report || !extra) return;
+  const path = note.anchor.filePath;
+  const main = report.sources.find(row => !row.referenceOnly && row.filePath === path);
+  const prior = report.sources.find(row => row.referenceOnly && row.filePath === extra);
+  if (report.scope !== 'chapter' || report.sourceRemoved || report.orderChanged ||
+      !report.commentIds.includes(note.id) || !prior?.hash || main?.hash !== note.anchor.snapshotHash ||
+      note.status !== 'accepted' || note.version !== 'needs-review') return null;
+  try {
+    const versions = reviewVersions(storyOrder(state.files).chapters, path, 'chapter', undefined, extra);
+    if (versions.referenceHashes[extra] !== prior.hash || versions.expectedHashes[path] === main.hash) return null;
+    return { ...versions, earlierReference: extra, reviewScope: 'chapter' as const };
+  } catch {
+    return null;
+  }
+}
+
+function chosenRecheck(input: ObserverRunRequest) {
+  return input.mode === 'review' && input.reviewScope === 'chapter' &&
+    !input.reviewPaths && !input.sourceWriterTaskId && !input.commentId && !input.force &&
+    Array.isArray(input.recheckPins) && input.recheckPins.length > 0;
+}
+
+/** The original note and reference are checked again against the event log. */
+export function canCompareChapter(input: ObserverRunRequest) {
+  return input.reviewScope === 'chapter' && !input.batchId && !input.commentId &&
+    ((input.mode === 'manual' && !input.recheckPins) ||
+      (chosenRecheck(input) && input.recheckPins?.length === 1 && !input.reuseReadingId && !input.comparisonQuestions));
+}
+
 // A marker names a version, never a new path to open. The backend builds
 // the actual bundle independently and requires equality before a paid call.
 export function reviewPins(input: ObserverRunRequest) {
   const { reviewScope, reviewPaths, expectedHashes, referenceHashes, snapshot, earlierReference } = input;
   if (earlierReference !== undefined &&
-      (input.mode !== 'manual' || reviewScope !== 'chapter' || typeof earlierReference !== 'string' ||
+      (!canCompareChapter(input) || typeof earlierReference !== 'string' ||
        !earlierReference || earlierReference === snapshot.filePath || !referenceHashes ||
-       !Object.hasOwn(referenceHashes, earlierReference) || input.recheckPins || input.commentId || input.batchId))
+       !Object.hasOwn(referenceHashes, earlierReference)))
     throw new Error('请在审改的本章精读中重新选择对照章。');
   if (!reviewScope && !reviewPaths && !expectedHashes && !referenceHashes) return {};
   // A desk recheck pins one chapter and the original decisions as well.
   // It never expands a comment into a sequence or inherits a Writer task.
-  const selectedRecheck =
-    input.mode === 'review' &&
-    reviewScope === 'chapter' &&
-    !reviewPaths &&
-    !input.sourceWriterTaskId &&
-    !input.commentId &&
-    !input.force &&
-    Array.isArray(input.recheckPins) &&
-    input.recheckPins.length > 0;
   if (
-    (input.mode !== 'manual' && !selectedRecheck) ||
+    (input.mode !== 'manual' && !chosenRecheck(input)) ||
     !reviewScope ||
     !['chapter', 'sequence'].includes(reviewScope)
   )

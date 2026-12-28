@@ -31,6 +31,7 @@ import { directionMemo, nextScene, type DirectionExcerpt } from './shared/direct
 import { prepareTaskAction } from './lib/agent-task';
 import { CommentsPanel, type CommentActions } from './components/CommentsPanel';
 import { pinRecheck,revisionPlan } from './shared/recheck';
+import { originalComparison } from './shared/review-selection';
 import { beginChange,changedNote,type ManualChange } from './lib/manual-recheck';
 import { recentReadingTime } from './shared/review-policy';
 import {useDraftProtection} from './lib/use-draft-protection';
@@ -818,6 +819,7 @@ export default function App() {
   };
   const selfEdited = !observerRunning && !switching && !writerOwnsCurrentBuffer &&
     changedNote(commentTarget?.manual,buffer,comments);
+  const originalReading = selfEdited ? originalComparison(selfEdited, project) : undefined;
   const commentActions: CommentActions = {
     explaining,explanationFailure, onCancelExplanation:cancelObserver,
     onSelect: async (comment, origin, manual) => {
@@ -962,10 +964,11 @@ export default function App() {
           onCompare={lastChange?()=>setComparison(lastChange):undefined} onSelection={selectForWriter} onAssist={()=>selectNavigation('agents')}
           onBackToStory={storyReturn&&storyReturn.filePath===buffer?.path?()=>selectNavigation('story',true):undefined}
           onBackToReview={evidenceReturn&&evidenceReturn.filePath===buffer?.path?()=>void returnFromEvidence(evidenceReturn):undefined}
-          manualRecheck={selfEdited ? { summary:selfEdited.summary, run:()=>{
+          manualRecheck={selfEdited ? { summary:selfEdited.summary,
+            reference:originalReading && originalReading.earlierReference, run:()=>{
             if(!buffer || documents.current?.diskHash!==buffer.diskHash || !projectSession.owns(project) ||
               projectSession.switching || changedNote(commentTarget?.manual,documents.current,comments)!==selfEdited)return;
-            void analyze('review',[pinRecheck(selfEdited)]);
+            void analyze('review',[pinRecheck(selfEdited)],undefined,undefined,originalReading ?? undefined);
           }}:undefined}
           onNew={()=>createFile('manuscript')} onComments={()=>selectNavigation('comments')} onReturn={goBack} comments={buffer && !buffer.conflict && buffer.content===buffer.savedContent ? activeComments.filter(comment => comment.anchor.snapshotHash===buffer.diskHash) : []} files={project.files} preview={preview} focusMode={focusMode} readOnly={switching || writerOwnsCurrentBuffer} onOpen={openFile} onChange={updateContent}
           onComposition={active=>{

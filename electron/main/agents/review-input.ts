@@ -15,6 +15,7 @@ import {
 import { bindingMaterial, latestReadingByChapter, readingPaths } from '../../../src/shared/review-state.js';
 import { commentVersion } from '../../../src/shared/comment-decisions.js';
 import { checkedComparisonQuestions, checkedRechecks, MAX_RECHECKS, reviewTargets } from '../../../src/shared/recheck.js';
+import { canCompareChapter, originalComparison } from '../../../src/shared/review-selection.js';
 import { chapterPositions, continuousGroup, excludedChapters } from '../../../src/shared/review-plan.js';
 import { hasDraftedChapter } from '../../../src/shared/manuscript.js';
 import { belongsToWork } from '../../../src/shared/work-scope.js';
@@ -74,7 +75,7 @@ export class ReviewInput {
         input.commentId)
     )
       throw new Error('请从原报告明确选择沿用首读，本次未调用助手。');
-    if (input.earlierReference !== undefined && (input.mode !== 'manual' || isSpotCheck(input)))
+    if (input.earlierReference !== undefined && (!canCompareChapter(input) || isSpotCheck(input)))
       throw new Error('只能在本章精读时选择较早的对照章。');
     if (isSpotCheck(input)) return this.prepareSpotCheck(input, launch);
     const bundle = await buildReviewBundle(this.project, input);
@@ -111,6 +112,14 @@ export class ReviewInput {
       for (const note of sameDraftQuestions(previous, state.comments)) sameDraft.add(note.id);
     }
     const pinned = checkedRechecks(input, state);
+    if (input.mode === 'review' && input.earlierReference !== undefined) {
+      const extra = input.earlierReference;
+      const original = pinned?.length === 1 && originalComparison(pinned[0], state);
+      if (!original || original.earlierReference !== extra ||
+          input.referenceHashes?.[extra] !== original.referenceHashes[extra] ||
+          input.snapshot.hash !== original.expectedHashes[input.snapshot.filePath])
+        throw new Error('原意见的对照章或正文已变，请重新核对。本次没有调用助手。');
+    }
     if (input.mode === 'review' && (input.commentId || pinned) && !input.sourceWriterTaskId) {
       const sources = new Map(state.reviews?.map((report) => [report.taskId, report.sourceWriterTaskId]));
       const origins = pinned ?? state.comments.filter((comment) => comment.id === input.commentId);

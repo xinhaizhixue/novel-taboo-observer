@@ -29,14 +29,19 @@ afterEach(async () => {
   localStorage.clear();
 });
 
-it('从报告自己改原句，已保存的新稿可直接复查，保留原意见与返回路径', async () => {
-  const {api,write,state,paths,material}=await fixture(2,0,1);
-  const path=paths[1],note=state.comments[0],report=readingFixture([path],'fixture-1','单元测试');
+it.each(['普通','对照','旧版'])('从报告自己改原句，保存后保留原意见、原对照与返回路径 · %s', async variant => {
+  const {api,write,state,paths,material}=await fixture(3,0,1);
+  const path=paths[2],note=state.comments[0],report=readingFixture([path],'fixture-2','单元测试');
+  if(variant!=='普通'){
+    report.earlierReference=paths[0];
+    report.sources.push({filePath:paths[0],hash:variant==='旧版'?'before':'fixture-0',referenceOnly:true});
+    report.assessments?.find(a=>a.dimension==='world')?.evidence.push({filePath:paths[0],quote:'单元测试'});
+  }
   report.status='findings';
   report.commentIds=[note.id];
   state.reviews=[report];
   state.comments=[{...note,taskId:report.taskId,status:'accepted',version:'current',
-    anchor:{...note.anchor,filePath:path,quote:'单元测试',start:0,end:4,snapshotHash:'fixture-1'}}];
+    anchor:{...note.anchor,filePath:path,quote:'单元测试',start:0,end:4,snapshotHash:'fixture-2'}}];
   const content='新稿'+material.slice(4);
   const {createHash}=await import('node:crypto');
   const hash=createHash('sha256').update(content).digest('hex');
@@ -69,13 +74,22 @@ it('从报告自己改原句，已保存的新稿可直接复查，保留原意�
   expect(nav()).toContain('返回审阅处');
   expect(nav()).toContain('复查刚改的一处');
   expect(api.runObserver).not.toHaveBeenCalled();
-  await clickAt('.chapter-nav button','复查刚改的一处 · 最多 2 次');
+  if(variant==='对照')expect(nav()).toContain('对照第1章');
+  if(variant==='旧版')expect(nav()).toContain('不带原对照');
+  const detail=variant==='旧版'?' · 不带原对照':variant==='对照'?' · 对照第1章':'';
+  await clickAt('.chapter-nav button','复查刚改的一处'+detail+' · 最多 2 次');
   await act(async()=>{await new Promise(r=>setTimeout(r,20))});
   expect(api.runObserver).toHaveBeenCalledTimes(1);
   expect(api.runObserver).toHaveBeenCalledWith(expect.objectContaining({
     mode:'review',snapshot:expect.objectContaining({filePath:path,hash,content}),
-    recheckPins:[expect.objectContaining({id:note.id,hash:'fixture-1'})],
+    recheckPins:[expect.objectContaining({id:note.id,hash:'fixture-2'})],
   }));
+  const request=vi.mocked(api.runObserver).mock.calls[0][0];
+  if(variant==='对照'){
+    expect(request.earlierReference).toBe(paths[0]);
+    expect(request.referenceHashes).toEqual({[paths[0]]:'fixture-0',[paths[1]]:'fixture-1'});
+    expect(request.expectedHashes).toEqual({[path]:hash});
+  }else expect(request.earlierReference).toBeUndefined();
 });
 
 async function fixture(count = 3, runs = 30, comments = 12) {

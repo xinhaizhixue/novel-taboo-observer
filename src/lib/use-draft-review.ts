@@ -11,6 +11,7 @@ import type {
   WorkbenchApi,
 } from '../shared/types';
 import { pinRecheck } from '../shared/recheck';
+import type { originalComparison } from '../shared/review-selection';
 import { changedCharacters } from '../shared/manuscript';
 import { editedRange, proofHints, type ProofHint } from '../shared/proofreading';
 import { matchesSpot, prepareInquiry, priorInquiry, type Inquiry } from './passage-inquiry';
@@ -245,7 +246,8 @@ export function useDraftReview({
       mode: 'automatic' | 'manual' | 'selection' | 'review' = 'manual',
       recheckPins?: RecheckPin[],
       ask?: { target: Inquiry; text: string; selectedOnly?: true },
-      lens?: 'reader' | 'editor'
+      lens?: 'reader' | 'editor',
+      comparison?: NonNullable<ReturnType<typeof originalComparison>>
     ) => {
       const buffer = documents.current;
       if (!buffer || currentBook.current !== bookKey || observerRequest.current) return;
@@ -344,6 +346,7 @@ export function useDraftReview({
             adapterId: adapter,
             snapshot,
             recheckPins,
+            ...comparison,
             question: ask?.text.trim(),
             selectedOnly: ask?.selectedOnly,
             lens,

@@ -85,6 +85,20 @@ it('编辑器停在第三章，复查第一章只锁定第一章、邻章和所�
     expect(() => reviewPins({ ...input, ...changed } as ObserverRunRequest)).toThrow('审改');
   }
 });
+it('对照复查限制为一处，不能夹带其他意见、写作记录或连读决定', async () => {
+  const d=await desk();
+  const main=d.project.files[2];
+  const ref=d.project.files[0];
+  const request = {
+    reviewScope:'chapter', earlierReference:ref.path, recheckPins:pins, mode:'review',
+    snapshot:{filePath:main.path,hash:main.hash}, expectedHashes:{[main.path]:main.hash},
+    referenceHashes:{[ref.path]:ref.hash},
+  } as ObserverRunRequest;
+  expect(reviewPins(request)).toMatchObject({referenceHashes:request.referenceHashes});
+  for(const patch of [{recheckPins:[...pins,...pins]},{batchId:'other'},{commentId:'other'},
+    {force:true},{sourceWriterTaskId:'writer'},{reuseReadingId:'before'},{reviewPaths:[main.path]}])
+    expect(()=>reviewPins({...request,...patch})).toThrow('对照章');
+});
 it('指定前文也校验编辑中的缓冲，仍只把主章交给独立首读', async () => {
   const d = await desk();
   const main = d.project.files[2];

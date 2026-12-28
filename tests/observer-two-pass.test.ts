@@ -526,6 +526,56 @@ it.each(['unresolved', 'resolved', 'missed', 'changed'])(
   }
 );
 
+it('原意见经作者手改，复查可保持原对照，只在第二遍给读者，不能擅自改用新版', async () => {
+  const { project, task, hub, calls, response } = await setup(false, false, false, true, true);
+  await hub.waitForTask(task.id);
+  const old = await project.readFile('manuscript/第一章.md');
+  const near = await project.readFile('manuscript/第二章.md');
+  const main = await project.readFile('manuscript/第三章.md');
+  const sample = readingFixture([main.path],main.hash,main.content);
+  sample.assessments!.find(a=>a.dimension==='world')!.evidence.push({filePath:old.path,quote:old.content});
+  Object.assign(response,{assessments:sample.assessments});
+  const first = await hub.runObserver({
+    adapterId:'claude',mode:'manual',reviewScope:'chapter',earlierReference:old.path,
+    snapshot:{...main,filePath:main.path,id:'earlier',createdAt:new Date().toISOString(),editorVersion:0},
+    expectedHashes:{[main.path]:main.hash}, referenceHashes:{[near.path]:near.hash,[old.path]:old.hash},
+  });
+  await hub.waitForTask(first.id);
+  const report = (await project.state()).reviews.find(row=>row.taskId===first.id)!;
+  const note = (await project.state()).comments.find(row=>row.taskId===first.id)!;
+  expect(report.commentIds).toContain(note.id);
+  await project.eventStore.append('comment.updated',{...note,status:'accepted'} as never,'author');
+  const newer = await project.writeFile(main.path, main.content+'他走了。');
+  const changed = (await project.state()).comments.find(row=>row.id===note.id)!;
+  const input = {
+    adapterId:'claude' as const,mode:'review' as const,reviewScope:'chapter' as const, earlierReference:old.path,
+    recheckPins:[pinRecheck(changed)],
+    snapshot:{...newer,filePath:main.path,id:'fresh',createdAt:new Date().toISOString(),editorVersion:1},
+    expectedHashes:{[main.path]:newer.hash}, referenceHashes:{[near.path]:near.hash,[old.path]:old.hash},
+  };
+  calls.length=0;
+  await expect(hub.runObserver({...input,recheckPins:undefined})).rejects.toThrow('对照章');
+  const altered=await project.writeFile(old.path,'旧情节已改。');
+  await expect(hub.runObserver({...input,referenceHashes:{...input.referenceHashes,[old.path]:altered.hash}}))
+    .rejects.toThrow('对照章');
+  await project.writeFile(old.path,old.content);
+  expect(calls).toHaveLength(0);
+  const updated=readingFixture([main.path],newer.hash,newer.content);
+  updated.assessments!.find(a=>a.dimension==='world')!.evidence.push({filePath:old.path,quote:old.content});
+  Object.assign(response,{ assessments:updated.assessments,chapterReadings:updated.chapterReadings,comments:[],
+    rechecks:[{commentId:note.id,filePath:main.path,quote:newer.content,result:'unresolved',reason:'原句还在。'}] });
+  const reader=await hub.runObserver(input);
+  await hub.waitForTask(reader.id);
+  expect(calls).toHaveLength(2);
+  expect(calls[0].prompt).not.toContain(old.content);
+  expect(calls[0].prompt).not.toContain(note.id);
+  expect(calls[1].prompt).toContain(old.content);
+  expect(calls[1].prompt).toContain(note.id);
+  const result=(await project.state()).reviews.find(r=>r.taskId===reader.id)!;
+  expect(result.earlierReference).toBe(old.path);
+  expect(result.status,result.gaps.join(' ')).toBe('findings');
+});
+
 it('关联审阅不允许另选被作者排除的远章，拒绝后没有发起调用', async () => {
   const { project, task, hub, calls } = await setup();
   await hub.waitForTask(task.id);

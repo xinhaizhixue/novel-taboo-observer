@@ -1,6 +1,7 @@
 import { activeStyleText, styleFile } from './agents/style-context.js';
 import { editableFile } from '../../src/shared/work-scope.js';
 import { verifyRechecks } from '../../src/shared/recheck.js';
+import { canCompareChapter } from '../../src/shared/review-selection.js';
 import { hasDraftedChapter, visibleQuote } from '../../src/shared/manuscript.js';
 import { bindReadingChoices, type ReadingChoices } from './reading-choice.js';
 import { coldDecisions, resolutionGaps } from './cold-resolutions.js';
@@ -112,8 +113,7 @@ export async function buildReviewBundle(
   const index = all.indexOf(primary.filePath);
   const extra = input.earlierReference;
   if (extra !== undefined && (
-    input.reviewScope !== 'chapter' || input.mode !== 'manual' || input.batchId || input.recheckPins ||
-    input.commentId || typeof extra !== 'string' || !input.referenceHashes || !input.expectedHashes ||
+    !canCompareChapter(input) || typeof extra !== 'string' || !input.referenceHashes || !input.expectedHashes ||
     !Object.hasOwn(input.referenceHashes, extra) || !editableFile(project.activeManifest, extra) ||
     all.indexOf(extra) < 0 || all.indexOf(extra) >= index - 1
   )) throw new Error('对照章必须是本部更早的已保存正文，请重新选择。');
