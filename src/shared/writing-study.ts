@@ -157,6 +157,7 @@ export const studyMethods = [
   'improvise',
   'offstage',
   'sceneStart',
+  'openSelf',
   'twoFutures',
   'legacyOutput',
   'routes',
@@ -190,6 +191,7 @@ export const methodLabels: Record<Method, string> = {
   improvise: '试验 · 人物即兴与重写',
   offstage: '试验 · 带着场外往事写开篇',
   sceneStart: '试验 · 从第一场接着写',
+  openSelf: '试验 · 放开写再自修',
   twoFutures: '试验 · 从早晚两处想以后',
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
@@ -432,7 +434,7 @@ export function openReading(row: StudyItem, model: string, effort: string) {
     reviewBoth: keptWithRisk && questions.some(s => s.issues && s.issues.accepted > 0) };
 }
 
-export const openingExperiments = ['rehearsal', 'duet', 'improvise', 'offstage', 'sceneStart'] as const;
+export const openingExperiments = ['rehearsal', 'duet', 'improvise', 'offstage', 'sceneStart', 'openSelf'] as const;
 export function isOpeningExperiment(method: Method): method is (typeof openingExperiments)[number] {
   return openingExperiments.some(x => x === method);
 }

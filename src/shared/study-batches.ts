@@ -44,6 +44,10 @@ export const batchTitles = {
   arcReadings: '盲读 · 全章来信与通读自修、通用深写、编辑试笔各换序两读',
   openingLife: '交错试写 · 场外往事、通读自修与通用深写',
   sceneStart: '试写 · 从第一场接着写，通读自修并独立复核',
+  openPair: '交错开篇 · 通用深写与放开写再自修',
+  openReadings: '盲读 · 放开写再自修与通用深写',
+  openClient: '盲读 · 放开写再自修与原生定稿',
+  openLetters: '单章试读 · 通用深写和放开写再自修',
   crossed: '试验 · 交换两份初稿的修订办法',
   crossedReadings: '盲读 · 分别固定初稿和修订办法，四组换序各读两次',
   sceneReadings: '盲读 · 从第一场接写与通用深写、通读自修、场外往事和助手初稿',
@@ -80,6 +84,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   arc: ['arcEdit'],
   openingLife: ['B', 'D', 'freeEdit', 'offstage'],
   sceneStart: ['sceneStart'],
+  openPair: ['B', 'openSelf'],
   twoFutures: ['B','twoFutures'],
   crossed: ['generalSelf', 'assistantEdited'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
@@ -110,6 +115,8 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   arcReadings: ['arcFree', 'arcMain', 'arcSketch'],
   lifeReadings: ['offstageMain', 'offstageFree', 'freeMain', 'offstageFirst'],
   sceneReadings: ['sceneB', 'sceneF', 'sceneJ', 'sceneD'],
+  openReadings: ['openMain'],
+  openClient: ['openNative'],
   futureReadings: ['futureMain','futureFirst'],
   futureClient: ['futureNative'],
   crossedReadings: ['onGeneral', 'onAssistant', 'bySelf', 'byGeneral'],
@@ -131,6 +138,7 @@ const singlePairs = {
   freeLetters: 'freeMain',
   lifeLetters: 'offstageMain',
   sceneLetters: 'sceneB',
+  openLetters: 'openMain',
   futureLetters: 'futureMain',
 } as const;
 export const isLetterBatch = (name: BatchName): name is keyof typeof singlePairs =>
@@ -145,7 +153,7 @@ function writingCalls(row: StudyItem, m: Method) {
   const b = row.brief;
   if (m === 'A' || m === 'noLookup') return 1;
   if (m === 'freeEdit' || m === 'generalSelf') return 2;
-  if (m === 'assistantEdited') return 3;
+  if (m === 'assistantEdited' || m === 'openSelf') return 3;
   if (isOpeningExperiment(m)) return 4;
   if (m === 'sketchEdit' || m === 'arcEdit' || (m === 'E' && reuseDraft(b))) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;

@@ -7,6 +7,7 @@ import { compareTrial, format, skilledRequest } from './general.js';
 import { assignment, permittedWindow, publishProse, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
 import { writeThenEdit } from './series.js';
+import { editDraft } from './edited.js';
 
 const version = 'opening-1';
 const arrange = (parts: string[]) => parts.filter(Boolean).join('\n\n');
@@ -30,7 +31,7 @@ async function draft(ctx: StudyContext, materials: string, hints = '', stage = '
   const page = await publishProse(project, brief, target, result.value, result.step, signal);
   if (stage === '初稿') ctx.attempt.finalHash = page.hash;
   await ctx.update('已核对' + stage + '与保存版本');
-  return { project, page };
+  return { project, page, step: result.step };
 }
 
 type Draft = Awaited<ReturnType<typeof draft>>;
@@ -158,8 +159,14 @@ async function sceneStart(ctx: StudyContext, materials: string) {
   await writeThenEdit(ctx, undefined, opening.value);
 }
 
+async function openSelf(ctx: StudyContext, materials: string) {
+  const { step } = await draft(ctx, materials);
+  ctx.signal.throwIfAborted();
+  await editDraft(ctx, step);
+}
+
 export async function openingExperiment(ctx: StudyContext) {
   const { method } = ctx.attempt;
   if (!isOpeningExperiment(method) || !seriesEligible(ctx.item.brief, method)) throw Error('请选独立开篇。');
-  return { rehearsal, duet, improvise, offstage, sceneStart }[method](ctx, rawMaterials(ctx.item.brief));
+  return { rehearsal, duet, improvise, offstage, sceneStart, openSelf }[method](ctx, rawMaterials(ctx.item.brief));
 }

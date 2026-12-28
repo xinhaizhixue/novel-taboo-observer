@@ -213,6 +213,47 @@ it('助手初稿由通用编辑原样保留时只通读一次，两边都另存'
   expect(calls).toHaveLength(4);
   expect(sampleOf((await service.state()).book!.items[0],'assistantEdited')?.text).toBe('改句。');
 });
+it('放开写从同一份委托独立起草，不借通用初稿或意见，通读自修后比较两稿', async () => {
+  const { sampleOf, pairOf, readingPasses } = await import('../src/shared/study-reading');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { calls, launch, service } = await fixture((n, prompt) => [
+    '第一人写的。', JSON.stringify({revise:false,reading:'保留旧句。'}),
+    '她还想来。', '她想自己来。',
+    vote('L1','R1',prompt.indexOf('她想自己来。') < prompt.indexOf('她还想来。') ? 'left' : 'right'),
+  ][n-1], opening+'\n【资料】她会说三门话。');
+  expect(batchPlan((await service.state()).book!,'openPair','mock','medium').maximum).toBe(7);
+  expect((await launch('B')).state).toBe('completed');
+  const a=await launch('openSelf');
+  expect(a.state,a.problem).toBe('completed');
+  expect(calls).toHaveLength(5);
+  expect(calls[2].prompt).toEqual(calls[0].prompt);
+  expect(calls[3].prompt).toContain('独立取舍');
+  for(const {prompt} of calls.slice(2)) {
+    expect(prompt).toContain('她会说三门话。');
+    expect(prompt).not.toMatch(/第一人写的|保留旧句/);
+  }
+  expect(a.steps.map(s=>s.stage)).toEqual(['初稿','审改副本','试改','复核两稿']);
+  const book=(await service.state()).book!;
+  const item=book.items[0];
+  expect(pairOf(item,'openMain')).toBeDefined();
+  expect(sampleOf(item,'openSelf')?.text).toBe('她想自己来。');
+  expect(readingPasses('openMain')).toBe(2);
+  expect(readingPasses('openNative')).toBe(2);
+  expect(batchPlan(book,'openLetters','mock','medium').maximum).toBe(2);
+  item.attempts.at(-1)!.steps[1].inherited=item.attempts[0].steps[0].task.id;
+  expect(sampleOf(item,'openSelf')).toBeUndefined();
+  await expect(launch('openSelf',true)).rejects.toThrow('重抽');
+});
+it('放开写自修空交只续失败步，不能另抽初稿或用于续章', async () => {
+  const { launch, calls }=await fixture(n=>['先来的。','','先来的。',report([], '先来的。')][n-1],opening);
+  expect((await launch('openSelf')).state).toBe('failed');
+  const a=await launch('openSelf',true);
+  expect(a.state,a.problem).toBe('completed');
+  expect(calls).toHaveLength(4);
+  expect(a.steps[0].inherited).toBeTruthy();
+  const other=await fixture(()=>'',nextDay);
+  await expect(other.launch('openSelf')).rejects.toThrow('独立开篇');
+});
 it('第一场直接进初稿，接写只交尾段，整章可以从头改，独立复核只看全文', async () => {
   const { sampleOf, readingPasses } = await import('../src/shared/study-reading');
   const { batchPlan } = await import('../src/shared/study-batches');

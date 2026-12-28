@@ -102,6 +102,8 @@ export const pairings = {
   offstageFree: ['freeEdit', 'offstage'],
   offstageFirst: ['D', 'offstageDraft'],
   sceneB: ['B', 'sceneStart'],
+  openMain: ['B', 'openSelf'],
+  openNative: ['N', 'openSelf'],
   futureMain: ['B','twoFutures'],
   futureFirst: ['B0','twoFutures'],
   futureNative: ['N','twoFutures'],
@@ -164,6 +166,7 @@ export function readingPasses(key: Pairing, version?: string) {
     'arcFree', 'arcMain', 'arcSketch',
     'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',
     'sceneB', 'sceneF', 'sceneJ', 'sceneD',
+    'openMain', 'openNative',
     'futureMain', 'futureFirst', 'futureNative',
     'onGeneral', 'onAssistant', 'bySelf', 'byGeneral',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover', 'mappedClient',
@@ -189,7 +192,7 @@ export type Impression = Pick<Assessment, 'follow' | 'fatigue'> & {
   quote: string;
   letter: string;
 };
-export const soloSources = ['B', 'E', 'freeEdit', 'offstage', 'sceneStart', 'twoFutures'] as const;
+export const soloSources = ['B', 'E', 'freeEdit', 'offstage', 'sceneStart', 'openSelf', 'twoFutures'] as const;
 export interface SoloReading {
   source: (typeof soloSources)[number];
   hash: string;
@@ -308,6 +311,13 @@ export function sampleOf(item: StudyItem, source: Sample) {
     })) return;
     const review=attempt.steps[start+1];
     if (review?.stage!=='通读' || review.task.state!=='completed' || review.reviewedHash!==initial.hash) return;
+  }
+  if (method === 'openSelf') {
+    const copy = attempt.steps.find(s => s.stage === '审改副本');
+    if (!seriesEligible(item.brief, method) || !initial?.hash || !initial.text || !initial.copy || !copy?.copy ||
+        initial.copy === copy.copy || initial.copyFolder === copy.copyFolder || initial.hash !== copy.hash ||
+        initial.text !== copy.text || copy.inherited !== initial.task.id ||
+        !attempt.steps.some(s => s.reviewedHash === attempt.finalHash && s.task.state === 'completed')) return;
   }
   if (method === 'sceneStart') {
     const part = attempt.steps.find(s => s.stage === '初稿前段' && s.task.state === 'completed');
