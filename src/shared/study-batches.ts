@@ -205,7 +205,7 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
 /** Two recorded empty attempts at an independent baseline need not strand
  * unrelated drafts. Never substitute another draft, extend a series, or
  * discard a rejected, partially delivered or live response. */
-function emptyDraft(item: StudyItem, method: 'B' | 'D' | 'twoFutures', model: string, effort: StudyOrder['effort']) {
+function emptyDraft(item: StudyItem, method: 'B' | 'D' | 'twoFutures' | 'openSelf', model: string, effort: StudyOrder['effort']) {
   const {brief} = item;
   if (brief.series || brief.manuscript || brief.selection ||
     brief.mode !== 'continue' || item.conversation) return false;
@@ -279,26 +279,29 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     const independent = !brief.history.length &&
       ['editExperiment', 'editReadings', 'primary', 'freeLetters', 'positionReading'].includes(name);
     const future = ['futureReadings','futureLetters','futureClient'].includes(name) && seriesEligible(brief,'twoFutures');
-    const withoutB = (independent || (future && name !== 'futureClient')) && emptyDraft(item, 'B', model, effort);
+    const opening = ['openPair','openReadings','openLetters','openClient'].includes(name) && seriesEligible(brief,'openSelf');
+    const withoutB = (independent || (future && name !== 'futureClient') || (opening && name !== 'openClient')) &&
+      emptyDraft(item, 'B', model, effort);
     const withoutD = (independent || (name === 'enhanced' && brief.history.length > 0)) &&
       emptyDraft(item, 'D', model, effort);
-    const withoutFuture = future && emptyDraft(item,'twoFutures',model,effort);
+    const alternate = opening ? 'openSelf' : 'twoFutures';
+    const withoutAlternate = (opening || future) && emptyDraft(item,alternate,model,effort);
     // A missing side must not hide a different, unresolved failure.
-    if (name === 'futureReadings' && withoutB !== withoutFuture) {
-      const other = sampleOf(item, withoutB ? 'twoFutures' : 'B');
+    if ((name === 'futureReadings' || name === 'openReadings') && withoutB !== withoutAlternate) {
+      const other = sampleOf(item, withoutB ? alternate : 'B');
       if (!other || other.model !== model || other.effort !== effort) throw error(item);
     }
     if (withoutD && item.attempts.some(a => usesAssistantDraft(brief,a.method))) throw error(item);
-    for (const method of ['B','D','twoFutures'] as const) {
-      if (!(method === 'B' ? withoutB : method === 'D' ? withoutD : withoutFuture)) continue;
+    for (const [method,absent] of [['B',withoutB],['D',withoutD],[alternate,withoutAlternate]] as const) {
+      if (!absent) continue;
       missing.push({number:brief.number, method, failures:2});
       exclusions.push(item.hash + '/missing/' + method + '/2');
     }
     if (isLetterBatch(name)) {
       if (brief.series) throw Error('单独试读请选非连载的独立篇，读者只看这一章。');
       const key = singlePairs[name];
-      if (withoutB || withoutD || withoutFuture) {
-        if (withoutB && (withoutD || withoutFuture)) continue;
+      if (withoutB || withoutD || withoutAlternate) {
+        if (withoutB && (withoutD || withoutAlternate)) continue;
         const solo = pairings[key][withoutB ? 1 : 0];
         const sample = sampleOf(item, solo);
         if (!sample || sample.model !== model || sample.effort !== effort) throw error(item);
@@ -355,6 +358,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if (crossedRevision(method) && draftMissing(item,method,model,effort))
         throw Error('第 '+brief.number+' 篇需同条件的通用深写和助手初稿，仅限无前文、无共创的独立开篇。');
       if (withoutB && method === 'B') continue;
+      if (withoutAlternate && method === alternate) continue;
       if (withoutD && (method === 'D' || usesAssistantDraft(brief,method))) continue;
       if ((name === 'sketch' || name === 'arc') && draftMissing(item, method, model, effort))
         throw Error('请先用相同模型和推理力度完成第 ' + item.brief.number + ' 篇的助手初稿。');
@@ -385,7 +389,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
       if (missing.some(m => m.number === item.brief.number && (
         (m.method === 'B' && pairings[pairing].some(k => k === 'B' || k === 'B0')) ||
-        (m.method === 'twoFutures' && pairings[pairing].some(k => k === m.method)) ||
+        ((m.method === 'twoFutures' || m.method === 'openSelf') && pairings[pairing].some(k => k === m.method)) ||
         (m.method === 'D' && pairings[pairing].some(k => ['D','E0','E','freeEdit'].includes(k)))
       ))) {
         if (item.judgments?.some(j => j.pairing === pairing)) throw error(item);

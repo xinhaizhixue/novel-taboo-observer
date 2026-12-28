@@ -308,6 +308,49 @@ it('放开写从同一份委托独立起草，不借通用初稿或意见，通�
   expect(sampleOf(item,'openSelf')).toBeUndefined();
   await expect(launch('openSelf',true)).rejects.toThrow('重抽');
 });
+it('独立开篇两次空手只留本路空位，原次序、独读与原生对照不串稿', async () => {
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {launch,service,id}=await fixture(async n=>{
+    if(n<=2) throw Error('没有初稿');
+    return n===3 ? '另一人交的。' : JSON.stringify({revise:false,reading:'照旧'});
+  },opening);
+  await launch('openSelf');
+  const once=(await service.state(id)).book!;
+  expect(()=>batchPlan(once,'openPair','mock','medium')).toThrow('单独核对');
+  await launch('openSelf',true);
+  const more=(await service.state(id)).book!;
+  more.items.push({...more.items[0],brief:{...more.items[0].brief,number:'Y'},hash:'a'.repeat(64),attempts:[]});
+  const next=()=>batchPlan(more,'openPair','mock','medium');
+  expect(next().jobs.map(j=>[j.item.brief.number,'method' in j&&j.method])).toEqual([
+    ['X','B'],['Y','openSelf'],['Y','B']]);
+  expect(next().missing).toEqual([{number:'X',method:'openSelf',failures:2}]);
+  expect(next().manifest.at(-1)).toContain('missing/openSelf/2');
+  expect(()=>batchPlan(more,'openReadings','mock','medium')).toThrow('单独核对');
+  await launch('B');
+  const book=(await service.state(id)).book!;
+  expect(batchPlan(book,'openReadings','mock','medium').unpaired.map(x=>x.pairing)).toEqual(['openMain']);
+  expect(batchPlan(book,'openClient','mock','medium').unpaired.map(x=>x.pairing)).toEqual(['openNative']);
+  expect(batchPlan(book,'openLetters','mock','medium').jobs.map(j=>'solo' in j&&j.solo)).toEqual(['B']);
+  const last=more.items[0].attempts[1].steps[0];
+  last.rejected={hash:'bad',characters:3};
+  expect(next).toThrow('单独核对');
+  delete last.rejected;
+  last.task.inputHash='e'.repeat(64);
+  expect(next).toThrow('单独核对');
+});
+it('开篇两边都没回稿时不发独读，另一路还没补试不能跳过', async () => {
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {launch,service,id}=await fixture(async()=>{throw Error('没有初稿')},opening);
+  await launch('B');
+  await launch('B',true);
+  await launch('openSelf');
+  const partial=(await service.state(id)).book!;
+  expect(()=>batchPlan(partial,'openReadings','mock','medium')).toThrow('单独核对');
+  await launch('openSelf',true);
+  const book=(await service.state(id)).book!;
+  expect(batchPlan(book,'openReadings','mock','medium').missing.map(x=>x.method)).toEqual(['B','openSelf']);
+  expect(batchPlan(book,'openLetters','mock','medium').maximum).toBe(0);
+});
 it('放开写自修空交只续失败步，不能另抽初稿或用于续章', async () => {
   const { launch, calls }=await fixture(n=>['先来的。','','先来的。',report([], '先来的。')][n-1],opening);
   expect((await launch('openSelf')).state).toBe('failed');
