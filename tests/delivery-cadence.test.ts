@@ -83,7 +83,25 @@ it('单章精读明确选了前文才跟着核对，只加一份只读正文，�
   expect(Object.keys(seen[0].expectedHashes!)).toEqual([c]);
   expect((await inspectDelivery(paired({ reviewAfter: full }), [])).seen[0].earlierReference).toBeUndefined();
 });
+it('多份只读稿中第二遍只额外看点名的一份，即使它不在第一位', async () => {
+  const [,,,,e]=paths;
+  const task=record([e],'3',{
+    readPaths:[a,b,c],writePaths:[e],
+    materialSummary:[a,b,c].map(source=>({source,title:'前文',hash:versions[source],characters:30,truncated:false})),
+    reviewAfter:{...full,referencePath:b,referenceHash:versions[b]},
+  });
+  const {seen,eventStore}=await inspectDelivery(task,[]);
+  expect(eventStore.append).not.toHaveBeenCalled();
+  expect(seen).toHaveLength(1);
+  expect(seen[0].earlierReference).toBe(b);
+  expect(seen[0].referenceHashes).toEqual({[b]:versions[b],[d]:versions[d]});
+  expect(seen[0].reviewPaths).toEqual([e]);
+});
 it.each([
+  ['只指定路径没有版本', paired({reviewAfter:{...full,referencePath:a}})],
+  ['路径和版本错开', paired({readPaths:[a,b],reviewAfter:{...full,referencePath:b,referenceHash:versions[a]}})],
+  ['点了未勾的一份', paired({readPaths:[b,d],reviewAfter:{...full,referencePath:a,referenceHash:versions[a]}})],
+  ['一份参考的指定路径也要核对', paired({reviewAfter:{...full,referencePath:b,referenceHash:versions[a]}})],
   ['写手没拿到', paired({materialSummary: []})],
   ['只带了一部分', paired({materialSummary: [{...paired().materialSummary![0], truncated: true}]})],
   ['另选了别的版本', paired({reviewAfter: {...full, referenceHash: '旧版'}})],

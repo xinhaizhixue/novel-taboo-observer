@@ -5,6 +5,7 @@ import {
   readingDepthFor,
 } from '../../../src/shared/reading-ref.js';
 import { checkKeptLines } from '../../../src/shared/kept-lines.js';
+import { comparisonPath } from '../../../src/shared/review-selection.js';
 import { adviceLabel } from '../../../src/shared/attempts.js';
 import { defaultDeliveryCheck, deliveryReview } from '../../../src/shared/review-policy.js';
 import type {
@@ -47,19 +48,20 @@ export function configuredTask(input: AgentRunRequest, settings: Settings, files
       ((check === 'changes' || check === 'reader') && files !== 1))
     throw new Error('片段检查和读者试读只适用于单章任务，请重新选择。');
   const reviewAfter = input.role === 'writer' ? deliveryReview(settings, check) : undefined;
-  if (input.reviewReferenceHash !== undefined) {
+  if (input.reviewReferenceHash !== undefined || input.reviewReferencePath !== undefined) {
     const hash = input.reviewReferenceHash;
-    const path = input.readPaths?.[0];
+    const path = comparisonPath(input.readPaths, input.reviewReferencePath);
     const pack = input.contextPack;
     if (!reviewAfter || check !== 'full' || files !== 1 || input.onlyChapter ||
-        typeof hash !== 'string' || !hash || !path || input.readPaths?.length !== 1 ||
+        typeof hash !== 'string' || !hash || !path ||
         !path.startsWith('manuscript/') || input.scope.includes(path) ||
-        pack?.readPaths?.length !== 1 || pack.readPaths[0] !== path ||
+        !pack || comparisonPath(pack.readPaths, input.reviewReferencePath) !== path ||
         !pack.items.some(row => row.kind === 'manuscript' && row.source === path && row.included &&
           row.hash === hash && row.truncated === false && row.content.trim()) ||
         pack.items.some(row => row.kind === 'manuscript' && row.source === path && !row.included))
       throw new Error('本次整章精读需要一份完整的只读对照章。请核对版本与材料，或取消对照。');
     reviewAfter.referenceHash = hash;
+    if (input.reviewReferencePath !== undefined) reviewAfter.referencePath = path;
   }
   return {
     ...input,
@@ -182,6 +184,7 @@ export function previewFor(
     keepPassages: intent.keepPassages,
     checkAfter,
     reviewReferenceHash: intent.reviewReferenceHash,
+    reviewReferencePath: intent.reviewReferencePath,
     revisionNote,
     commentIds,
     navigationScope,
@@ -252,6 +255,7 @@ export function invocationPreview(input: AgentRunRequest): InvocationPreview {
       adapterId,
       checkAfter,
       reviewReferenceHash: input.reviewReferenceHash,
+      reviewReferencePath: input.reviewReferencePath,
       revisionNote,
       commentIds,
       navigationScope,

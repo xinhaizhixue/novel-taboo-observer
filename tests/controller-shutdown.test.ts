@@ -571,6 +571,36 @@ it('中断后保留当前稿与失败原因，用同一条日志结束委托，�
   await expect(ack(run.deliveryHashes)).rejects.toThrow('已处理');
 });
 
+it('多份前文只授权一章复核。同文改选另一章也必须重新预览', async () => {
+  const {controller}=await fixture();
+  const project=controller.project, scope=visible(controller);
+  const first=await project.writeFile('manuscript/第一章.md','她曾带着两把伞。');
+  const second=await project.writeFile('manuscript/第二章.md',first.content);
+  await project.writeFile('manuscript/第三章.md','雨停了。');
+  const last=await project.writeFile('manuscript/第四章.md','她去了哪里？');
+  const probe=vi.fn(async()=>({available:false,reason:'已到测试连接'}));
+  Object.assign(controller.hub,{adapters:new Map([['codex',{info:probe}]])});
+  const task='接着写。';
+  const intent={adapterId:'codex',completionCriteria:[],checkAfter:'full',reviewReferenceHash:second.hash,reviewReferencePath:second.path};
+  const common={...scope,role:'writer',mode:'continue',writePaths:[last.path],readPaths:[first.path,second.path]};
+  const prepare=(patch={})=>handlers.get('workbench:createContextPack')!({},{
+    ...common,task,filePath:last.path,content:last.content,intent:{...intent,...patch},
+  });
+  const start=(contextPack:unknown,patch={})=>handlers.get('workbench:runAgent')!({},{
+    ...common,...intent,scope:[last.path],objective:task,contextPack,...patch,
+  });
+  const pack={...await prepare(),previewed:true};
+  expect(pack.plan.after).toMatchObject({referencePath:second.path,referenceHash:second.hash});
+  expect(pack.plan.signature).not.toBe((await prepare({reviewReferencePath:first.path})).plan.signature);
+  for(const change of [{reviewReferenceHash:undefined},{reviewReferencePath:undefined},
+    {reviewReferencePath:last.path},{reviewReferencePath:''},{reviewReferenceHash:'old'}])
+    await expect(prepare(change)).rejects.toThrow('对照章');
+  await expect(start(pack,{reviewReferencePath:first.path})).rejects.toThrow('尚未调用模型');
+  expect(probe).not.toHaveBeenCalled();
+  await expect(start(pack)).rejects.toThrow('已到测试连接');
+  expect(probe).toHaveBeenCalledTimes(1);
+});
+
 it('交稿对照跟随作者选中的那份原文，不能凭标题、邻章、排除项或旧预览扩大范围', async () => {
   const {controller}=await fixture();
   const project=controller.project;

@@ -2,13 +2,22 @@ import { REVIEW_BUDGET, reviewLength } from './review-plan.js';
 import { storyOrder } from './story-range.js';
 import type { ObserverComment, ObserverRunRequest, ProjectFile, ProjectState, ReviewScope } from './types.js';
 
+/** A hash alone cannot distinguish two chapters containing the same text.
+ * Accept an unnamed reference only for a single explicit read path. */
+export function comparisonPath(paths?: string[], selected?: string) {
+  if (!Array.isArray(paths)) return;
+  const path = selected === undefined && paths.length === 1 ? paths[0] : selected;
+  if (typeof path === 'string' && path && paths.filter(p => p === path).length === 1) return path;
+}
+
 /** A blank target can be written. The earlier source must already exist in full. */
-export function deliveryReference(files: ProjectFile[], primary: string, reference: string) {
+export function deliveryReferences(files: ProjectFile[], primary: string, references: string[]) {
   const { chapters, positions } = storyOrder(files);
-  const index = positions.get(reference);
-  if (index === undefined || index >= (positions.get(primary) ?? 0) - 1) return;
-  const row = chapters[index];
-  if (row.hash && row.bodyCharacters && !row.unreadable) return row;
+  const wanted = new Set(references);
+  const before = (positions.get(primary) ?? 0) - 1;
+  return chapters.filter((row, index) =>
+    index < before && wanted.has(row.path) && row.hash && row.bodyCharacters && !row.unreadable
+  );
 }
 
 // Match buildReviewBundle's order and budget, including an empty chapter

@@ -1,4 +1,5 @@
 import { writerOutputLabels } from '../shared/creative-actions';
+import { comparisonPath } from '../shared/review-selection';
 import { useFileNames, type PathLabel } from '../lib/file-names';
 import { Disclosure } from './Disclosure';
 import { memoryShortfall } from '../shared/author-decisions';
@@ -19,6 +20,7 @@ function Methods({ pack }: { pack: ContextPack }) {
   const plan = pack.plan;
   if (!plan) return null;
   const { methods, intent, after, previous } = plan;
+  const extra = after?.referenceHash && comparisonPath(pack.readPaths, after.referencePath);
   const baseline = pack.mode === 'baseline';
   const writes = pack.writePaths ?? [];
   return (
@@ -92,8 +94,7 @@ function Methods({ pack }: { pack: ContextPack }) {
                 <>
                   {' '}
                   · 交稿后交给 {providers[after.adapter]} 的{after.model || '默认模型'}检查
-                  {after.referenceHash && pack.readPaths?.length === 1 &&
-                    ' · 第二遍只读对照' + chapterLabel(pack.readPaths[0])}
+                  {extra && ' · 第二遍只读对照' + chapterLabel(extra)}
                 </>
               )}
             </p>

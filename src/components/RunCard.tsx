@@ -1,4 +1,5 @@
 import { useFileNames } from '../lib/file-names';
+import { comparisonPath } from '../shared/review-selection';
 import { ReviewBatchControls } from './ReviewBatchControls';
 import { batchControl } from '../lib/review-resume';
 import { savedAdvice } from '../shared/author-decisions';
@@ -73,6 +74,7 @@ export function RunCard({
 }) {
   const { fileTitle } = useFileNames();
   const { project, events, onRefresh, onContinue, onCompare, onSettings, onReview, onRoutes } = options;
+  const extra = record.reviewAfter?.referenceHash && comparisonPath(record.readPaths, record.reviewAfter.referencePath);
   const changedTarget =
     record.state === 'awaiting-author' && record.changedFiles.find((file) => index.files.has(file));
   const active = ['running', 'queued'].includes(record.state);
@@ -183,8 +185,7 @@ export function RunCard({
           {writer && active && record.reviewAfter && (
             <small>
               本轮交稿后 · {({ manual: '由我自己读', reader: '读者试读本章', changes: '只看改动片段', full: '整章精读' })[record.reviewAfter.check]}
-              {record.reviewAfter.referenceHash && record.readPaths?.length === 1 &&
-                ' · 第二遍对照' + fileTitle(record.readPaths[0])}
+              {extra && ' · 第二遍对照' + fileTitle(extra)}
             </small>
           )}
           {active && (opening || writingFirst || split) && <small>

@@ -137,6 +137,34 @@ it('只给写手的前章默认不再送审，勾选后标出对照版本，换�
   expect(option()).toBeNull();
   expect(api.runAgent).not.toHaveBeenCalled();
 });
+it('写手指定多份前文后可以独立挑一章给第二遍，默认空，改动选择后不沿用旧授权', async () => {
+  const {props,api,render}=await prepare();
+  const paths=['一','二','三','四'].map(n=>'manuscript/第'+n+'章.md');
+  const [first,second,neighbor,main]=paths;
+  const project={...props.project,files:paths.map(path=>({path,hash:'相同文字',category:'manuscript',bodyCharacters:8}))};
+  const buffer={...props.buffer,path:main};
+  const preset={role:'writer',nonce:5,mode:'continue',writePaths:[main],readPaths:[first,second,neighbor],checkAfter:'full'};
+  const pick=()=>host.querySelector<HTMLButtonElement>('button[aria-label="第二遍另对照一章"]')!;
+  await render({project,buffer,preset});
+  await type('接着写。');
+  expect(pick()?.textContent).toContain('不另选');
+  await act(async()=>pick().click());
+  expect(document.querySelector('[role=listbox]')?.textContent).not.toContain('第三章');
+  const option=Array.from(document.querySelectorAll<HTMLElement>('[role=option]')).find(el=>el.textContent?.includes('第二章'));
+  await act(async()=>option!.click());
+  expect(pick().textContent).toContain('第二章');
+  await act(async()=>button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(expect.objectContaining({
+    readPaths:preset.readPaths,writePaths:[main],intent:expect.objectContaining({
+      checkAfter:'full',reviewReferencePath:second,reviewReferenceHash:'相同文字',
+    }),
+  }));
+  await render({project:{...project,files:project.files.map(f=>f.path===second?{...f,hash:'新稿'}:f)},buffer,preset});
+  expect(pick().textContent).toContain('不另选');
+  await render({project,buffer,preset});
+  expect(pick().textContent).toContain('不另选');
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
 it('通读只改当前整章。有稿必比较，单独取用当前版本的写作要求，停用过的讨论不重发', async () => {
   const { props, api, render } = await prepare();
   const select = () => host.querySelector<HTMLButtonElement>('button[aria-label="写作方式"]')!;

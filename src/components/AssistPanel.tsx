@@ -34,7 +34,7 @@ import {
   previewSettingsChanged,
 } from '../shared/review-policy';
 import { priorFullDeliveries, shouldReadPreceding } from '../shared/review-plan';
-import { deliveryReference } from '../shared/review-selection';
+import { deliveryReferences } from '../shared/review-selection';
 import { revisionCriteria } from '../lib/readability-task';
 import { checkAuthorRevision } from '../shared/author-revision';
 import { ModelRequest } from '../lib/model-request';
@@ -434,18 +434,22 @@ export function AssistPanel(props: Props) {
   const historyEnabled = !!historyKey && extraReading === historyKey;
   // A chapter the writer can see is not automatically a reading grant.
   // Offer it only when the second pass would otherwise miss this chapter.
-  const comparison = useMemo(() => {
+  const readKey = JSON.stringify(reads);
+  const comparisons = useMemo(() => {
     if (!writer || checkAfter !== 'full' || readPreceding || staleFiles ||
-        writes.length !== 1 || !primary || reads.length !== 1) return;
-    return deliveryReference(project.files, primary, reads[0]);
-  }, [writer, checkAfter, readPreceding, staleFiles, writes.length, primary, reads.length, reads[0], project.files]);
-  const pairKey = comparison
-    ? JSON.stringify([viewScope(project), preset?.nonce, mode, primary, comparison.path, comparison.hash, sourceKeys])
+        writes.length !== 1 || !primary || !reads.length) return [];
+    return deliveryReferences(project.files, primary, reads);
+  }, [writer, checkAfter, readPreceding, staleFiles, writes.length, primary, readKey, project.files]);
+  const pairKey = comparisons.length
+    ? JSON.stringify([viewScope(project), preset?.nonce, mode, primary, readKey, comparisons.map(row => row.hash), sourceKeys])
     : '';
-  const reviewReferenceHash = pairKey && pairedReading === pairKey ? comparison?.hash : undefined;
+  const pairId = (path: string) => JSON.stringify([pairKey, path]);
+  const selectedComparison = pairedReading ? comparisons.find(row => pairId(row.path) === pairedReading) : undefined;
+  const reviewReferenceHash = selectedComparison?.hash;
+  const reviewReferencePath = reads.length > 1 ? selectedComparison?.path : undefined;
   useEffect(() => {
-    if (pairedReading && pairedReading !== pairKey) setPairedReading('');
-  }, [pairedReading, pairKey]);
+    if (pairedReading && !selectedComparison) setPairedReading('');
+  }, [pairedReading, selectedComparison]);
   const followChanges = historyEnabled && trackReading === historyKey;
   useEffect(() => {
     if (extraReading && extraReading !== historyKey) setExtraReading('');
@@ -475,6 +479,7 @@ export function AssistPanel(props: Props) {
       (sameLines(contextPack.plan.intent.keepPassages, keepPassages) &&
         contextPack.plan.intent.adapterId === adapter &&
         contextPack.plan.intent.reviewReferenceHash === reviewReferenceHash &&
+        contextPack.plan.intent.reviewReferencePath === reviewReferencePath &&
         contextPack.plan.intent.checkAfter === (writer ? checkAfter : undefined)));
   const completePaths = useMemo(() =>
     previewMatches && contextPack?.previewed ? [...wholeChapters(historyOptions, contextPack).keys()].sort() : [],
@@ -664,6 +669,7 @@ export function AssistPanel(props: Props) {
     keepPassages,
     checkAfter,
     reviewReferenceHash,
+    reviewReferencePath,
     props.settings.agents,
     props.settings.observer.adapter,
     props.settings.review,
@@ -697,6 +703,7 @@ export function AssistPanel(props: Props) {
     keepPassages,
     checkAfter: writer ? checkAfter : undefined,
     reviewReferenceHash,
+    reviewReferencePath,
     revisionNote: revision ? objective.trim() || undefined : undefined,
     chapterReplyId,
     parentRunId: !external && preset?.role === role ? preset.parentRunId : undefined,
@@ -1408,13 +1415,22 @@ export function AssistPanel(props: Props) {
                   <option value="full">整章精读 · 每组 2 遍</option>
                 </Select>
               </div>
-              {comparison && (
+              {!!comparisons.length && (reads.length === 1 ? (
                 <label className="network-task-toggle">
                   <input type="checkbox" checked={!!reviewReferenceHash}
-                    onChange={e => setPairedReading(e.target.checked ? pairKey : '')} />
-                  第二遍也对照{chapterLabel(comparison.path)}（只读）
+                    onChange={e => setPairedReading(e.target.checked ? pairId(comparisons[0].path) : '')} />
+                  第二遍也对照{chapterLabel(comparisons[0].path)}（只读）
                 </label>
-              )}
+              ) : (
+                <div>
+                  <b>第二遍对照</b>
+                  <Select aria-label="第二遍另对照一章" value={selectedComparison?.path ?? ''}
+                    onChange={e => setPairedReading(e.target.value ? pairId(e.target.value) : '')}>
+                    <option value="">不另选</option>
+                    {comparisons.map(row => <option key={row.path} value={row.path}>{chapterLabel(row.path)}</option>)}
+                  </Select>
+                </div>
+              ))}
               <small>
                 {compareRevision && checkAfter==='manual' ? '写作 1 次，不另行审阅' : reviewCost(checkAfter, writes.length,twoPart)}
                 {compareRevision && ' · 有试改时另用 1 次比较'}

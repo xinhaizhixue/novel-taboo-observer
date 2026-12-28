@@ -1,5 +1,5 @@
 import type { AgentTaskRecord, ObserverRunRequest } from '../../src/shared/types.js';
-import { reviewVersions } from '../../src/shared/review-selection.js';
+import { comparisonPath, reviewVersions } from '../../src/shared/review-selection.js';
 import { storyOrder } from '../../src/shared/story-range.js';
 import {
   excludedChapters,
@@ -114,11 +114,11 @@ export class DeliveryReviews {
               ? { groups: record.changedFiles.map((file) => [file]), tooLarge: [] }
               : deliveryGroups(state.files, record.changedFiles, sequence, size, excludedChapters(record));
           let comparison: Pick<ObserverRunRequest, 'earlierReference' | 'referenceHashes'> | undefined;
-          if (policy?.referenceHash !== undefined) {
-            const extra = record.readPaths?.[0];
+          if (policy?.referenceHash !== undefined || policy?.referencePath !== undefined) {
+            const extra = comparisonPath(record.readPaths, policy.referencePath);
             const primary = record.changedFiles[0];
             if (check !== 'full' || sequence || !extra || !policy.referenceHash ||
-                record.readPaths?.length !== 1 || record.changedFiles.length !== 1 ||
+                record.changedFiles.length !== 1 ||
                 record.writePaths?.length !== 1 || record.writePaths[0] !== primary ||
                 excludedChapters(record).has(extra) ||
                 !record.materialSummary?.some(row => row.source === extra && row.hash === policy.referenceHash &&

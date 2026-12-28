@@ -1,4 +1,5 @@
 import { writerOutputLabels } from '../shared/creative-actions';
+import { comparisonPath } from '../shared/review-selection';
 import { useFileNames, type PathLabel } from '../lib/file-names';
 import { PassageScope } from './PassageScope';
 import { Disclosure } from './Disclosure';
@@ -33,6 +34,7 @@ export function RunInformation({ record, active }: { record: AgentTaskRecord; ac
 
 function RunDetails({ record, active }: { record: AgentTaskRecord; active: boolean }) {
   const { chapterLabel, fileTitle } = useFileNames();
+  const extra = record.reviewAfter?.referenceHash && comparisonPath(record.readPaths, record.reviewAfter.referencePath);
   const receipt = completeUsage(record);
   const verdict = record.revisionVerdict;
   const reminders = record.historyReading?.pages.filter(p => p.reminder).length ?? 0;
@@ -78,8 +80,7 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
             : record.reviewAfter.check === 'changes'
             ? '改动片段'
             : '整章精读'}
-          {record.reviewAfter.referenceHash && record.readPaths?.length === 1 &&
-            ' · 第二遍只读对照' + chapterLabel(record.readPaths[0])}
+          {extra && ' · 第二遍只读对照' + chapterLabel(extra)}
         </p>
       )}
       {record.retiredScope ? (
