@@ -47,7 +47,7 @@ import type { BackupRef } from './shared/types';
 import { RecoveryDialog } from '@/components/RecoveryDialog';
 import type { DraftRef } from './lib/recovery';
 import { RoundComparison } from '@/components/RoundComparison';
-import { writingResume } from './lib/writing-resume';
+import { discussionLocation, writingResume } from './lib/writing-resume';
 import { editingTask } from '@/shared/creative-actions';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditorLocation } from './lib/use-editor-location';
@@ -1081,6 +1081,13 @@ export default function App() {
       {window.ideas && discussion?.owner===bookKey && <IdeaRoom key={bookKey} scope={viewScope(project)}
         api={window.ideas} name={project.manifest.title}
         parked={discussion.parked}
+        location={discussionLocation(project,buffer,discussion.chapter)}
+        onRetarget={discussion.practice || discussion.excerpts || discussion.revisit || discussion.direction ? undefined : next=>{
+          if (!projectSession.owns(project)) return;
+          const place=discussionLocation(project,documents.current,discussion.chapter);
+          if (place.kind==='moved' && place.next===next)
+            updateDiscussion(prev=>prev===discussion ? {...prev,chapter:next} : prev);
+        }}
         onPark={parked=>updateDiscussion(prev=>prev?.owner===bookKey &&
           (parked.state==='waiting' || prev.parked?.id===parked.id) ? {...prev,parked} : prev)}
         direction={discussion.direction}
@@ -1136,8 +1143,11 @@ export default function App() {
           return true;
         }}
         onPrepare={async(intent,packet)=>{
-          if(!homeDestination(discussion.chapter)?.chapter) throw Error('先选“我先自己写”建立一章，再回来准备材料。');
-          return !!await startWriting(intent,discussion.chapter,packet.text);
+          if(!projectSession.owns(project)) throw Error('作品已切换，请重新核对写作位置。');
+          const place=discussionLocation(project,documents.current,discussion.chapter);
+          if(place.kind==='moved') throw Error('写作位置已变，请核对要带到的章节。');
+          if(place.kind==='empty') throw Error('先选“我先自己写”建立一章，再回来准备材料。');
+          return !!await startWriting(intent,place.chapter,packet.text);
         }}/>}
       {projectHub && <ProjectHubModal mode={projectHub} project={project} onMode={setProjectHub} onCreate={createBook} onOpen={async root => { setProjectHub(null); await chooseAndOpen(root); }} onReveal={() => void api.revealProjectFolder(viewScope(project)).catch(error=>setNotice({kind:'error',text:errorMessage(error)}))} onRestore={async (entry:TrashSummary) => {
         const next=await changeProject(()=>api.restoreTrash(entry.id,viewScope(project)),false,{});

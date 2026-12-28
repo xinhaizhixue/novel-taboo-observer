@@ -6,6 +6,7 @@ import { ReadLines } from './ReadLines';
 import { locationOf, type LineRef } from '../shared/idea-lines';
 import { resolvePages, type IdeaPage } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
+import type { DiscussionLocation } from '../lib/writing-resume';
 import { pendingKey, openQuestion, storeQuestion, type QuestionDraft } from '../lib/idea-draft';
 import type { DirectionExcerpt } from '../shared/direction-notes';
 import { Choose, Pins, QuoteEditor, Talk } from './IdeaNotes';
@@ -51,6 +52,8 @@ type Props = {
   shelf?: DiscussionShelf;
   onClose(): void;
   onOwn?(): void;
+  location?: DiscussionLocation;
+  onRetarget?(chapter:string): void;
   onPlan?(text:string): Promise<boolean>;
   onPrepare(intent:string, packet:IdeaPacket, mode:IdeaMode): Promise<boolean>;
   onReread?(pair: PracticePair): Promise<void>;
@@ -267,6 +270,9 @@ export function IdeaRoom(props: Props) {
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
   const labels = study ? '封存到试写集' : '带到写作页';
+  const place = study ? undefined : props.location;
+  const moved = place?.kind==='moved' ? place : undefined;
+  const next = moved?.next;
   return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch || !!beside || !!practice} onClose={onClose}>
     <section className="idea-room">
       <nav className="idea-row" aria-label="这本书的讨论">
@@ -431,6 +437,7 @@ export function IdeaRoom(props: Props) {
         <div className="idea-log idea-write" role="region" aria-label="写作要求和材料" tabIndex={0}>
           <fieldset disabled={active}>
             <h3>想写到哪里？</h3>
+            {place?.kind==='ready' && <small>将带到「{chapterLabel(place.chapter)}」</small>}
             {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
             {book.turns.some(isPractice) && <small>讨论写法的问答和试笔只带上你标记过的文字。</small>}
             {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
@@ -466,8 +473,16 @@ export function IdeaRoom(props: Props) {
         {packet && (
           <fieldset disabled={active} className="idea-actions">
             <div className="idea-row">
-              <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
-              {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}
+              {moved ? <>
+                <small role="status">讨论从「{chapterLabel(moved.from)}」开始。写作位置已变。
+                  {next && props.onRetarget ? '可以换到新空章，保留上面挑好的材料。' : '请回到写作页核对章节后再准备。'}</small>
+                {next && props.onRetarget && <button className="primary" onClick={()=>{
+                  fail('');props.onRetarget?.(next);
+                }}>改在「{chapterLabel(next)}」准备</button>}
+              </> : <>
+                <button disabled={!intent.trim()} className="primary" onClick={()=>void prepare(packet)}>{labels}<ArrowRight size={15}/></button>
+                {props.onOwn && <button onClick={()=>{onClose();props.onOwn?.();}}>我先自己写</button>}
+              </>}
               {props.onPlan && !choice && <button disabled={!packet.text || !!packet.oneTime.length} onClick={()=>void prepare(packet,true)}>带去推演全书方向</button>}
               <small>现在只准备材料，不调用助手。</small>
             </div>

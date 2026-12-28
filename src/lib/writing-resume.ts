@@ -1,6 +1,7 @@
 import type { ProjectState } from '../shared/types';
 import { viewScope, within } from '../shared/work-scope';
 import { resumeChapter } from '../shared/creative-actions';
+import { manuscriptBody } from '../shared/manuscript';
 import { sameDocumentScope, type BufferState } from './document-session';
 
 /** The book can be saved at one chapter while another still holds the
@@ -42,4 +43,23 @@ export function writingResume(project: ProjectState, draft?: BufferState | null,
     }
   }
   return { chapter, tail, active, fresh, empty, end, edited, modifiedAt: file?.modifiedAt };
+}
+
+export type DiscussionLocation =
+  | {kind:'ready'; chapter:string}
+  | {kind:'empty'}
+  | {kind:'moved'; from:string; next?:string};
+
+/** Returning from a parked conversation must not silently change its target.
+ * Offer the open blank only when it follows the chapter we were writing. */
+export function discussionLocation(project:ProjectState, draft?:BufferState|null, from?:string):DiscussionLocation {
+  const {chapter,tail,empty,end}=writingResume(project,draft,from);
+  if (!from || chapter===from) return chapter ? {kind:'ready',chapter} : {kind:'empty'};
+  if (chapter && empty && tail===from && end===from && draft?.path===chapter &&
+      sameDocumentScope(draft,viewScope(project)) && draft.state==='saved' &&
+      !draft.composing && !draft.conflict && !draft.unverifiedBase &&
+      draft.content===draft.savedContent && !manuscriptBody(draft.content).trim() &&
+      draft.diskHash && project.files.some(f=>f.path===chapter && f.hash===draft.diskHash))
+    return {kind:'moved',from,next:chapter};
+  return {kind:'moved',from};
 }

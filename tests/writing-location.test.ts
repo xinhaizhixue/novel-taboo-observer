@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { writingLocation } from '../electron/main/writing-location.js';
-import { writingResume } from '../src/lib/writing-resume';
+import { discussionLocation, writingResume } from '../src/lib/writing-resume';
 import type { BufferState } from '../src/lib/document-session';
 import { resumeChapter } from '../src/shared/creative-actions.js';
 import type { NovelEvent, ProjectFile, ProjectState } from '../src/shared/types.js';
@@ -125,4 +125,34 @@ it('回改第二章之后，写作进度仍在末章。排除后置空章、不�
   expect(writingResume(book, dirty, paths[2])).toMatchObject({ chapter: paths[0], active: dirty });
   book.continueCard.lastWritten = paths[3];
   expect(writingResume(book)).toMatchObject({ chapter: paths[3], empty: true, tail: paths[2] });
+});
+
+it('等搭档时新建了下一章，只把当前打开的同部空章作为可选去处。原稿指定的位置不自动改变',()=>{
+  const [from,next,elsewhere]=['a/第一章','a/第二章','b/第二章'].map(name=>'manuscript/'+name+'.md');
+  const book={
+    manifest:{activeWorkId:'a',projectId:'p',works:[{id:'a',manuscriptRoot:'manuscript/a'}]},
+    root:'/book',localCopyId:'c',manuscriptStats:{draftedChapterCount:1},
+    files:[from,next,elsewhere].map(path=>({path,category:'manuscript',hash:'saved',bodyCharacters:path===from?80:0})),
+    continueCard:{lastWritten:next},
+  } as ProjectState;
+  const draft={
+    projectRoot:'/book',workId:'a',projectId:'p',localCopyId:'c',path:next,state:'saved',
+    diskHash:'saved',content:'# 第二章',savedContent:'# 第二章',
+  } as BufferState;
+  expect(discussionLocation(book,draft,from)).toEqual({kind:'moved',from,next});
+  expect(discussionLocation(book,draft,next)).toEqual({kind:'ready',chapter:next});
+  expect(discussionLocation(book,draft)).toEqual({kind:'ready',chapter:next});
+  const moved={kind:'moved',from};
+  for (const delta of [
+    {diskHash:'other'},{content:'正文',savedContent:'正文'},{state:'dirty'},{state:'saving'},
+    {composing:true},{path:elsewhere},{workId:'b'},{localCopyId:'other'},{projectRoot:'/other'},
+    {conflict:{diskContent:'另一个版本',actualHash:'v2'}},
+  ]) expect(discussionLocation(book,{...draft,...delta} as BufferState,from)).toEqual(moved);
+  expect(discussionLocation(book,null,from)).toEqual(moved);
+  expect(discussionLocation(book,draft,elsewhere)).toEqual({kind:'moved',from:elsewhere});
+  book.files[1].bodyCharacters=60;
+  expect(discussionLocation(book,draft,from)).toEqual(moved);
+  book.files=[];
+  expect(discussionLocation(book,draft,from)).toEqual(moved);
+  expect(discussionLocation(book,null)).toEqual({kind:'empty'});
 });

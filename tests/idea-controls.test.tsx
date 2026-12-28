@@ -137,6 +137,50 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('回来时明确换到新空章，选中的对话和本轮要求都还在，换位置不发任务也不消耗标记',async()=>{
+  const {api,props}=fixture();
+  const from='manuscript/第一章.md', next='manuscript/第二章.md';
+  const book:IdeaState={...empty(),turns:[{id:'a',at:'',author:'下一步怎么办？',angle:'talk',
+    answer:{reply:'明天去赶集。',clues:[]}}]};
+  vi.mocked(api.read).mockResolvedValue(book);
+  const move=vi.fn();
+  const show=(location:import('../src/lib/writing-resume').DiscussionLocation)=>act(async()=>{
+    root.render(<IdeaRoom {...props} scope={homeScope} location={location} onRetarget={move} onOwn={vi.fn()}/>);
+  });
+  await show({kind:'moved',from,next});
+  await click('准备动笔');
+  await click('这次自己挑');
+  await act(async()=>document.querySelector<HTMLInputElement>('[aria-label="带上第1轮原话"]')!.click());
+  const input='textarea[aria-label="这次的写作要求"]';
+  await put(input,'我想去赶集。');
+  expect(document.body.textContent).toContain('讨论从「第一章」开始');
+  expect(document.body.textContent).not.toContain('我先自己写');
+  expect(document.body.textContent).not.toContain('带到写作页');
+  await click('改在「第二章」准备');
+  expect(move).toHaveBeenCalledWith(next);
+  expect(props.onPrepare).not.toHaveBeenCalled();
+  expect(api.change).not.toHaveBeenCalled();
+  await show({kind:'ready',chapter:next});
+  expect(document.body.textContent).toContain('将带到「第二章」');
+  expect((document.querySelector(input) as HTMLTextAreaElement).value).toBe('我想去赶集。');
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith('我想去赶集。',expect.objectContaining({
+    text:expect.stringContaining('明天去赶集。'),
+  }),'chosen');
+});
+
+it('原讨论位置变动或另有原文选区时，不误导作者新建，也不擅自换章',async()=>{
+  const {props}=fixture();
+  const from='manuscript/第一章.md',next='manuscript/第二章.md';
+  for(const place of [{from},{from,next}]){
+    await act(async()=>root.render(<IdeaRoom key={place.next??'none'} {...props} scope={homeScope}
+      location={{kind:'moved',...place}} onOwn={vi.fn()}/>));
+    await click('准备动笔');
+    expect(document.body.textContent).toContain('写作位置已变');
+    expect(document.body.textContent).not.toMatch(/我先自己写|改在「第二章」准备|带到写作页/);
+  }
+  expect(props.onPrepare).not.toHaveBeenCalled();
+});
 it('从作者一句感想回到那一幕，不额外发问。只暂停交出去的单次引用，离开后不记这回的临时选择',async()=>{
   const {api,props}=fixture();
   const book:IdeaState={...empty(),turns:['我也不知道写什么了','这个我特别喜欢！'].map((author,i)=>({
