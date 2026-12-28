@@ -129,6 +129,41 @@ it('连载作者指定本批收笔处后，只发到该章，先显示包含查�
   await click('从第 1 章起连写 3 章');
   expect(start).toHaveBeenLastCalledWith(expect.objectContaining({splitDelivery:true,numbers:['t1','t2','t3']}));
 });
+it.each(['B','E'] as const)('分线 %s 打开未收到前段的失败章默认沿用原方式，只在明确改变时切换', async method => {
+  const book = single();
+  const [first, second] = parseBriefs('【连载】分线\n【试写】t1 旧章\n【要求】续写\n【试写】t2 往后\n【要求】续写');
+  const failure: StudyAttempt = {
+    id:'missing', method, briefHash:'x', model:'mock', effort:'high', splitDelivery:true,
+    started:'2026-01-01T08:00:00Z', state:'failed', stage:'初稿前段',
+    steps:[{stage:'初稿前段',task:{id:'a',role:'writer',state:'failed',startedAt:'time'}}],
+  };
+  book.items = [{brief:first, hash:'x', attempts:[failure]}, {brief:second, hash:'y', attempts:[]}];
+  const s: StudyStatus = {books:[book], book, available:[method]};
+  const start = vi.fn(async (_order:Parameters<StudyApi['start']>[0]) => s);
+  const api: StudyApi = {state:async()=>s, start, register:vi.fn(), stop:vi.fn(), judge:vi.fn(), combine:vi.fn(), attach:vi.fn()};
+  await act(async()=>root.render(<Workshop api={api} workspace={null}/>));
+  const check = () => holder.querySelector<HTMLInputElement>('[aria-label="分两次交一份初稿"]')!;
+  expect(check().checked).toBe(true);
+  expect(start).not.toHaveBeenCalled();
+  await act(async()=>holder.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+  await click('分段重试本篇');
+  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({numbers:['t1'], method, model:'mock', effort:'high', retry:true, splitDelivery:true}));
+  await act(async()=>check().click());
+  expect(check().checked).toBe(false);
+  await click('改为一次交稿并重试');
+  expect(start.mock.calls[1][0]).not.toHaveProperty('splitDelivery');
+  await click('往后');
+  expect(check().checked).toBe(false);
+  await click('旧章');
+  expect(check().checked).toBe(false);
+  failure.id = 'received';
+  failure.steps[0].task.state = 'completed';
+  await click('往后');
+  await click('旧章');
+  expect(check().checked).toBe(true);
+  expect(check().disabled).toBe(true);
+  expect(holder.textContent).toContain('沿用存稿继续本篇');
+});
 it.each(['完成', '未选择', '取消勾选', '换批', '警告', '暂停', '停止', '读取失败'])(
   '退出试写版只认勾选的这一批全部存妥 · %s', async mode => {
     vi.useFakeTimers();

@@ -39,7 +39,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const [problem, setProblem] = useState('');
   const [editing, setEditing] = useState(false);
   const [observer, setObserver] = useState(false);
-  const [splitFor, setSplitFor] = useState('');
+  const [deliveryChoice, setDeliveryChoice] = useState<{ key: string; split: boolean }>();
   const [model, setModel] = useState('gpt-6-astra');
   const [effort, setEffort] = useState<'medium' | 'high'>('medium');
   const [number, setNumber] = useState('');
@@ -124,11 +124,17 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const tried = item && has(item.brief.number);
   const retry = !!tried?.length && !tried.some((x) => x.state === 'completed');
   const canSplit = !!item && maySplitDelivery(item.brief,chosen);
-  const splitKey = JSON.stringify([book?.id, chosen, item?.brief.number]);
+  const previousTry = retry ? tried?.at(-1) : undefined;
+  const splitKey = JSON.stringify([book?.id, chosen, item?.brief.number, previousTry?.id]);
   const held = retry && tried?.find(a => a.steps.some(s =>
     (s.stage === '初稿前段' || s.stage === '初稿') &&
     (s.task.state === 'completed' || s.task.state === 'kept' || s.hash || s.answerHash)));
-  const split = canSplit && (held ? !!held.splitDelivery : splitKey===splitFor);
+  // A stopped batch may have been started from a different chapter. Restore
+  // this attempt's choice even before its first fragment has arrived.
+  const split = canSplit && (held ? !!held.splitDelivery :
+    deliveryChoice?.key === splitKey ? deliveryChoice.split : !!previousTry?.splitDelivery);
+  const retryLabel = held ? '沿用存稿继续本篇' : split ? '分段重试本篇' :
+    previousTry?.splitDelivery ? '改为一次交稿并重试' : '按原条件重试本篇';
   const remaining = book?.items.filter((x) => seriesEligible(x.brief,chosen) && !has(x.brief.number).length).slice(0,24).map((x) => x.brief.number) ?? [];
   const needsDraft = item && draftMissing(item, chosen, model, effort);
   const needed = !item?.brief.series && book?.items.find(x =>
@@ -391,7 +397,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                       </p>
                       {canSplit && <div className="study-row">
                         <label><input type="checkbox" aria-label="分两次交一份初稿" checked={split}
-                          disabled={busy || !!held} onChange={e=>setSplitFor(e.target.checked ? splitKey : '')} />
+                          disabled={busy || !!held} onChange={e=>setDeliveryChoice({key:splitKey, split:e.target.checked})} />
                           分两次交一份初稿</label>
                         <small>{held ? '已收到文字，沿用原来的交稿方式。' :
                           '长章等不到回复时可试。每章多一次请求，接完再读整章。前段留存，不能重抽。'}</small>
@@ -403,8 +409,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                             (chosen === 'revisit' && !openReading(item,model,effort))}
                           onClick={() => start([item.brief.number], retry)}
                         >
-                          {needsDraft ? (crossedRevision(chosen)?'请先核对两份同条件的独立开篇':'请先用相同条件完成本篇助手初稿') : retry && split ?
-                            held ? '沿用存稿继续本篇' : '分段重试本篇' : retry ? '按原条件重试本篇' : chosen === 'revisit' ?
+                          {needsDraft ? (crossedRevision(chosen)?'请先核对两份同条件的独立开篇':'请先用相同条件完成本篇助手初稿') : retry ?
+                            retryLabel : chosen === 'revisit' ?
                             openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'}
                         </button>
                         {chosen !== 'revisit' && (item.brief.series ? (
