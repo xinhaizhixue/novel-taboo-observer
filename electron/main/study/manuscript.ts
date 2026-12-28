@@ -50,6 +50,10 @@ export function firstIncludedPage(brief: WritingBrief) {
 }
 
 export function rawMaterials(brief: WritingBrief, full = true) {
+  return materialsFor(brief, full, studyChapter(brief).text);
+}
+
+function materialsFor(brief: WritingBrief, full: boolean, current: string) {
   const start = full ? firstIncludedPage(brief) : 0;
   const prior = full ? brief.history.slice(start).map((page, i) => numbered(page, start + i)) : [];
   if (start) prior.unshift('前 ' + start + ' 篇未整篇附上。未读到的事情保持未知。');
@@ -59,11 +63,27 @@ export function rawMaterials(brief: WritingBrief, full = true) {
     full && brief.preference && '作者确认的本书写法\n' + brief.preference,
     ...(full ? readingNotes(brief.memories, brief.history) : []),
     ...prior,
-    '当前原稿\n' + studyChapter(brief).text,
+    '当前原稿\n' + current,
     brief.selection && '原稿中只许改的选段\n' + brief.selection,
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/** The workshop adds one file heading even for an empty page. It is never a
+ * contestant's title. Keep the author's own headings, the exact selection and
+ * any extra history. Stored files and the hashes tied to them stay intact. */
+export function comparisonPages(brief: WritingBrief, original: string, trial: string, materials: string) {
+  const header = studyChapter({ ...brief, manuscript: '' }).text;
+  const base = rawMaterials(brief);
+  if (!original.startsWith(header) || !trial.startsWith(header) ||
+      (materials !== base && !materials.startsWith(base + '\n\n')))
+    throw Error('复核的章题或原稿材料与本篇不符，已保留两稿。');
+  return {
+    original: original.slice(header.length),
+    trial: trial.slice(header.length),
+    materials: materialsFor(brief, true, brief.manuscript) + materials.slice(base.length),
+  };
 }
 
 /** The replacement window always comes from the sealed input, never from model instructions. */

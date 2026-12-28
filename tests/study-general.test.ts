@@ -642,6 +642,49 @@ it('独立通读及试改仍只写选段，含所有原始资料，核实定稿�
   expect(run.steps[0].copyFolder).not.toBe(run.steps[3].copyFolder);
   expect(run.steps.every((s) => s.task.usage?.outputTokens === 5)).toBe(true);
 });
+it.each([opening, local])('复核两稿不把软件存档的章题算进作者的交付，保留正文与作者材料 %s', async source => {
+  const { calls, launch } = await fixture((n) =>
+    ['初稿。', review, '另稿。', vote('L1', 'R1')][n-1],
+    source.replace('写第一章。', '只交正文。') + (source === opening ? '\n【资料】原资料有 # 第一章 这句话。' : '')
+  );
+  const a = await launch('B');
+  expect(a.state, a.problem).toBe('completed');
+  const last = a.steps.at(-1)!;
+  const header = source === opening ? '# 第一章' : '# 第2章';
+  for (const s of [a.steps[0], a.steps[2]]) {
+    expect(s.text).toMatch(new RegExp('^'+header+'\n\n'));
+    expect(s.hash).toBe(hashText(s.text!));
+  }
+  const final = calls[3].prompt;
+  expect(final).not.toMatch(/^# 第.+章$/m);
+  expect(final).toContain('〔L1〕');
+  expect(final).toContain('〔R1〕');
+  expect(final).toContain(source===opening ? '原资料有 # 第一章 这句话。' : '前缀原文后缀');
+  expect(last.task.promptVersion).toBe('choose-3');
+  expect(last.reviewedHash).toBe(a.finalHash);
+});
+it('只去掉约定的存档框，保留原稿自带的标题、选段和补读，框或资料不符时中止', async () => {
+  const { comparisonPages, rawMaterials } = await import('../electron/main/study/manuscript');
+  const { parseBriefs, studyChapter } = await import('../src/shared/writing-study');
+  const [b] = parseBriefs(local.replace('【原稿】', '【原稿】## 自题\n'));
+  const saved = studyChapter(b).text;
+  const proposed = saved.replace('原文', '新句');
+  const context = rawMaterials(b) + '\n\n补读\n# 第2章\n\n不是文件头';
+  const pages = comparisonPages(b, saved, proposed, context);
+  expect(pages.original).toBe(b.manuscript);
+  expect(pages.trial).toBe('## 自题\n前缀新句后缀');
+  expect(pages.materials).toContain('当前原稿\n## 自题\n前缀原文后缀\n\n原稿中只许改的选段\n原文');
+  expect(pages.materials).toMatch(/补读\n# 第2章\n\n不是文件头$/);
+  expect(() => comparisonPages(b, saved, b.manuscript, context)).toThrow();
+  expect(() => comparisonPages(b, saved, proposed, '改了' + context)).toThrow();
+});
+it('只引存档章题不能作为复核过稿的依据', async () => {
+  const { launch } = await fixture(n=>['原句。',review,'改句。',vote('# 第一章','R1')][n-1], opening);
+  const a = await launch('B');
+  expect(a.state).toBe('failed');
+  expect(a.problem).toContain('引文');
+  expect(a.steps.at(-1)?.comparison).toBeUndefined();
+});
 it('引文错误不授奖，重试复用初稿、审读与试改，不再生成一遍', async () => {
   const { calls, launch } = await fixture(
     (n) => ['初稿', review, '修改', vote('虚构', '原文'), vote('前缀', '前缀', 'tie')][n - 1],

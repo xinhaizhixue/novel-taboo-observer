@@ -260,10 +260,12 @@ function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }
       <RevisionEvidence vote={vote} contender={contender} concern={concern} />
       {before && after && <ReadCitations original={before} candidate={after} {...revisionQuotes(vote, contender)} />}
       {before && after && vote.risk && <CheckQuestion original={before} candidate={after} question={vote.risk}
-        comparison={step.task.promptVersion === 'choose-2' ? { contender, adopt, workshop: true } : undefined} />}
+        comparison={usesPassages(step.task.promptVersion) ? { contender, adopt, workshop: true } : undefined} />}
     </section>
   );
 }
+
+const usesPassages = (version?: string) => version === 'choose-2' || version === 'choose-3';
 
 export function readingQuestions(attempt: StudyAttempt) {
   if (attempt.state !== 'completed' || !attempt.finalHash) return [];
@@ -277,7 +279,7 @@ export function readingQuestions(attempt: StudyAttempt) {
     const risk = comparison?.vote.risk.trim();
     if (comparison && risk && reviewedHash === attempt.finalHash &&
         reviewedHash === (comparison.adopt ? comparison.candidate : comparison.original)) {
-      const addresses = task.promptVersion === 'choose-2' ? questionAddresses(risk, comparison.contender) : [];
+      const addresses = usesPassages(task.promptVersion) ? questionAddresses(risk, comparison.contender) : [];
       const kept = comparison.adopt ? '试改' : '原稿';
       const other = [...new Set(addresses.filter(a => a.draft !== kept).map(a => a.id))];
       const hint = other.length ? '（' + other.join('、') + ' 指向未采用的' +

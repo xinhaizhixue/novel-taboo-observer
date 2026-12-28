@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { parseObject } from '../agents/structured-result.js';
 import { revisionChoice } from '../agents/revision-choice.js';
 import { type StudyContext, studyCopy } from './copies.js';
-import { assignment, permittedWindow, publishProse, rawMaterials, trialProse } from './manuscript.js';
+import { assignment, comparisonPages, permittedWindow, publishProse, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
 import { futureVersion, tryFutures } from './future-scenes.js';
 
@@ -181,10 +181,15 @@ export async function compareTrial(
     return;
   }
   const side = ctx.item.attempts.find((x) => x.method === attempt.method && x.comparisonSide)?.comparisonSide;
+  // A retry must reproduce an earlier comparison's exact conditions.
+  const legacy = ctx.item.attempts.some(a => a.method === attempt.method &&
+    a.steps.some(s => s.stage === '复核两稿' && s.task.promptVersion === 'choose-2'));
+  const pages = legacy ? { original: draft.content, trial: candidate.content, materials } :
+    comparisonPages(brief, draft.content, candidate.content, materials);
   const compare = revisionChoice(
-    draft.content,
-    candidate.content,
-    materials,
+    pages.original,
+    pages.trial,
+    pages.materials,
     side ? side === 'left' : undefined
   );
   attempt.comparisonSide = compare.contender;
@@ -195,7 +200,7 @@ export async function compareTrial(
       stage: '复核两稿',
       prompt: compare.prompt,
       schema: compare.schema,
-      version: 'choose-2',
+      version: legacy ? 'choose-2' : 'choose-3',
     },
     compare.parse
   );

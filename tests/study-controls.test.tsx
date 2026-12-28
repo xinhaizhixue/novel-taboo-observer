@@ -730,6 +730,10 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
     const addresses = section?.querySelector('.trial-addresses')?.textContent;
     expect(addresses).toContain('L1 · 试改（当时未用）　候选原句');
     expect(addresses).toContain('R1 · 原稿（当时留用）　初稿原句');
+    last.task.promptVersion = 'choose-3';
+    await render({ ...attempt });
+    expect(holder.textContent).toContain('L1 指向未采用的试改，请核对存稿');
+    expect(section?.querySelector('.trial-addresses')?.textContent).toBe(addresses);
   }
   await render({ ...attempt, state: 'interrupted' });
   expect(holder.textContent).not.toContain('回两稿找这处疑问');
