@@ -11,7 +11,7 @@ function verifyPrior(evidence: string, kind = 'continuity') {
     notes: '前文 11\n' + prior.slice(0, end) + '\n资料\n末句在外。',
     chapters: [{ number: 11, original: prior, start: 0, end }],
   });
-  expect(read.version).toBe('quick-read-13');
+  expect(read.version).toBe('quick-read-17');
   return read.parse(JSON.stringify({
     reading: '印象', keep: '后句。', why: '缘由',
     issues: [{ kind, quote, evidence, impact: '影响', cause: '原因', direction: '建议' }],
@@ -34,6 +34,47 @@ it.each([
 ])('不从其他资料借证，不接受重叠、不可见和不完整的具名引文 %s', (evidence) => {
   expect(verifyPrior(evidence).request).toBe('');
 });
+it('同一意见可核对已读前文、资料内有明确篇名的原文和当章，不借相邻章节补证',()=>{
+  const ref='一段讨论。\n\n前传第一章\n\n出门前关了灯。\n<!--柜台空着。-->\n\n一时没有人来。\n\n前传第二章\n\n茶已经凉了。';
+  const cite='前文 11：“记录在前。”\n前传第一章：“出门前关了灯。”另有“一时没有人来。”\n本章：“后句。”';
+  const send=(evidence:string,reference=ref,notes=reference,kind='continuity',included=true)=>{
+    const check=quickRead({content,editable:quote,sources:included?[prior,reference]:[prior],reference,notes,
+      chapters:[{number:11,original:prior,start:0,end:prior.length}]});
+    return check.parse(JSON.stringify({reading:'印象',keep:'后句。',why:'缘由',
+      issues:[{kind,quote,evidence,impact:'影响',cause:'原因',direction:'方向'}]}));
+  };
+  const result=send(cite);
+  expect(result.accepted).toBe(1);
+  expect(result.request).toContain('旁证 · 资料 前传第一章 · 出门前关了灯。');
+  expect(result.request).toContain('旁证 · 前文 11 · 记录在前。');
+  expect(result.request).toContain('旁证 · 本章 · 后句。');
+  expect(send(cite.replaceAll('\n','\r\n'),ref.replaceAll('\n','\r\n')).accepted).toBe(1);
+  for(const bad of ['茶已经凉了。','柜台空着。','前传第一章','出门前','出门前关灯。','一段讨论。','记录在前。','定位句。'])
+    expect(send(cite.replace('一时没有人来。',bad)).accepted,bad).toBe(0);
+  for(const bad of [cite+'前传第二章：“茶已经凉了。”',cite.replace('前传','番外'),cite.replace('前传第一章','前传第二章'),
+    cite.replace('前传第一章','第一章'),cite.replace('前文 11','前传第一章'),cite+'后文',cite.replace('11','10')])
+    expect(send(bad).accepted,bad).toBe(0);
+  for(const other of [ref+'\n前传第一章',ref.replace('一段讨论。','出门前关了灯。'),ref.replace('前传第一章','我说前传第一章'),
+    ref.replace('前传第一章','<!--\n前传第一章\n-->'),ref.replace('一时没有人来。','## 下一节\n一时没有人来。')])
+    expect(send(cite,other).accepted,other).toBe(0);
+  expect(send(cite,ref,ref.slice(0,8)).accepted).toBe(0);
+  expect(send(cite,ref,ref,'continuity',false).accepted).toBe(0);
+  expect(send(cite,ref,ref,'uncertain').accepted).toBe(0);
+});
+
+it('引文里还带一句完整对白。不给省略、挪换或增补引号的文本放行',()=>{
+  const first='他站了起来，喊：“到站了！”';
+  const old=first+'\n\n他坐了回去。';
+  const check=quickRead({content,editable:quote,sources:[old],chapters:[{number:1,original:old,start:0,end:old.length}]});
+  const send=(evidence:string)=>check.parse(JSON.stringify({reading:'印象',keep:'后句。',why:'缘由',
+    issues:[{kind:'continuity',quote,evidence,impact:'影响',cause:'原因',direction:'方向'}]}));
+  const good='前文 1：“'+first+'”另有“他坐了回去。”';
+  expect(send(good).request).toContain('前文 1 · '+first);
+  for(const bad of [good.replace('：“到','：到'),good.replace('！”','！'),good.replace('：“到','：““到'),
+    good.replace('回去','回来'),good+'漏了',good.replace('到站了','到站啦')])
+    expect(send(bad).accepted,bad).toBe(0);
+});
+
 it('单句也应核实出处', () => {
   expect(verifyPrior('第 11 篇：“记录在前。”').request).toContain('旁证 · 前文 11 · 记录在前。');
 });
@@ -194,7 +235,7 @@ it('完整新章才可指出错失的期待，须有本章依次出现且互不�
   const body = '出门前先找人。人还没来。已经走了。重复。重复。';
   const whole = { content: '# 第一章 标题\n\n' + body, editable: body, sources: [prior], wholeChapter: true };
   const read = quickRead(whole);
-  expect(read.version).toBe('quick-read-14');
+  expect(read.version).toBe('quick-read-18');
   expect(read.schema.properties.issues.items.properties.kind.enum).toContain('missed');
   expect(read.prompt).toContain('最想看的那一下');
   const issue = (evidence: string, quote = '已经走了。') => ({

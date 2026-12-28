@@ -250,6 +250,7 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
     editable,
     wholeChapter: !free && !revisit && !brief.selection && !brief.manuscript && brief.mode === 'continue',
     notes: cold ? undefined : materials,
+    reference: brief.references,
     sources,
     chapters,
   });

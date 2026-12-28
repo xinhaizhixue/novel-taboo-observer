@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { manuscriptBody, visibleQuote } from '../../../src/shared/manuscript.js';
+import { manuscriptBody, searchableProse, visibleQuote } from '../../../src/shared/manuscript.js';
 import { asChinese, chineseNumber } from '../../../src/shared/natural-sort.js';
 import { parseObject } from './structured-result.js';
 
-export const quickReadVersion = 'quick-read-12';
+export const quickReadVersion = 'quick-read-16';
 export const editorQuestion =
   '顺着人物的动作和应答读。哪一步让你不信这个人了？有没有一刻你正想跟他一起试、一起等，却只听到了结果？分清有意不说和缺了来由。直说或跳过更有味道，就留着。';
 export const editorThreshold = '说不清改了能给读者什么具体好处，就让 ';
@@ -79,6 +79,8 @@ interface Page {
   editable: string;
   notes?: string;
   sources: string[];
+  /** Verbatim shared reference, distinct from numbered history and the author's instructions. */
+  reference?: string;
   /** A fresh, complete chapter. Never use for comparing candidates or reconsidering a prior finding. */
   wholeChapter?: boolean;
   /** Only the ranges actually included, with their original chapter for verification. */
@@ -95,34 +97,61 @@ function uniquePassage(content: string, body: string, quote: string) {
     : -1;
 }
 
+// A prefixed chapter label must identify its own, visible heading inside
+// the reference sent to this reader. Never search the prompt for a quote.
+function referenceChapter(page: Page, heading: string) {
+  const original = page.reference;
+  if (!original || !page.sources.includes(original) || !page.notes?.includes(original)) return;
+  const boundaries = /^[ \t　]*(?:#{1,6}[ \t　]+.*|[\p{Script=Han}0-9]{0,16}第[0-9一二两三四五六七八九十百千万〇零]{1,8}[卷部篇章回节](?:[ \t　:：·-].*)?)[ \t　]*$/gmu;
+  const titles = [...searchableProse(original).matchAll(boundaries)];
+  const entries = titles.filter(m=>m[0].trim().replace(/^#{1,6}\s+/u,'')===heading);
+  if (entries.length!==1) return;
+  const entry = entries[0];
+  return {
+    original, start:entry.index+entry[0].length,
+    end:titles[titles.indexOf(entry)+1]?.index ?? original.length,
+  };
+}
+
 // A chapter number denotes the position in the supplied history. Never
 // infer a source by finding fragments in unrelated chapters or notes.
 function namedPassages(
   page: Page, evidence: string, locate: (part: string) => { start: number; end: number } | undefined
 ): string[] | undefined {
-  if (!/^(?:本章|前文\s*\d+|第\s*[0-9一二两三四五六七八九十百千〇零]+\s*[篇章])\s*[:：]/u.test(evidence))
+  if (!/^(?:本章|前文\s*\d+|[\p{Script=Han}0-9]{0,16}第\s*[0-9一二两三四五六七八九十百千〇零]+\s*[篇章])\s*[:：]/u.test(evidence))
     return;
   // Consume the entire string, never skip prose between labels. Keep two
   // passages per source. A paragraph break inside quotes is part of the
   // verbatim passage, not a separator or permission to join two excerpts.
-  const group = /(本章|前文\s*(\d{1,6})|第\s*([0-9一二两三四五六七八九十百千〇零]{1,8})\s*[篇章])\s*[:：]\s*“([^“”]+)”(?:\s*(?:另有|、|\r?\n)\s*“([^“”]+)”)?\s*/uy;
-  const seen = new Set<number>();
+  const group = /(本章|前文\s*(\d{1,6})|第\s*([0-9一二两三四五六七八九十百千〇零]{1,8})\s*[篇章]|([\p{Script=Han}0-9]{1,16}第[0-9一二两三四五六七八九十百千〇零]{1,8}[篇章]))\s*[:：]\s*/uy;
+  // One level of dialogue may itself be quoted. Both quote marks are
+  // part of the text we have to find in the supplied passage.
+  const excerpts = /“((?:[^“”]|“[^“”]*”)+)”(?:\s*(?:另有|、|\r?\n)\s*“((?:[^“”]|“[^“”]*”)+)”)?\s*/uy;
+  const seen = new Set<string>();
   const verified: string[] = [];
   while (group.lastIndex < evidence.length) {
     const match = group.exec(evidence);
     if (!match || seen.size >= 3) return [];
+    excerpts.lastIndex = group.lastIndex;
+    const parts = excerpts.exec(evidence);
+    if (!parts) return [];
+    group.lastIndex = excerpts.lastIndex;
     const local = match[1] === '本章';
+    const heading = match[4];
     const label = (match[2] ?? match[3] ?? '').replace(/两/gu, '二').replace(/〇/gu, '零');
-    const number = local ? 0 : chineseNumber(label);
-    if (number === undefined || (!local && (!number || (!/^\d+$/u.test(label) && asChinese(number) !== label)))) return [];
-    if (seen.has(number)) return [];
-    seen.add(number);
-    const sent = page.chapters?.filter(c => c.number === number) ?? [];
+    const number = local || heading ? 0 : chineseNumber(label);
+    if (!local && !heading && (!number || (!/^\d+$/u.test(label) && asChinese(number) !== label))) return [];
+    const source = local ? '本章' : heading ? '资料 ' + heading : '前文 ' + number;
+    if (seen.has(source)) return [];
+    seen.add(source);
+    const chapter = heading && referenceChapter(page,heading);
+    if (heading && !chapter) return [];
+    const sent = chapter ? [chapter] : page.chapters?.filter(c => c.number === number) ?? [];
     const original = local ? page.content : sent[0]?.original;
     if (!original || sent.some(c => c.original !== original)) return [];
     const body = manuscriptBody(original);
     const ranges: { start: number; end: number }[] = [];
-    for (const part of match[5] ? [match[4], match[5]] : [match[4]]) {
+    for (const part of parts.slice(1).filter(Boolean)) {
       if (!part.trim()) return [];
       const start = local ? locate(part)?.start : uniquePassage(original, body, part);
       if (start === undefined || start < 0) return [];
@@ -130,7 +159,7 @@ function namedPassages(
       if (!local && (page.content.includes(part) || !sent.some(span => start >= span.start && end <= span.end))) return [];
       if (ranges.some(other => start < other.end && end > other.start)) return [];
       ranges.push({ start, end });
-      verified.push((local ? '本章' : '前文 ' + number) + ' · ' + part);
+      verified.push(source + ' · ' + part);
     }
   }
   return verified;
@@ -186,8 +215,8 @@ export function quickRead(page: Page) {
     .filter(Boolean)
     .join('\n\n');
   return {
-    version: whole ? (page.chapters?.length ? 'quick-read-15' : 'quick-read-14') :
-      page.chapters?.length ? 'quick-read-13' : quickReadVersion,
+    version: whole ? (page.chapters?.length ? 'quick-read-19' : 'quick-read-18') :
+      page.chapters?.length ? 'quick-read-17' : quickReadVersion,
     prompt,
     schema: whole ? chapterSchema : schema,
     parse(message: string) {
