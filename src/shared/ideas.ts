@@ -94,7 +94,7 @@ export interface IdeaState extends IdeaBook {
   working?: string;
 }
 export type IdeaAction =
-  | { type: 'probe'; turn: string; basis?: 'path'; model: string; effort: 'medium' | 'high' }
+  | { type: 'probe'; turn: string; basis?: 'path'; reread?: true; model: string; effort: 'medium' | 'high' }
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
   | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:FreshDiscussion }
@@ -112,10 +112,17 @@ export const letterVersion = 'reader-letter-1';
 export const practiceVersion = 'story-practice-1';
 export const probeVersion = 'story-probe-1';
 export const pathCheckVersion = 'story-path-check-1';
+export const probePagesVersion = 'story-probe-pages-1';
+export const pathCheckPagesVersion = 'story-path-check-pages-1';
 export const pathCheckRequest = '不替我预定结果，让故事里的人试试这条路。';
 export const probeRequest = '刚才这处疑问，顺着人物自己的打算再想一步。';
+export function isPathCheck(t: IdeaTurn) {
+  const version = t.receipt?.promptVersion;
+  return version === pathCheckVersion || version === pathCheckPagesVersion;
+}
 export function isProbe(t: IdeaTurn) {
-  return t.receipt?.promptVersion === probeVersion || t.receipt?.promptVersion === pathCheckVersion;
+  const version = t.receipt?.promptVersion;
+  return isPathCheck(t) || version === probeVersion || version === probePagesVersion;
 }
 export function isLetter(t: IdeaTurn) {
   return t.receipt?.promptVersion === letterVersion;
@@ -272,7 +279,7 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
       author: '〔一次单章试读，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
       note: '读者来信　' + visible(t.answer!.reply),
     };
-    const author = (t.receipt?.promptVersion === pathCheckVersion ? '〔试走搭档的设想。这里没有作者决定。〕\n' :
+    const author = (isPathCheck(t) ? '〔试走搭档的设想。这里没有作者决定。〕\n' :
       isProbe(t) ? '〔推演搭档提出的疑问。这里没有作者决定。〕\n' : '') +
       (isPractice(t) ? '〔只讨论写法。试笔不是正文，引用的原稿可能已经改过。〕\n' : '') +
       '作者说　' + visible(t.author) +

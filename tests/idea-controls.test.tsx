@@ -286,6 +286,26 @@ it('最新有走法却没有提出疑问时，不需要作者先知道哪里想�
   expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'probe',basis:'path',turn:'last',model:'model',effort:'high'});
   expect(value()).toBe('还有半句话');
 });
+it('另选与上一轮一样的正文试走，不能带当前输入，书里有未保存的章节先不发',async()=>{
+  const {api,props}=fixture();
+  const path='manuscript/桥头.md',hash='b'.repeat(64);
+  const shelf={chapters:[path],read:vi.fn()};
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{id:'last',at:'now',author:'后来呢',angle:'talk',
+    pages:[{path,hash,characters:84}],answer:{reply:'也许有用。',clues:[{kind:'path',text:'坐早班车。'}]}}]});
+  const render=(unsaved?:string)=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{...shelf,unsaved}}/>));
+  await render(path);
+  await put(room,'我还没想好');
+  await click('这条路走得通吗');
+  const label='对照上轮 1 章推演';
+  const button=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()===label);
+  expect(button()?.disabled).toBe(true);
+  expect(document.querySelector('.idea-doubt')?.textContent).toContain('桥头');
+  await render();
+  expect(api.change).not.toHaveBeenCalled();
+  await click(label);
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'probe',basis:'path',turn:'last',model:'model',effort:'high',reread:true});
+  expect(value()).toBe('我还没想好');
+});
 function spokenExample(){
   const {api,props}=fixture();
   const path='manuscript/第一章.md',hash='a'.repeat(64);

@@ -432,6 +432,47 @@ it('没有明说疑问也能另请搭档试走最新一条路。不能以此重�
   await expect(store.change(one,saved.revision,tryPath)).rejects.toThrow('停用');
 });
 
+it.each(['path','gap'] as const)('沿用上轮同一批原稿试走 %s。核对版次再发，不混进写作',async kind=>{
+  const clue='她明天换条路走。';
+  const {store,calls,base,adapter}=await fixture(async()=>calls.length===1
+    ? JSON.stringify({...content,clues:[{kind,text:clue}]})
+    : JSON.stringify({reply:'那就见不到卖鱼的了。',clues:[]}));
+  const path='manuscript/转弯.md',value='# 去年\n\n鱼摊上那把秤还在。<!--不带手记-->',hash=hashText(value);
+  const read=async()=>({path,hash,content:value});
+  const first=await store.change(one,'',{...ask,pages:[{path,hash}]},read);
+  const request={type:'probe',turn:first.turns[0].id,...(kind==='path'?{basis:'path'}:{}),model:'local',effort:'high',reread:true};
+  await expect(store.change(one,first.revision,request)).rejects.toThrow(/当前作品/);
+  await expect(store.change(one,first.revision,request,async()=>({...await read(),hash:two}))).rejects.toThrow(/变化/);
+  await expect(store.change(one,first.revision,{...request,pages:[{path,hash:two}]},read)).rejects.toThrow();
+  expect(calls).toHaveLength(1);
+  await store.change(one,first.revision,request,read);
+  const saved=await new IdeaStore(base,adapter).read(one);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toMatchObject({readOnly:true,isolateTools:true,networkAccess:false});
+  expect(calls[1].prompt).toContain(clue);
+  expect(calls[1].prompt).toContain('选读正文 · 转弯\n鱼摊上那把秤还在。');
+  expect(calls[1].prompt).not.toMatch(/没收到正文|去年|手记|manuscript/);
+  expect(saved.turns[1].pages).toEqual(first.turns[0].pages);
+  expect(saved.turns[1].receipt?.promptVersion).toBe(kind==='path'?'story-path-check-pages-1':'story-probe-pages-1');
+  expect(ideaPacket(saved,'traces',false).text).toContain('那就见不到卖鱼的了');
+  expect(ideaPacket(saved,'traces',true).text).not.toContain('那就见不到卖鱼的了');
+  expect(discussionMaterial(saved,'还要去吗？','author').text).not.toContain(saved.turns[1].author);
+});
+
+it('上轮未选读时不承诺已核对原文，未指定重读时也不自动读回前章',async()=>{
+  const {store,calls}=await fixture(async()=>JSON.stringify({...content,clues:[{kind:'gap',text:'明天呢？'}]}));
+  const path='manuscript/外头.md',value='远处的小贩看了一眼。',hash=hashText(value);
+  const read=async()=>({path,hash,content:value});
+  const probe={type:'probe',model:'local',effort:'high'};
+  const first=await store.change(one,'',ask);
+  await expect(store.change(one,first.revision,{...probe,turn:first.turns[0].id,reread:true},read)).rejects.toThrow(/上轮/);
+  const second=await store.change(one,first.revision,{...ask,pages:[{path,hash}]},read);
+  const third=await store.change(one,second.revision,{...probe,turn:second.turns[1].id},async()=>{throw Error('不该读');});
+  expect(third.turns[2].pages).toBeUndefined();
+  expect(calls[2].prompt).not.toContain('远处的小贩');
+  expect(calls[2].prompt).toContain('没收到正文原件');
+});
+
 function linesFixture(){
   const first='manuscript/第二章.md',last='manuscript/第十章.md';
   const raw=new Map([[first,'# 藏起来的题名\r\n\r\n答应了她。<!--旧页手记-->\n\n别急。'],

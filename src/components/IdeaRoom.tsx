@@ -267,6 +267,8 @@ export function IdeaRoom(props: Props) {
   const {packet,error} = book && page==='write' ? preview(book,mode,intent.trim(),choice) : {packet:undefined,error:''};
   const entries=book?.turns.filter(t=>!filter.trim()||[t.author,t.answer?.reply,...(t.answer?.clues||[]).map(c=>c.text)].some(s=>s?.includes(filter.trim())))??[];
   const doubt = book && !study && !filter.trim() && page === 'talk' ? latestDoubt(book) : undefined;
+  const priorPages = doubt && props.shelf ? book?.turns.at(-1)?.pages : undefined;
+  const priorUnavailable = priorPages?.some(p=>p.path===props.shelf?.unsaved || !props.shelf?.chapters.includes(p.path));
   const nextLine = outline && book && outline.lines[book.turns.filter(t=>t.answer).length];
   const matches = !outline || !book || book.turns.filter(t=>t.answer).every((t,i)=>t.author===outline.lines[i]);
   const labels = study ? '封存到试写集' : '带到写作页';
@@ -325,11 +327,21 @@ export function IdeaRoom(props: Props) {
                 {!doubt.basis && <><small>搭档还有个疑问</small><p>{doubt.text}</p></>}
                 {probing === book.revision ? <>
                   {doubt.basis && <><small>先让故事里的人照自己的打算试试</small><p>{doubt.text}</p></>}
-                  <small>用一次 Codex 请求。只带{doubt.basis ? '这条设想' : '这个疑问'}和下方的讨论与标记，不发输入框、选读正文或另外选的走法。推演可以接着聊，只有标记的句子才随写作带走。</small>
+                  <small>用一次 Codex 请求。带上{doubt.basis ? '这条设想' : '这个疑问'}和下方的讨论与标记，不发输入框、这次选读的正文或另外选的走法。推演可以接着聊，只有标记的句子才随写作带走。</small>
                   <IdeaPreview title="看看这回带的讨论和标记" {...previewDiscussion(book,doubt.text)}/>
+                  {!!priorPages?.length && <>
+                    <details>
+                      <summary>选择对照时另附上轮原稿 · {priorPages.length} 章 · {priorPages.reduce((n,p)=>n+p.characters,0)} 字符</summary>
+                      {priorPages.map(p=><div key={p.path}><small>{chapterLabel(p.path)} · {p.characters} 字符 · {p.hash.slice(0,12)}</small></div>)}
+                    </details>
+                    {priorUnavailable && <small role="status">上轮读过的章节已移走或有未保存的修改，暂时不能对照。</small>}
+                  </>}
                   <div className="idea-row">
                     <button className="primary" onClick={()=>void submit({type:'probe',turn:t.id,model,effort,
-                      ...(doubt.basis ? {basis:doubt.basis} : {})})}>请搭档推演一次</button>
+                      ...(doubt.basis ? {basis:doubt.basis} : {})})}>{priorPages?.length?'只按讨论推演':'请搭档推演一次'}</button>
+                    {!!priorPages?.length && <button disabled={priorUnavailable} onClick={()=>void submit({
+                      type:'probe',turn:t.id,model,effort,reread:true,...(doubt.basis ? {basis:doubt.basis} : {}),
+                    })}>对照上轮 {priorPages.length} 章推演</button>}
                     <button onClick={()=>previewDoubt(undefined)}>先放放</button>
                   </div>
                 </> : <button onClick={()=>previewDoubt(book.revision)}>{doubt.basis ? '这条路走得通吗' : '再想一步'}</button>}

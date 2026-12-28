@@ -36,7 +36,7 @@ describe('挑当时的一来一回交给写手',()=>{
     expect(selectedTalk(b,{...s,pins:[]}).text).not.toContain('借他的手');
     expect(b).toEqual(before);
   });
-  it.each(['reader-letter-1','story-practice-1','story-probe-1','story-path-check-1','story-excerpts-1','hidden','interrupted'])(
+  it.each(['reader-letter-1','story-practice-1','story-probe-1','story-path-check-1','story-probe-pages-1','story-path-check-pages-1','story-excerpts-1','hidden','interrupted'])(
     '相邻的 %s 不得重新发出，不能跨过这一轮连接到下一句',kind=>{
       const b=example(), t=b.turns[1];
       if (kind==='hidden') t.hidden=true;
