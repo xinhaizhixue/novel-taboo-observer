@@ -581,6 +581,29 @@ it.each([true, false])('复核时直接读原句、偏好和实际取舍，试�
   expect(holder.textContent).not.toContain('指代更清楚');
 });
 
+it('原稿的未送改旁证在长报告前单列，不冒充现稿问题，标题数量异常时仍可查看原记录', async () => {
+  const { brief } = single().items[0];
+  const task = { id:'check', state:'completed' as const, role:'observer' as const, startedAt:'time' };
+  const lines = ['读感'.repeat(400), '送一次试改\n本次改动', '留给作者 · 有待确认\n日期需核对\n旁证 · 前文 2 · 周一'];
+  const attempt: StudyAttempt = {
+    id:'memo', method:'E', briefHash:'sha',model:'fixture', effort:'high', started:'time', state:'completed',
+    stage:'已交稿', finalHash:'saved', steps:[
+      {stage:'试改',task:{...task,id:'draft',role:'writer'},text:'现稿',hash:'saved'},
+      {stage:'试读',task,reviewedHash:'early',explanation:lines.join('\n\n'),issues:{accepted:1,total:2}},
+    ],
+  };
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={attempt}/>));
+  await click('查看试读的依据');
+  const pending = () => holder.querySelector('[aria-label="未送改的意见"]');
+  expect(pending()?.textContent).toContain('请对照现稿再判断');
+  expect(pending()?.textContent).toContain('旁证 · 前文 2 · 周一');
+  expect(pending()?.textContent).not.toContain('本次改动');
+  attempt.steps[1].explanation += '\n\n留给作者 · 多的一项';
+  await act(async()=>root.render(<AttemptView brief={brief} attempt={{...attempt}}/>));
+  expect(pending()).toBeNull();
+  expect(holder.textContent).toContain('多的一项');
+});
+
 it('现稿读过仍有未送改意见，可直接查到原处，未完成的审读不计为读过', async () => {
   const { brief } = single().items[0];
   const task = { id:'check', state:'completed' as const, role:'observer' as const, startedAt:'time' };

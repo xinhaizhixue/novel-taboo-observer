@@ -221,10 +221,25 @@ function StepNotes({ step, attempt }: { step: StudyStep; attempt: StudyAttempt }
     </>;
   }
   if (!step.comparison) {
+    // Keep the full report in its original order. Surface pending passages
+    // separately only when the saved headings agree with the recorded count.
+    const todo = step.issues && step.issues.total - step.issues.accepted;
+    const paragraphs = step.issues && step.explanation ? step.explanation.split(/\n\n/u) : [];
+    const pending = paragraphs.filter((part) => part.startsWith('留给作者 · '));
     return step.explanation ? (
-      <Disclosure label="查看本轮说明" defaultOpen={!step.text}>
-        <p>{step.explanation}</p>
-      </Disclosure>
+      <>
+        {!!todo && pending.length === todo && (
+          <section className="study-questions" aria-label="未送改的意见">
+            <strong>{step.reviewedHash && step.reviewedHash === attempt.finalHash ? '现稿待核对' : '请对照现稿再判断'}</strong>
+            {pending.map((text, i) => <article key={i}>
+              {text.split('\n').map((line, j) => <p key={j}>{line}</p>)}
+            </article>)}
+          </section>
+        )}
+        <Disclosure label="查看本轮说明" defaultOpen={!step.text}>
+          {paragraphs.length ? paragraphs.map((text, i) => <p key={i}>{text}</p>) : <p>{step.explanation}</p>}
+        </Disclosure>
+      </>
     ) : null;
   }
   const { vote, contender, adopt, original, candidate } = step.comparison;
