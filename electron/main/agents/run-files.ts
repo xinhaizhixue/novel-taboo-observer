@@ -64,14 +64,16 @@ function receipt(line: string) {
 // The separate idle timeout applies once the assistant starts responding.
 export function initialReplyTimeout(
   record: Pick<AgentTaskRecord, 'role' | 'reasoningEffort' | 'navigationScope'>,
-  reviewScope?: ReviewScope
+  reviewScope?: ReviewScope,
+  manualVerification = false
 ) {
   // A whole chapter may arrive in a single event after several minutes of
   // silent drafting. Use the same deadline in the studio and isolated trials.
   if (record.reasoningEffort === 'high' || record.reasoningEffort === 'xhigh') {
     if (record.role === 'writer') return 18 * 60_000;
-    // A sequence returns evidence for every chapter in one structured response per pass.
-    if (record.role === 'observer' && reviewScope === 'sequence') return 10 * 60_000;
+    // A sequence covers each chapter. A manual second pass has to deliver
+    // the evidence, dispositions and original quotes together in one reply.
+    if (record.role === 'observer' && (reviewScope === 'sequence' || manualVerification)) return 10 * 60_000;
     // Whole-book directions can arrive together as one structured reply.
     if (record.role === 'architect' && record.navigationScope === 'work') return 10 * 60_000;
   }

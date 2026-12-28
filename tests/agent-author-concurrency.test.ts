@@ -39,6 +39,7 @@ async function fixture(timeoutSecond?: 'before-reply' | 'after-progress') {
   const project = new ProjectService('author-concurrency');
   await project.create({ root: path.join(base, 'novel'), title: '并发编辑测试', kind: 'series' });
   const runs: Array<{ options: AdapterRunOptions; finish(text?: string): void }> = [];
+  const evidenceRuns: AdapterRunOptions[] = [];
   const adapter: AgentAdapter = {
     id: 'codex',
     info: async () => ({ id: 'codex', name: 'Controlled adapter', command: 'controlled', available: true, capabilities: { persistentSession: true, resumeSession: true, appendMessage: false, cancel: true, structuredOutput: true, fileModification: true, interAgentMessaging: false, approvalEvents: false, usage: false } }),
@@ -47,6 +48,7 @@ async function fixture(timeoutSecond?: 'before-reply' | 'after-progress') {
       const completed = new Promise<Awaited<AdapterRunResult['completed']>>((resolve) => { finish = resolve; });
       const result = (text: string, exitCode = 0) => ({ sessionId: options.sessionId || 'controlled-session', finalMessage: text, exitCode, raw: [] });
       if (!options.pureText && options.prompt.startsWith('你是独立的中文长篇小说审读者 Observer')) {
+        evidenceRuns.push(options);
         if(timeoutSecond){
           const line=timeoutSecond==='before-reply'
             ? 'Agent 启动超过 600 秒仍没有模型输出，正在停止本次任务。' : '已 180 秒没有新进展';
@@ -78,7 +80,7 @@ async function fixture(timeoutSecond?: 'before-reply' | 'after-progress') {
     const source = await project.readFile(file);
     return hub.runObserver({ adapterId: 'codex', mode: 'manual', snapshot: { id: 'immutable-snapshot', filePath: file, content: source.content, hash: source.hash, editorVersion: 1, createdAt: new Date().toISOString() } });
   };
-  return { project, hub, runs, file, observe };
+  return { project, hub, runs, file, observe, evidenceRuns };
 }
 
 describe('作者编辑与 Agent 修改的归因', () => {
@@ -1272,10 +1274,14 @@ it('模型把依据代号写进规则时保留原建议，仅允许整理后的�
 })
 
 it.each(['before-reply','after-progress'] as const)('第二遍超时仍保留失败，只能从已验证的完整首读重新核对 %s',async(mode)=>{
- const {project,hub,runs,file,observe}=await fixture(mode);
- const first=await observe();
+ const {project,hub,runs,file,evidenceRuns}=await fixture(mode);
+ const source = await project.readFile(file);
+ const first = await hub.runObserver({adapterId:'codex', mode:'manual', reasoningEffort:'high',
+   snapshot:{id:'before-retry',filePath:file,content:source.content,hash:source.hash,editorVersion:1,createdAt:new Date().toISOString()}});
+ expect(runs[0].options.startupTimeoutMs).toBe(300_000);
  runs[0].finish();
  await settled(hub);
+ expect(evidenceRuns.map(r => r.startupTimeoutMs)).toEqual([600_000]);
  const state=await project.state();
  const report=state.reviews!.find(r=>r.taskId===first.id)!;
  const reader=state.agentTasks.find(r=>r.id===first.id)!;
@@ -1285,7 +1291,7 @@ it.each(['before-reply','after-progress'] as const)('第二遍超时仍保留失
  const {hash,content}=await project.readFile(file);
  const request={adapterId:'codex' as const,mode:'manual' as const,force:true,expectedHashes:{[file]:hash},referenceHashes:{},
    snapshot:{id:'retry',filePath:file,content,hash,editorVersion:1,createdAt:new Date().toISOString()},
-   reuseReadingId:report.id};
+   reuseReadingId:report.id,reasoningEffort:'high' as const};
  if(mode!=='before-reply'){
    expect(reader.coldReadAfterTimeout).toBeUndefined();
    await expect(hub.runObserver(request)).rejects.toThrow('首读');
@@ -1294,6 +1300,8 @@ it.each(['before-reply','after-progress'] as const)('第二遍超时仍保留失
  expect(reader.coldReadAfterTimeout).toMatch(/^[a-f0-9]{64}$/);
  const resumed=await hub.runObserver(request);
  await settled(hub);
+ expect(evidenceRuns.map(r => r.startupTimeoutMs)).toEqual([600_000, 600_000]);
+ expect(runs).toHaveLength(1);
  const next=await project.state();
  expect(next.reviews!.find(r=>r.taskId===first.id)?.status).toBe('failed');
  const current=next.reviews!.find(r=>r.taskId===resumed.id)!;

@@ -63,13 +63,17 @@ it('深入写作遇到明确重连才延长一次，显示总等待上限而非�
   expect(log[1].payload).toContain('从发出请求起最多等待 26 分钟');
   expect(JSON.stringify(log)).not.toContain('private');
 });
-it('多章精读两遍各自等待首次答复，给深入核对留出十分钟，单章不变', () => {
+it('多章精读两遍各自等待首次答复，单章只有手动深入复核才等十分钟', () => {
   const reader = { role: 'observer', reasoningEffort: 'high' } as const;
   const ms = initialReplyTimeout(reader, 'sequence');
   expect(ms).toBe(600_000);
   expect(initialReplyTimeout({ ...reader, reasoningEffort: 'xhigh' }, 'sequence')).toBe(ms);
   expect(initialReplyTimeout({ ...reader, reasoningEffort: 'medium' }, 'sequence')).toBe(180_000);
   expect(initialReplyTimeout(reader, 'chapter')).toBe(300_000);
+  expect(initialReplyTimeout(reader, 'chapter', true)).toBe(600_000);
+  expect(initialReplyTimeout({...reader, reasoningEffort:'xhigh'}, 'chapter', true)).toBe(600_000);
+  expect(initialReplyTimeout({...reader, reasoningEffort:'medium'}, 'chapter', true)).toBe(180_000);
+  expect(initialReplyTimeout({...reader, role:'editor'}, 'chapter', true)).toBe(300_000);
   expect(initialReplyTimeout(reader)).toBe(300_000);
   expect(initialReplyTimeout({ ...reader, role: 'editor' }, 'sequence')).toBe(300_000);
   const log: AgentEvent[] = [];

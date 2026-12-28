@@ -440,14 +440,20 @@ export class AgentHub {
       });
       this.emit({ taskId: id, type: 'state', at: now(), payload: { state: record.state, role: record.role, phase: 'connected' } });
     };
-    const startupTimeoutMs = initialReplyTimeout(record, observer?.reviewScope);
     const reconnectGraceMs = adapter.id === 'codex' ? reconnectGrace(record) : 0;
+    const timing = (verification: boolean) => {
+      const startupTimeoutMs = initialReplyTimeout(record, observer?.reviewScope,
+        verification && observer?.mode === 'manual');
+      return {
+        startupTimeoutMs, reconnectGraceMs,
+        emit: progressForAuthor(id, event => this.emit(event), startupTimeoutMs, reconnectGraceMs),
+      };
+    };
     const runOptions:AdapterRunOptions={
       ...paths,taskId:id,model:record.model,prompt,reasoningEffort:record.reasoningEffort,
-      startupTimeoutMs,reconnectGraceMs,
+      ...timing(!!observer?.reuseReadingId && !spot),
       env:{...process.env,GIT_TERMINAL_PROMPT:'0'},readOnly:true,isolateTools:true,ignoreUserConfig:true,
       networkAccess:!!input.allowNetwork, validateOutput:runtime.check,recordRaw:runtime.record,onSessionId,
-      emit:progressForAuthor(id,event=>this.emit(event),startupTimeoutMs,reconnectGraceMs)
     };
     const openingPaths = parts && await runtime.prepare(schema,'opening');
     const openingOptions = (context:string): AdapterRunOptions => {
@@ -552,7 +558,7 @@ export class AgentHub {
       const secondPrompt = observerPrompt(observer);
       const reviewPaths = await runtime.prepare(observerSchema(observer));
       if (this.active.get(id)?.record.state === 'cancelled'||switched()) return first;
-      const second = measuredRun(adapter,{ ...runOptions, ...reviewPaths, prompt: secondPrompt },record,'依据复核');
+      const second = measuredRun(adapter,{ ...runOptions, ...reviewPaths, ...timing(true), prompt: secondPrompt },record,'依据复核');
       activeTask!.process = second.process;
       const result = await second.completed;
       if (record.state === 'running' && !switched() && !result.finalMessage.trim() &&
