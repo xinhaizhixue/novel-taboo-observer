@@ -177,6 +177,30 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
   return { choices };
 }
 
+/** Two recorded empty attempts at an independent baseline need not strand
+ * unrelated drafts. Never substitute another draft, extend a series, or
+ * discard a rejected, partially delivered or live response. */
+function emptyBaseline(item: StudyItem, model: string, effort: StudyOrder['effort']) {
+  const {brief} = item;
+  if (brief.series || brief.history.length || brief.manuscript || brief.selection ||
+    brief.mode !== 'continue' || item.conversation) return false;
+  const attempts = item.attempts.filter(a => a.method === 'B');
+  if (attempts.length !== 2 || attempts[0].id === attempts[1].id) return false;
+  const first = attempts[0].steps[0]?.task;
+  return attempts.every(a => {
+    const s = a.steps[0];
+    const t = s?.task;
+    return a.state === 'failed' && a.ended && a.model === model && a.effort === effort &&
+      a.briefHash === item.hash && !a.finalHash && !a.splitDelivery && a.steps.length === 1 &&
+      s.stage === '初稿' && !s.text && !s.hash && !s.rejected && !s.inherited &&
+      !s.answer && !s.answerHash && !s.copy && !s.copyFolder &&
+      t.role === 'writer' && t.state === 'failed' && t.endedAt && !t.usage &&
+      t.inputHash === first.inputHash && /^[a-f0-9]{64}$/.test(t.inputHash ?? '') &&
+      t.promptVersion && t.promptVersion === first.promptVersion &&
+      t.calls?.length === 1 && t.calls[0].startedAt && t.calls[0].endedAt && t.calls[0].metered === false;
+  }) && first.id !== attempts[1].steps[0].task.id;
+}
+
 export function batchPlan(book: StudyNotebook, name: BatchName, model: string, effort: StudyOrder['effort']) {
   const jobs: Assignment[] = [];
   const invalid: { number: string; pairing: Pairing }[] = [];
@@ -204,9 +228,25 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     Error('请先单独核对第 ' + item.brief.number + ' 篇。运行条件不一致、缺稿或有中断时不能整批重试。');
   for (const [i, item] of rows.entries()) {
     const { brief } = item;
+    const withoutB = ['editExperiment', 'editReadings', 'primary', 'freeLetters', 'positionReading'].includes(name)
+      && emptyBaseline(item, model, effort);
+    if (withoutB) {
+      missing.push({number:brief.number, method:'B', failures:2});
+      exclusions.push(item.hash + '/missing/B/2');
+    }
     if (isLetterBatch(name)) {
       if (brief.series) throw Error('单独试读请选非连载的独立篇，读者只看这一章。');
       const key = singlePairs[name];
+      if (withoutB) {
+        const solo = pairings[key][1];
+        const sample = sampleOf(item, solo);
+        if (!sample || sample.model !== model || sample.effort !== effort) throw error(item);
+        if (!item.letters?.some(l => sampleOf(item, l.source)?.text === sample.text)) {
+          jobs.push({item, solo, hash:sample.hash});
+          maximum++;
+        }
+        continue;
+      }
       const pair = pairOf(item,key);
       if (!pair || pair[0].model !== model || pair[0].effort !== effort) throw error(item);
       // A reader judges exactly the visible prose. Count the same prose only
@@ -250,6 +290,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
         : name === 'editExperiment' ? ['D', 'freeEdit', 'E', 'B']
         : [...methods.filter((m) => m !== 'B'), 'B'];
     for (const method of ordered) {
+      if (withoutB && method === 'B') continue;
       if ((name === 'sketch' || name === 'arc') && draftMissing(item, method, model, effort))
         throw Error('请先用相同模型和推理力度完成第 ' + item.brief.number + ' 篇的助手初稿。');
       if (method === 'traceLookup' && !seriesEligible(brief, method)) throw Error('请选需补读的独立续写。');
@@ -273,6 +314,12 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     for (const item of rows) {
       if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
       if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
+      if (missing.some(m => m.number === item.brief.number && m.method === 'B') &&
+          pairings[pairing].some(k => k === 'B' || k === 'B0')) {
+        if (item.judgments?.some(j => j.pairing === pairing)) throw error(item);
+        unpaired.push({number:item.brief.number, pairing});
+        continue;
+      }
       if (pairing === 'reverseFree' && !positionBaseline(item)) {
         if (item.judgments?.some(j => j.pairing === 'freeMain' && invalidBallot(j))) {
           invalid.push({ number: item.brief.number, pairing: 'freeMain' });

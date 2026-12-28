@@ -1471,6 +1471,54 @@ it('四种材料只切换作者偏好和原句提示，保留相同前文与关�
   }
 },20000);
 
+it('独立开篇两次无回只留通用稿缺口，后续照常交错，仍可读改前改后和单稿', async () => {
+  const {batchPlan} = await import('../src/shared/study-batches');
+  const {launch,service,id,calls} = await fixture(async n => {
+    if(n<=2) throw Error('未收到回复');
+    return [firstDraft,report(),'改句。',report()][n-3];
+  }, opening);
+  const state = async () => (await service.state(id)).book!;
+  const plan = (b: Awaited<ReturnType<typeof state>>) => batchPlan(b,'editExperiment','mock','medium');
+  await launch('B');
+  const first = await state();
+  expect(() => plan(first)).toThrow('单独核对');
+  await launch('B',true);
+  const empty = await state();
+  const p = plan(empty);
+  expect(p.jobs.map(j=>'method' in j && j.method)).toEqual(['D','E','freeEdit']);
+  expect(p.missing).toEqual([{number:'X',method:'B',failures:2}]);
+  expect(p.maximum).toBe(6);
+  const copy=structuredClone(empty);
+  const next=structuredClone(first.items[0]);
+  next.brief.number='Y';next.hash='f'.repeat(64);next.attempts=[];copy.items.push(next);
+  expect(plan(copy).jobs.slice(-4).map(j=>'method' in j && j.method)).toEqual(['D','freeEdit','E','B']);
+  for (const mutate of ['running','different','text','rejected','duplicate','incomplete','history','paid']) {
+    const sample=structuredClone(empty), i=sample.items[0], a=i.attempts[1], s=a.steps[0];
+    if (mutate==='running') a.state='running';
+    if (mutate==='different') s.task.inputHash='other';
+    if (mutate==='text') s.text='收到原文';
+    if (mutate==='rejected') s.rejected={hash:'a',characters:2};
+    if (mutate==='duplicate') s.task.id=i.attempts[0].steps[0].task.id;
+    if (mutate==='incomplete') s.task.calls=[];
+    if (mutate==='history') i.brief.manuscript='上文';
+    if (mutate==='paid') s.task.calls![0].metered=true;
+    expect(()=>plan(sample)).toThrow('单独核对');
+  }
+  const request={id,model:'mock',effort:'medium',observer:true,name:'editExperiment',manifest:p.manifest,maximum:p.maximum} as const;
+  await expect(service.combine({...request,manifest:p.manifest.slice(0,-1)})).rejects.toThrow('重新预览');
+  await service.combine(request);
+  await service.idle();
+  const b=await state();
+  expect(b.items[0].attempts.map(a=>a.state),b.items[0].attempts.at(-1)?.problem).toEqual(['failed','failed','completed','completed','completed']);
+  expect(calls).toHaveLength(6);
+  expect(plan(b).jobs).toEqual([]);
+  expect(batchPlan(b,'primary','mock','medium').unpaired.map(e=>e.pairing)).toEqual(['main','initial']);
+  expect(batchPlan(b,'editReadings','mock','medium').unpaired.map(e=>e.pairing)).toEqual(['freeMain']);
+  const solo=batchPlan(b,'freeLetters','mock','medium');
+  expect(solo.jobs.map(j=>'solo' in j&&j.solo)).toEqual(['freeEdit']);
+  expect(solo.maximum).toBe(1);
+},20000);
+
 it('四种材料中一格没有交稿，保留失败，只排余稿和确实能读的配对', async () => {
   const { batchPlan } = await import('../src/shared/study-batches');
   const source='【试写】X 书\n【要求】跟着叙述人，顺着前文写下去\n【资料】二人是校友。\n【前文】我把表停了。\n'+
