@@ -58,6 +58,7 @@ export const batchTitles = {
   exploreProcess: '盲读 · 双稿取舍、吸收、即兴重写、直写初稿',
   transfer: '共创 · 换用讨论摘记再写首章',
   discussReading: '盲读 · 共创首稿、定稿与讨论继承',
+  mappedReading: '盲读 · 摘记初稿和原生连续共创的第一章',
   traceTrial: '长篇补读 · 直接写、查原句、追查变化',
   traceReadings: '盲读 · 追查变化与原查找、无补读',
   traceClient: '盲读 · 原生查阅与追查变化初稿、各自定稿',
@@ -110,6 +111,7 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   exploreReadings: ['rehearsed', 'combined', 'improvised'],
   exploreProcess: ['picked', 'absorbed', 'recast', 'plain'],
   discussReading: ['coauthorInitial', 'coauthor', 'handover'],
+  mappedReading: ['mappedClient'],
   traceReadings: ['pursue','tracePlain','lookup'],
   traceClient: ['traceNative', 'native'],
   milestones: ['main'],
@@ -220,14 +222,14 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   const exclusions: string[] = [];
   let maximum = 0;
   const series = book.items[0].brief.series;
-  if ((name === 'transfer' || name === 'discussReading') && !book.items.every(i => i.conversation))
+  if (['transfer', 'discussReading', 'mappedReading'].includes(name) && !book.items.every(i => i.conversation))
     throw Error('请先核对这本书的共创对话和各章交稿。');
   if (name === 'common' && !series?.common) throw Error('本组没有共同前史。');
   if (name === 'milestones' && !series) throw Error('请先选连载。');
   const lastWritten = name === 'milestones' ? Math.min(...['B', 'E'].map(method => book.items.reduce(
     (last, item) => item.attempts.some(a => a.method === method) ? item.brief.series!.chapter : last, 0))) : 0;
   const rows = book.items.filter((row) => {
-    if (name === 'transfer') return row.conversation?.ordinal === 1;
+    if (name === 'transfer' || name === 'mappedReading') return row.conversation?.ordinal === 1;
     if (name === 'discussReading') return [1, 3, 5].includes(row.conversation?.ordinal ?? 0);
     const s = row.brief.series;
     if (name === 'milestones') return !!s && s.chapter > s.common && s.chapter <= lastWritten &&

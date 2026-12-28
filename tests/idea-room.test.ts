@@ -473,6 +473,12 @@ it('连续讨论核对每个输入，摘记仅用于首章，真人和模型读�
   expect(calls[7].prompt).toContain('店员也要下班');
   expect(calls[7].prompt).not.toMatch(/街角那把伞|同题1/);
   const mapped=(await api.state()).book!;
+  expect(() => batchPlan(linked,'mappedReading','local','high')).toThrow();
+  const direct = batchPlan(mapped,'mappedReading','local','high');
+  expect(direct.maximum).toBe(2);
+  expect(direct.jobs).toHaveLength(1);
+  expect(direct.rows.map(i=>i.brief.number)).toEqual(['Book_1']);
+  expect(makeSpread(mapped,mapped.items[1],'mappedClient')).toBeFalsy();
   const spread=makeSpread(mapped,mapped.items[2],'coauthor')!;
   expect(spread.notes).toContain(ask.author);
   expect(spread.notes).not.toMatch(/店员也要下班|街角那把伞/);
@@ -485,6 +491,21 @@ it('连续讨论核对每个输入，摘记仅用于首章，真人和模型读�
   const done=(await api.state()).book!;
   expect(done.items.flatMap(i=>i.judgments??[]).map(j=>j.state)).toEqual(Array(3).fill('completed'));
   expect(calls).toHaveLength(14);
+  await api.combine({...config,name:'mappedReading',manifest:direct.manifest,maximum:2});
+  await api.idle();
+  const compared = (await api.state()).book!;
+  expect(compared.items[0].attempts).toEqual(done.items[0].attempts);
+  expect(compared.items[0].judgments!.slice(0,-1)).toEqual(done.items[0].judgments);
+  expect(compared.items[0].judgments!.at(-1)).toMatchObject({pairing:'mappedClient',state:'completed'});
+  expect(calls).toHaveLength(16);
+  for (const call of calls.slice(14)) {
+    expect(call.prompt).toContain('同题1。');
+    expect(call.prompt).toContain('摘记成稿。');
+    expect(call.prompt).not.toMatch(/本地1。|同题2。|开篇的讨论/);
+  }
+  const first = calls.slice(14).map(c=>c.prompt.indexOf('同题1。') < c.prompt.indexOf('摘记成稿。'));
+  expect(first[0]).not.toBe(first[1]);
+  expect(batchPlan(compared,'mappedReading','local','high').maximum).toBe(0);
   for(const call of calls.slice(8)){
     expect(call.prompt).toContain(ask.author);
     expect(call.prompt).not.toMatch(/街角那把伞|店员也要下班|原生连续共创|讨论原话/);

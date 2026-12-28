@@ -120,6 +120,7 @@ export const pairings = {
   coauthorInitial: ['clientStory', 'E0'],
   coauthor: ['clientStory', 'E'],
   handover: ['mapDraft', 'E0'],
+  mappedClient: ['clientStory', 'mapDraft'],
 } as const satisfies Record<string, readonly [Sample, Sample]>;
 export type Pairing = keyof typeof pairings;
 export const pairingKeys = Object.keys(pairings) as Pairing[];
@@ -138,7 +139,7 @@ export function passConflict(item: StudyItem, key: Pairing) {
   return !!other && !!item.judgments?.some(j => j.pairing === other);
 }
 export function sharedConversation(item: StudyItem, key: Pairing) {
-  if (!['coauthorInitial', 'coauthor', 'handover'].includes(key)) return;
+  if (!['coauthorInitial', 'coauthor', 'handover', 'mappedClient'].includes(key)) return;
   if (!item.conversation) throw Error('缺少共创原始回执。');
   return ['作者历次输入。不同发展方向都可以成立。', ...item.conversation.requests].join('\n');
 }
@@ -161,7 +162,7 @@ export function readingPasses(key: Pairing, version?: string) {
     'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',
     'sceneB', 'sceneF', 'sceneJ', 'sceneD',
     'onGeneral', 'onAssistant', 'bySelf', 'byGeneral',
-    'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover',
+    'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover', 'mappedClient',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
 }
 
@@ -352,7 +353,8 @@ export function sampleOf(item: StudyItem, source: Sample) {
 export type SampleText = NonNullable<ReturnType<typeof sampleOf>>;
 export function pairOf(item: StudyItem, key: Pairing) {
   if (key === 'traceNative' && !item.native?.lookup) return;
-  if (key === 'handover' && (!item.conversation?.map || item.conversation.ordinal !== 1)) return;
+  if ((key === 'handover' || key === 'mappedClient') &&
+      (!item.conversation?.map || item.conversation.ordinal !== 1)) return;
   const [first, second] = pairings[key].map((x) => sampleOf(item, x));
   if (!first?.text || !second?.text || first.model !== second.model || first.effort !== second.effort) return;
   if (['editPath', 'sketchFree', 'sketchPath', 'arcFree', 'arcSketch'].includes(key)) {
