@@ -116,7 +116,7 @@ export function planAttempt({
           : spot
           ? '局部与前后文'
           : item.referenceOnly
-          ? '邻章参考'
+          ? item.filePath === observer.earlierReference ? '对照章' : '邻章参考'
           : '审阅正文',
         source: item.filePath,
         truncated: !!spot && !observer.lens,

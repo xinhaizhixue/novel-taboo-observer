@@ -1,4 +1,6 @@
 import type { AgentTaskRecord, ObserverRunRequest } from '../../src/shared/types.js';
+import { reviewVersions } from '../../src/shared/review-selection.js';
+import { storyOrder } from '../../src/shared/story-range.js';
 import {
   excludedChapters,
   deliveryGroups,
@@ -111,6 +113,22 @@ export class DeliveryReviews {
             check === 'changes' || check === 'reader'
               ? { groups: record.changedFiles.map((file) => [file]), tooLarge: [] }
               : deliveryGroups(state.files, record.changedFiles, sequence, size, excludedChapters(record));
+          let comparison: Pick<ObserverRunRequest, 'earlierReference' | 'referenceHashes'> | undefined;
+          if (policy?.referenceHash !== undefined) {
+            const extra = record.readPaths?.[0];
+            const primary = record.changedFiles[0];
+            if (check !== 'full' || sequence || !extra || !policy.referenceHash ||
+                record.readPaths?.length !== 1 || record.changedFiles.length !== 1 ||
+                record.writePaths?.length !== 1 || record.writePaths[0] !== primary ||
+                excludedChapters(record).has(extra) ||
+                !record.materialSummary?.some(row => row.source === extra && row.hash === policy.referenceHash &&
+                  row.truncated === false && row.characters > 0))
+              throw new Error('对照章或本次精读范围已变，请在审改中重新选择。');
+            const { referenceHashes } = reviewVersions(storyOrder(state.files).chapters, primary, 'chapter', undefined, extra);
+            if (referenceHashes[extra] !== policy.referenceHash)
+              throw new Error('对照章与写作时的版本不同，请核对后重新精读。');
+            comparison = { earlierReference: extra, referenceHashes };
+          }
           for (const file of state.files) if (file.hash) versions.set(file.path, file.hash);
           const planned = new Set(plan.groups.flat());
           for (const file of record.changedFiles)
@@ -127,6 +145,8 @@ export class DeliveryReviews {
             if (stopped()) return;
             await this.hub.waitForReviews();
             if (stopped()) return;
+            if (comparison?.earlierReference && this.isDirty(comparison.earlierReference))
+              throw new Error('对照章有未保存的修改，请保存后重新精读。');
             // Check every main source, not just the last chapter. An adjacent file
             // in a scheduled reading can also have changed while the queue waited.
             const hashes = await this.project.hashFiles(group);
@@ -176,6 +196,7 @@ export class DeliveryReviews {
                 : {
                     ...options,
                     mode: 'manual',
+                    ...comparison,
                     expectedHashes: hashes,
                     reviewScope: group.length > 1 ? 'sequence' : 'chapter',
                     reviewPaths: group,

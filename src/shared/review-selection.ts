@@ -1,5 +1,15 @@
 import { REVIEW_BUDGET, reviewLength } from './review-plan.js';
+import { storyOrder } from './story-range.js';
 import type { ObserverRunRequest, ProjectFile, ReviewScope } from './types.js';
+
+/** A blank target can be written. The earlier source must already exist in full. */
+export function deliveryReference(files: ProjectFile[], primary: string, reference: string) {
+  const { chapters, positions } = storyOrder(files);
+  const index = positions.get(reference);
+  if (index === undefined || index >= (positions.get(primary) ?? 0) - 1) return;
+  const row = chapters[index];
+  if (row.hash && row.bodyCharacters && !row.unreadable) return row;
+}
 
 // Match buildReviewBundle's order and budget, including an empty chapter
 // between two drafted chapters. It must not silently add more references.

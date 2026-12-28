@@ -108,6 +108,35 @@ async function prepare(extra = {}) {
   await type(task);
   return { props, api, render, unsent };
 }
+it('只给写手的前章默认不再送审，勾选后标出对照版本，换版本清空勾选', async () => {
+  const { props, api, render } = await prepare();
+  const ref = 'manuscript/卷一/第一章.md';
+  const middle = 'manuscript/卷一/第二章.md';
+  const main = 'manuscript/卷一/第三章.md';
+  const book = (version: string) => ({
+    ...props.project,
+    files: [main, middle, ref].map(row => ({ path: row, hash: row === ref ? version : 'same',
+      category: 'manuscript', bodyCharacters: 5 })),
+  });
+  const buffer = {...props.buffer, path: main};
+  const preset = {role:'writer', nonce:5, mode:'continue', writePaths:[main], readPaths:[ref], checkAfter:'full'};
+  await render({project: book('原稿'), buffer, preset});
+  await type('接着写她走出站台。');
+  const option = () => host.querySelector<HTMLInputElement>('.review-choice input[type=checkbox]')!;
+  expect(option()?.checked).toBe(false);
+  await act(async () => option().click());
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenCalledWith(expect.objectContaining({
+    readPaths: [ref], writePaths: [main], intent: expect.objectContaining({ checkAfter:'full', reviewReferenceHash:'原稿' }),
+  }));
+  await render({project: book('另一稿'), buffer, preset});
+  expect(option()?.checked).toBe(false);
+  await render({project: book('原稿'), buffer, preset});
+  expect(option()?.checked).toBe(false);
+  await render({project: book('原稿'), buffer, preset:{...preset,nonce:6,readPaths:[middle]}});
+  expect(option()).toBeNull();
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
 it('通读只改当前整章。有稿必比较，单独取用当前版本的写作要求，停用过的讨论不重发', async () => {
   const { props, api, render } = await prepare();
   const select = () => host.querySelector<HTMLButtonElement>('button[aria-label="写作方式"]')!;

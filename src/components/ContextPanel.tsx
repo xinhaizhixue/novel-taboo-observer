@@ -92,6 +92,8 @@ function Methods({ pack }: { pack: ContextPack }) {
                 <>
                   {' '}
                   · 交稿后交给 {providers[after.adapter]} 的{after.model || '默认模型'}检查
+                  {after.referenceHash && pack.readPaths?.length === 1 &&
+                    ' · 第二遍只读对照' + chapterLabel(pack.readPaths[0])}
                 </>
               )}
             </p>

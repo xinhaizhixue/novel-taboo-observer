@@ -183,6 +183,8 @@ export function RunCard({
           {writer && active && record.reviewAfter && (
             <small>
               本轮交稿后 · {({ manual: '由我自己读', reader: '读者试读本章', changes: '只看改动片段', full: '整章精读' })[record.reviewAfter.check]}
+              {record.reviewAfter.referenceHash && record.readPaths?.length === 1 &&
+                ' · 第二遍对照' + fileTitle(record.readPaths[0])}
             </small>
           )}
           {active && (opening || writingFirst || split) && <small>

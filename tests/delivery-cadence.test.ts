@@ -30,14 +30,14 @@ const record = (files: string[], id: string, extra: Partial<AgentTaskRecord> = {
     deliveryHashes: Object.fromEntries(files.map((f) => [f, versions[f]])),
     ...extra,
   } as AgentTaskRecord);
-async function deliver(current: AgentTaskRecord, history: AgentTaskRecord[], defaults = DEFAULT_SETTINGS) {
+async function inspectDelivery(current: AgentTaskRecord, history: AgentTaskRecord[], defaults = DEFAULT_SETTINGS, dirty = '') {
   const seen: ObserverRunRequest[] = [];
   const eventStore = { append: vi.fn() };
   const project = {
     activeManifest: { activeWorkId: 'one' },
     eventStore,
     state: async () => ({ files, agentTasks: [current, ...history] }),
-    hashFiles: async () => versions,
+    hashFiles: async (paths: string[]) => Object.fromEntries(paths.map(p => [p, versions[p]])),
     readFile: async (path: string) => ({ path, content: '测试'.repeat(15), hash: versions[path] }),
   };
   const hub = {
@@ -52,15 +52,55 @@ async function deliver(current: AgentTaskRecord, history: AgentTaskRecord[], def
     project as never,
     hub as never,
     { get: async () => defaults } as never,
-    () => false,
+    (path) => path === dirty,
     () => {}
   );
   queued.enqueue(current);
   for (let i = 0; queued.pending && i < 20; i++) await turn(1);
   expect(queued.pending).toBe(false);
+  return { seen, eventStore };
+}
+async function deliver(current: AgentTaskRecord, history: AgentTaskRecord[], defaults = DEFAULT_SETTINGS) {
+  const { seen, eventStore } = await inspectDelivery(current, history, defaults);
   expect(eventStore.append).not.toHaveBeenCalled();
   return seen.map((t) => t.reviewPaths);
 }
+const paired = (extra: Partial<AgentTaskRecord> = {}, path = a) => record([c], '3', {
+  reviewAfter: { ...full, referenceHash: versions[path] },
+  readPaths: [path], writePaths: [c],
+  materialSummary: [{source: path, title: '选定正文', characters: 30, truncated: false, hash: versions[path]}],
+  ...extra,
+});
+it('单章精读明确选了前文才跟着核对，只加一份只读正文，保留邻章和原次数', async () => {
+  const { seen, eventStore } = await inspectDelivery(paired(), []);
+  expect(eventStore.append).not.toHaveBeenCalled();
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toMatchObject({
+    mode: 'manual', reviewScope: 'chapter', reviewPaths: [c], sourceWriterTaskId: '3',
+    expectedHashes: { [c]: versions[c] }, earlierReference: a,
+    referenceHashes: { [a]: versions[a], [b]: versions[b], [d]: versions[d] },
+  });
+  expect(Object.keys(seen[0].expectedHashes!)).toEqual([c]);
+  expect((await inspectDelivery(paired({ reviewAfter: full }), [])).seen[0].earlierReference).toBeUndefined();
+});
+it.each([
+  ['写手没拿到', paired({materialSummary: []})],
+  ['只带了一部分', paired({materialSummary: [{...paired().materialSummary![0], truncated: true}]})],
+  ['另选了别的版本', paired({reviewAfter: {...full, referenceHash: '旧版'}})],
+  ['写手拿到旧版', paired({materialSummary: [{...paired().materialSummary![0], hash: '旧版'}]})],
+  ['排除了该章', paired({materialChoices: [{source: a, kind: 'manuscript', included: false}] as never})],
+  ['变成邻章', paired({}, b)],
+  ['有未保存的内容', paired(), a],
+  ['多份参考', paired({readPaths: [a,b]})],
+  ['切换为试读', paired({reviewAfter: {...full, check: 'reader', referenceHash: versions[a]}})],
+  ['连读轮次发生变化', paired(), '', [record([a],'1'), record([b],'2')]],
+] as const)('前章对照失效时明确报告，不能默默退成普通审阅 · %s', async (_, task, dirty, prior) => {
+  const {seen, eventStore} = await inspectDelivery(task, [...(prior ?? [])], DEFAULT_SETTINGS, dirty);
+  expect(seen).toEqual([]);
+  expect(eventStore.append).toHaveBeenCalledWith('review.report', expect.objectContaining({
+    status: 'failed', primaryFile: c, sourceWriterTaskId: '3', summary: expect.stringContaining('对照'),
+  }), 'observer', 'one');
+});
 it('同一章反复续写、合改、退回，第三次交付不自动扩大为两章连读', async () => {
   expect(
     await deliver(record([b], '3', { mode: 'revise' }), [

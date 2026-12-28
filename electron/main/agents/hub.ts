@@ -8,6 +8,9 @@ import {type EditorialAdvice, adviceLabel,revisedPlan} from '../../../src/shared
 import {checkIntent,pinIntent,stageIntent} from './intent.js';
 import { authorGuidance } from '../author-guidance.js';
 import { previousSummary, invocationPreview } from './invocation.js';
+import { deliveryReference } from '../../../src/shared/review-selection.js';
+import { priorFullDeliveries, shouldReadPreceding } from '../../../src/shared/review-plan.js';
+import { wholeChapters } from '../../../src/shared/history-grant.js';
 import {classifyOutcome, initialResponseTimeout} from './outcome.js';
 import {firstReadingDigest} from '../reading-recovery.js';
 import {ASSISTANTS, editingPaths} from '../../../src/shared/creative-actions.js';
@@ -294,6 +297,18 @@ export class AgentHub {
       throw new Error('助手、写作要求或交稿方式已变化，请点“本轮材料”核对后再发起。尚未调用模型。');
     const omitted=(input.readPaths||[]).filter(name=>!contextPack.items.some(row=>row.source===name&&(row.included||row.manual)));
     if(omitted.length)throw new Error('指定的参考材料没有完整加入，请检查文件或减少所选章节。');
+    if (input.reviewAfter?.referenceHash !== undefined) {
+      const hash = input.reviewAfter.referenceHash;
+      const path = input.readPaths?.[0];
+      const state = await this.project.state();
+      const prior = priorFullDeliveries(state.files, state.agentTasks, state.manifest.activeWorkId);
+      if (shouldReadPreceding(prior, writePaths, input.reviewAfter.interval))
+        throw new Error('这次会连读前章，请取消单章对照后再发起。尚未调用模型。');
+      if (!path || this.draftFor?.(path) !== undefined ||
+          deliveryReference(state.files, writePaths[0], path)?.hash !== hash ||
+          !wholeChapters([{ filePath: path, hash }], contextPack).has(path))
+        throw new Error('对照章已变化或没有整章带入，请保存后重新选择。尚未调用模型。');
+    }
     ensureReading(input);
     const structured = ['navigator', 'architect'].includes(input.role) ? 'navigation' : input.role==='memory-curator' ? 'style' : readsManuscript(input.role)?'reading':undefined;
     if(structured==='style'){

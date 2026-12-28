@@ -415,6 +415,8 @@ export type DeliveryCheck = 'manual'|'changes'|'reader'|'full';
 export interface DeliveryReview {
   check:DeliveryCheck; adapter:AgentAdapterInfo['id']; model?:string; effort:AgentTaskRecord['reasoningEffort'];
   interval:number;window:number;
+  /** Binds the optional second-pass comparison to the sole explicit readPath. */
+  referenceHash?:string;
 }
 export interface ReadingSource { filePath:string;quote:string;hash:string;start:number;end:number }
 export interface ManuscriptFinding {
@@ -581,7 +583,7 @@ export interface ContextItem {
   retrieval?:'previous'|'named'|'history'; previewOnly?:boolean; manual?: boolean; truncated?: boolean; hash?: string; id: string; kind: string; title: string; source: string; content: string; reason: string; characters: number; included: boolean }
 export interface ViewScope extends ProjectScope { projectId:string; localCopyId?:string }
 export interface ProjectScope { projectRoot:string; workId?:string }
-export type PreviewIntent=Pick<AgentRunRequest,'reasoningEffort'|'readingRef'|'creativeTaskId'|'authorReviewId'|'keepPassages'|'adapterId'|'checkAfter'|'revisionNote'|'commentIds'|'navigationScope'|'parentRunId'|'chapterReplyId'|'completionCriteria'>;
+export type PreviewIntent=Pick<AgentRunRequest,'reasoningEffort'|'readingRef'|'creativeTaskId'|'authorReviewId'|'keepPassages'|'adapterId'|'checkAfter'|'reviewReferenceHash'|'revisionNote'|'commentIds'|'navigationScope'|'parentRunId'|'chapterReplyId'|'completionCriteria'>;
 export interface InvocationPreview {
   writerFormat?:AgentTaskRecord['writerFormat'];
   intent:PreviewIntent;
@@ -724,6 +726,7 @@ export interface AgentRunRequest {
   publicRetryId?:string;
   requestId?:string;
   checkAfter?: DeliveryCheck;
+  reviewReferenceHash?: string;
   reviewAfter?:DeliveryReview;
   /** Persist an author intent only once the adapter and its exact inputs have been checked. */
   trackIntent?: boolean;

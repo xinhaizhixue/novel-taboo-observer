@@ -78,6 +78,8 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
             : record.reviewAfter.check === 'changes'
             ? '改动片段'
             : '整章精读'}
+          {record.reviewAfter.referenceHash && record.readPaths?.length === 1 &&
+            ' · 第二遍只读对照' + chapterLabel(record.readPaths[0])}
         </p>
       )}
       {record.retiredScope ? (

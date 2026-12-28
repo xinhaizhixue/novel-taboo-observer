@@ -571,6 +571,43 @@ it('中断后保留当前稿与失败原因，用同一条日志结束委托，�
   await expect(ack(run.deliveryHashes)).rejects.toThrow('已处理');
 });
 
+it('交稿对照跟随作者选中的那份原文，不能凭标题、邻章、排除项或旧预览扩大范围', async () => {
+  const {controller}=await fixture();
+  const project=controller.project;
+  const scope=visible(controller);
+  const ref=await project.writeFile('manuscript/第一章.md','# 第一章\n她在门口碰见了售票员。');
+  const adjacent=await project.writeFile('manuscript/第二章.md','# 第二章\n大雨。');
+  const primary=await project.writeFile('manuscript/第三章.md','# 第三章\n她回来时车已开了。');
+  const probe=vi.fn(async()=>({available:false,reason:'已到测试连接'}));
+  Object.assign(controller.hub,{adapters:new Map([['codex',{info:probe}]])});
+  const task='续写下车后的事。';
+  const intent={adapterId:'codex',completionCriteria:[],checkAfter:'full',reviewReferenceHash:ref.hash};
+  const common={...scope,role:'writer',mode:'continue',writePaths:[primary.path],readPaths:[ref.path]};
+  const prepare=(override={},request={})=>handlers.get('workbench:createContextPack')!({},{
+    ...common,task,filePath:primary.path,content:primary.content,intent:{...intent,...override},...request,
+  });
+  const start=(contextPack:unknown,patch={})=>handlers.get('workbench:runAgent')!({},{
+    ...common,...intent,scope:[primary.path],objective:task,contextPack,...patch,
+  });
+  const pack={...await prepare(),previewed:true};
+  expect(pack.plan.after).toMatchObject({check:'full',referenceHash:ref.hash});
+  expect(pack.plan.signature).not.toBe((await prepare({reviewReferenceHash:undefined})).plan.signature);
+  for (const change of [{checkAfter:'manual'},{checkAfter:'reader'},{checkAfter:'changes'},{reviewReferenceHash:'旧版'}])
+    await expect(prepare(change)).rejects.toThrow('对照章');
+  await expect(start(pack,{reviewReferenceHash:undefined})).rejects.toThrow('尚未调用模型');
+  const next=await prepare({reviewReferenceHash:adjacent.hash},{readPaths:[adjacent.path]});
+  await expect(start(next,{reviewReferenceHash:adjacent.hash,readPaths:[adjacent.path]})).rejects.toThrow('对照章');
+  const exclude=(changes:object)=>({...pack,items:pack.items.map((item:{source:string})=>
+    item.source===ref.path?{...item,...changes}:item)});
+  await expect(start(exclude({included:false}))).rejects.toThrow('对照章');
+  await expect(start(exclude({truncated:true}))).rejects.toThrow('对照章');
+  expect(probe).not.toHaveBeenCalled();
+  await expect(start(pack)).rejects.toThrow('已到测试连接');
+  await project.writeFile(ref.path,'# 第一章\n她已见过那个人。');
+  await expect(start({...pack,previewed:false})).rejects.toThrow(/对照章|变动|变化|改变/);
+  expect(probe).toHaveBeenCalledTimes(1);
+});
+
 it('本轮材料展示实际方法与模型。预览后切换模型、要求或交付策略在探测适配器前中止',async()=>{
   const {controller,project}=await fixture();
   const scope=visible(controller);
