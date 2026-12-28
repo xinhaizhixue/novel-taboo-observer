@@ -54,6 +54,39 @@ it('万条评论只创建第一页，报告的链接可以在尾部定位，不�
   await click('再看 20 条');
   expect(container.querySelectorAll('[data-comment]')).toHaveLength(41);
 });
+it.each([true, false])('在第一个勾选处就能区分单条和合改，未勾选不能代发，紧凑模式 %s', async (compact) => {
+  const one = row(1);
+  const two = row(2);
+  two.anchor.filePath = one.anchor.filePath;
+  const comments = [one, two, row(3)];
+  await act(async () => root.render(<CommentList {...actions} comments={comments} compact={compact} />));
+  const first = container.querySelector('[data-comment=c1]')!;
+  const second = container.querySelector('[data-comment=c2]')!;
+  const other = container.querySelector('[data-comment=c3]')!;
+  const check = async (card: Element) => act(async () => card.querySelector<HTMLInputElement>('input')!.click());
+  const send = async (card: Element, label: string) => {
+    const button = [...card.querySelectorAll('button')].find(b => b.textContent === label)!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await act(async () => button.click());
+  };
+  await check(first);
+  await send(first, '交给助手改');
+  await check(second);
+  expect(other.textContent).not.toContain('改勾选的');
+  await send(first, '交给助手改勾选的 2 处');
+  await send(second, '只改这一条');
+  await check(other);
+  await send(second, '交给助手改勾选的 2 章共 3 处');
+  expect(actions.onRevise.mock.calls.map(([items]) => items.map(item => item.id))).toEqual([
+    ['c1'], ['c1', 'c2'], ['c2'], ['c1', 'c2', 'c3'],
+  ]);
+  await act(async () => root.render(
+    <CommentList {...actions} comments={[one, two, { ...comments[2], status: 'deferred' }]} compact={compact} />
+  ));
+  expect(container.textContent).toContain('请重新核对勾选');
+  expect(container.textContent).not.toContain('改勾选的');
+});
 it('跨审阅选择只汇入显式勾选项，搜索取舍理由后不会误带隐藏的已采纳意见', async () => {
   const rows = Array.from({ length: 450 }, (_, i) => row(i, i === 1 ? 'accepted' : 'open'));
   await act(async () => root.render(<FeedbackDesk {...actions} comments={rows} />));

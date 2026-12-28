@@ -18,7 +18,6 @@ import {
 import type { ReviewBrowser } from '../lib/report-window';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot,
   Check,
   CircleAlert,
   Eye,
@@ -228,6 +227,9 @@ export function CommentList({
   const accepted = showing.filter((row) => row.status === 'accepted');
   const pick = (rows: ObserverComment[]) => setChosen(new Map(rows.map((row) => [row.id, choiceVersion(row)])));
   const chapterCount = new Set(marked.map((row) => row.anchor.filePath)).size;
+  const canBatch = marked.length > 0 && !selectionChanged;
+  const batchLabel = '一起改 ' + marked.length + ' 处';
+  const batchScope = chapterCount > 1 ? chapterCount + ' 章共 ' + marked.length + ' 处' : marked.length + ' 处';
   const sameAsAccepted = marked.length === accepted.length && accepted.every((row) => selectedIds.has(row.id));
   const toggle = (row: ObserverComment, checked: boolean) => {
     const next = new Map(marked.map((item) => [item.id, choiceVersion(item)]));
@@ -461,11 +463,10 @@ export function CommentList({
                 : '选中显示的 ' + showing.length + ' 条'}
             </button>
           )}
-          {!!marked.length && !selectionChanged && (
-            <button className="primary" aria-label={'一起改 ' + marked.length + ' 处'}
+          {canBatch && (
+            <button className="primary" aria-label={batchLabel}
               disabled={busy} onClick={() => void run(() => onRevise(marked))}>
-              <Bot aria-hidden="true" size={14} />
-              一起改 {marked.length} 处
+              {batchLabel}
             </button>
           )}
         </div>
@@ -563,8 +564,13 @@ export function CommentList({
               {comment.status === 'accepted' ? '我来改' : '定位原句'}
             </button>
             <button disabled={busy} onClick={() => void run(() => onRevise([comment]))}>
-              交给助手改
+              {chosen.size && (chosen.size > 1 || !selectedIds.has(comment.id)) ? '只改这一条' : '交给助手改'}
             </button>
+            {canBatch && marked.length > 1 && selectedIds.has(comment.id) && (
+              <button className="adopt" disabled={busy} onClick={() => void run(() => onRevise(marked))}>
+                {'交给助手改勾选的 ' + batchScope}
+              </button>
+            )}
             <button
               title="重新精读本章，逐项核对。新精读调用两次。"
               disabled={busy || running}
