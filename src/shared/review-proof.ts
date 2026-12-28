@@ -129,6 +129,12 @@ export function readingGap(report: ReviewReport, texts?: ReadonlyMap<string, str
       return name + ' 的初读疑点缺少原文依据。';
   }
   if (report.assessments?.length !== dimensions.length) return '阅读维度记录不全。';
+  if (report.earlierReference !== undefined && (
+    report.scope !== 'chapter' ||
+    !report.sources.some((source) => source.filePath === report.earlierReference && source.referenceOnly) ||
+    !report.assessments.some((row) => row.dimension === 'world' &&
+      row.evidence?.some((quote) => quote.filePath === report.earlierReference))
+  )) return '未核实所选对照章与本章的原文依据。';
   for (const dimension of dimensions) {
     const row = report.assessments.find((item) => item.dimension === dimension);
     const count = report.scope === 'sequence' && ['agency', 'pacing', 'dialogue'].includes(dimension) ? 2 : 1;

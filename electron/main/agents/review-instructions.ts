@@ -143,7 +143,10 @@ export function contextualReading(input: ObserverRunRequest, materials: string) 
     '先说读者从中得到什么，指出一处值得保留的具体写法及原因，若没有就直说。chapterReadings 每个主章一项，引用本章原句说明局面变化。assessments 每项一条判断，至少一处主章原句，缺证填 insufficient。参考章只供旁证。',
     dimensions,
     compareClaims,
-    sources.length > 1 &&
+    input.earlierReference &&
+      '作者另外选了较早的只读对照章 ' + JSON.stringify(input.earlierReference) +
+      '。在 world 的 evidence 中同时引用这章和主章各自原句，说明当时的人物所知、约定或生活细节如今怎样延续或变化。只查主章，不要求回收每个伏笔。两章不相邻，不推断未读部分没发生过事。若无直接关联，举例说明各自写的事即可，不硬接因果。相邻章另看衔接。',
+    sources.length > 1 && !input.earlierReference &&
       '跨章顺读章尾和章首。有人物、物件或消息转移时，在 continuity 用两端原句交代最后所见和下次出现，区分明写、能顺推和必须补造的交接。正常跳时、换场或无关邻章不凑问题，后文不能替初读解围。',
     input.bundle?.scope === 'sequence' &&
       '联合审读时，agency、pacing、dialogue 各自引用至少两个不同主章，比较变化或重复。',

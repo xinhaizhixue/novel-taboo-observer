@@ -33,6 +33,7 @@ import { ReadingProgress } from './RunningTime';
 import { deliveryIndex, deliveryState } from '../shared/delivery-state';
 import {
   fitWindow,
+  excludedChapters,
   planReview,
   reviewGroup,
   reviewLength,
@@ -75,9 +76,12 @@ export function ReviewPanel(options: Props) {
   const resultsId = useId();
   const [file, setFile] = useState(initial?.path || '');
   const [scope, setScope] = useState<Scope>('chapter');
+  const [reference, setReference] = useState<{ chapter: string; path: string; hash?: string }>();
+  const extra = scope === 'chapter' && reference?.chapter === file ? reference : undefined;
   const [includeChanged, includeUpdates] = useState(false);
   const [includeIncomplete, rereadIncomplete] = useState(false);
   const resetExtras = () => {
+    setReference(undefined);
     includeUpdates(false);
     rereadIncomplete(false);
   };
@@ -216,7 +220,8 @@ export function ReviewPanel(options: Props) {
     paths?: string[],
     force?: boolean,
     reuseReadingId?: string,
-    checks?: RecheckPin[]
+    checks?: RecheckPin[],
+    earlierReference?: string
   ) =>
     start(async () => {
       const request = new ModelRequest(window.workbench);
@@ -227,6 +232,9 @@ export function ReviewPanel(options: Props) {
           const task = await onRun(file, scope, size, writer, paths, force, request, reuseReadingId, checks);
           if (!task) throw new Error('未取得复查结果，请先查看本轮进度。');
           setRecheck({ pins: checks, path: file, taskId: task.id });
+        } else if (earlierReference) {
+          await onRun(file, scope, size, writer, paths, force, request, reuseReadingId, undefined, earlierReference);
+          setReference(undefined);
         } else await onRun(file, scope, size, writer, paths, force, request, reuseReadingId);
       } catch (error) {
         if (checks)
@@ -261,7 +269,8 @@ export function ReviewPanel(options: Props) {
   };
   const submit = () =>
     scope === 'chapter' || scope === 'sequence'
-      ? startReading(file, scope, group.length, scope === 'chapter' ? linkedWriter : undefined, group)
+      ? startReading(file, scope, group.length, scope === 'chapter' ? linkedWriter : undefined, group,
+          undefined, undefined, undefined, extra?.path)
       : start(() =>
           window.workbench.reviewBatch({
             ...viewScope(project),
@@ -292,7 +301,9 @@ export function ReviewPanel(options: Props) {
       report.stale ? undefined : report.sourceWriterTaskId,
       paths,
       true,
-      reuse ? report.id : undefined
+      reuse ? report.id : undefined,
+      undefined,
+      report.earlierReference
     );
   };
   const latestIds = useMemo(() => new Set(Array.from(index.readings.values(), (item) => item.id)), [index]);
@@ -434,6 +445,16 @@ export function ReviewPanel(options: Props) {
     deliveryState(project, candidate, index).canDecide
       ? candidate.id
       : undefined;
+  const excluded = linkedWriter && candidate ? excludedChapters(candidate) : new Set<string>();
+  const visibleRefs = refs.filter((row) => !excluded.has(row.path));
+  const left = REVIEW_BUDGET - (selected ? reviewLength(selected) : 0) -
+    refs.reduce((count, row) => count + reviewLength(row), 0);
+  const optionsBefore = scope === 'chapter' && selected
+    ? files.slice(0, Math.max(0, files.indexOf(selected) - 1))
+        .filter((row) => row.bodyCharacters && row.hash && !row.unreadable && !excluded.has(row.path))
+    : [];
+  const pinned = optionsBefore.find((f) => f.path === extra?.path && f.hash === extra?.hash);
+  const invalidReference = !!extra && (!pinned || reviewLength(pinned) > left);
   return (
     <div className="page literary-review-page">
       <header>
@@ -619,7 +640,30 @@ export function ReviewPanel(options: Props) {
               ))}
             </Select>
           </label>
-          <button className="primary" disabled={busy || unavailable || !valid} onClick={submit}>
+          {(optionsBefore.length > 0 || extra) && (
+            <label>
+              另对照一章
+              <Select
+                aria-label="另对照一章"
+                value={extra?.path ?? ''}
+                onChange={(event) => {
+                  const row = optionsBefore.find((item) => item.path === event.target.value);
+                  setReference(row ? { chapter: file, path: row.path, hash: row.hash } : undefined);
+                  setError('');
+                }}
+                entries={[
+                  { value: '', label: '不添加' },
+                  ...optionsBefore.map((row) => ({
+                    value: row.path,
+                    label: chapterLabel(row.path) + (reviewLength(row) > left ? ' · 超出上限' : ''),
+                    disabled: reviewLength(row) > left,
+                  })),
+                ]}
+              />
+            </label>
+          )}
+          {invalidReference && <button onClick={() => setReference(undefined)}>清除对照章</button>}
+          <button className="primary" disabled={busy || unavailable || !valid || invalidReference} onClick={submit}>
             {starting ? (
               <LoaderCircle size={15} className="spin" />
             ) : batch ? (
@@ -712,7 +756,9 @@ export function ReviewPanel(options: Props) {
             </Disclosure>
           ) : (
             <p className="review-hint">
-              {!valid
+              {invalidReference
+                ? '所选对照章有变化或超出本次上限，请重新选择。'
+                : !valid
                 ? tooLarge
                   ? '本章超过 48,000 字符。请在正文选择片段或先分章。'
                   : selected?.unreadable
@@ -725,9 +771,10 @@ export function ReviewPanel(options: Props) {
                   (scope === 'chapter' && selected?.bodyCharacters
                     ? ' · ' + selected.bodyCharacters.toLocaleString() + ' 字'
                     : '') +
-                  (scope === 'chapter' && refs.length
-                    ? '。只读参考 ' + refs.map((f) => fileTitle(f.path)).join('、')
+                  (scope === 'chapter' && visibleRefs.length
+                    ? '。只读参考 ' + visibleRefs.map((f) => fileTitle(f.path)).join('、')
                     : '') +
+                  (extra ? '。仅本次在第二遍另对照' + fileTitle(extra.path) + '，不审改对照章' : '') +
                   (scope === 'chapter' &&
                   (latest?.status === 'running' ? latest.sourceWriterTaskId : linkedWriter)
                     ? '。先独立阅读，再核对资料和本轮写作要求。'

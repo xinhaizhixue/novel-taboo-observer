@@ -792,6 +792,8 @@ export interface ObserverRunRequest {
   explanationPin?: RecheckPin;
   reviewKey?:string;
   reviewPaths?: string[];
+  /** One earlier chapter, chosen explicitly for the contextual pass only. */
+  earlierReference?: string;
   batchId?: string;
   batchPlan?: ReviewGrouping;
   projectRoot?: string;
@@ -977,6 +979,7 @@ export interface ReviewReport {
   sourceRemoved?:boolean;
   removedSources?:string[];
   requestedPaths?:string[];
+  earlierReference?: string;
   /** Launch failures have an intended version but no read evidence. */
   requestedHashes?: Record<string, string>;
   attemptedCheck?: Exclude<DeliveryCheck, 'manual'>;

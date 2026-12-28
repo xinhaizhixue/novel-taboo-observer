@@ -72,6 +72,8 @@ export class ReviewInput {
         input.commentId)
     )
       throw new Error('请从原报告明确选择沿用首读，本次未调用助手。');
+    if (input.earlierReference !== undefined && (input.mode !== 'manual' || isSpotCheck(input)))
+      throw new Error('只能在本章精读时选择较早的对照章。');
     if (isSpotCheck(input)) return this.prepareSpotCheck(input, launch);
     const bundle = await buildReviewBundle(this.project, input);
     const state = await this.project.state();
@@ -97,6 +99,7 @@ export class ReviewInput {
         !sameReadingScope(previous, {
           ...bundle,
           primaryFile: input.snapshot.filePath,
+          earlierReference: input.earlierReference,
           sourceWriterTaskId: input.sourceWriterTaskId,
         }) ||
         coldReadingGaps(previous.coldReading!, bundle.sources, previous.windowing).length
@@ -128,6 +131,8 @@ export class ReviewInput {
         throw new Error('本次写作与选中稿件不匹配，请重新选择。');
       linkedWriter = writer;
       const excluded = excludedChapters(writer);
+      if (input.earlierReference && excluded.has(input.earlierReference))
+        throw new Error('写作时已排除这份正文，请重新选择对照章。本次没有调用助手。');
       if (bundle.sources.some((row) => !row.referenceOnly && excluded.has(row.filePath)))
         throw new Error('连读范围包含这次写作排除的章节。未调用模型，请在审改中独立选择连读范围。');
       if (excluded.size) {

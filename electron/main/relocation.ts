@@ -31,7 +31,7 @@ function moveIn(manifest: ProjectManifest, row: NovelEvent) {
 
 // Only structured file references follow a move. Keep quotations, instructions, author text,
 // provenance of model input, IDs and the original grant intact. Never mutate event-store objects.
-const scalar = new Set(['path', 'filePath', 'primaryFile', 'sourceFile']);
+const scalar = new Set(['path', 'filePath', 'primaryFile', 'sourceFile', 'earlierReference']);
 const lists = new Set([
   'requestedPaths',
   'alignmentPaths',
@@ -309,7 +309,7 @@ function projectEvents(events: readonly NovelEvent[], manifest: ProjectManifest)
       ];
       if (removedSources.length)
         payload = { ...payload, sourceRemoved: true, removedSources: Object.freeze(removedSources) };
-      if (payload.scope === 'sequence' && paths.some((file) => next.has(file)))
+      if ((payload.scope === 'sequence' || payload.earlierReference) && paths.some((file) => next.has(file)))
         payload = { ...payload, orderChanged: true };
     }
     rows.push(

@@ -14,7 +14,8 @@ export type PanelReading = (
   force?: boolean,
   request?: ModelRequest,
   reuseReadingId?: string,
-  recheckPins?: RecheckPin[]
+  recheckPins?: RecheckPin[],
+  earlierReference?: string
 ) => Promise<AgentTaskRecord | void>;
 
 // A decision made in the review workspace is about the chapter on the card,
@@ -36,10 +37,11 @@ export function panelReader(
     force,
     request = new ModelRequest(api),
     reuseReadingId,
-    recheckPins
+    recheckPins,
+    earlierReference
   ) => {
     if (!adapter) throw new Error('选定的审阅助手当前不可用，请到设置里重新检测。');
-    const versions = reviewVersions(project.files, filePath, reviewScope, reviewPaths);
+    const versions = reviewVersions(project.files, filePath, reviewScope, reviewPaths, earlierReference);
     const scope = viewScope(project);
     const epoch = session();
     const owns = () => epoch !== undefined && epoch === session();
@@ -78,6 +80,7 @@ export function panelReader(
         force,
         reuseReadingId,
         recheckPins,
+        earlierReference,
         snapshot,
         reviewScope,
         reviewWindow,

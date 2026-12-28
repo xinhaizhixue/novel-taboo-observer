@@ -85,6 +85,26 @@ it('编辑器停在第三章，复查第一章只锁定第一章、邻章和所�
     expect(() => reviewPins({ ...input, ...changed } as ObserverRunRequest)).toThrow('审改');
   }
 });
+it('指定前文也校验编辑中的缓冲，仍只把主章交给独立首读', async () => {
+  const d = await desk();
+  const main = d.project.files[2];
+  const earlier = d.project.files[0];
+  const open = () => d.read(three, 'chapter', 1, undefined, [three], undefined, undefined, undefined,
+    undefined, one);
+  d.state.active!.path = one;
+  await expect(open()).rejects.toThrow('未保存');
+  expect(d.api.runObserver).not.toHaveBeenCalled();
+  d.state.active = null;
+  Object.assign(d.file, { path: three });
+  main.hash = d.file.hash;
+  await open();
+  const request = d.api.runObserver.mock.calls[0][0];
+  expect(request.earlierReference).toBe(one);
+  expect(reviewPins(request)).toEqual({
+    expectedHashes: { [three]: d.file.hash },
+    referenceHashes: { [one]: earlier.hash, [two]: d.project.files[1].hash },
+  });
+});
 it('普通精读仍按手动发起，只有在同一次打开内才能提示已沿用', async () => {
   const d = await desk();
   d.api.runObserver.mockResolvedValueOnce({ id: 'old', reused: true } as AgentTaskRecord);

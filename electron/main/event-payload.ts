@@ -234,6 +234,7 @@ function review(value: Fields, row: NovelEvent) {
       'completedAt',
       'writingRequirements',
       'sourceWriterTaskId',
+      'earlierReference',
       'reusedReadingId',
       'batchId',
     ],

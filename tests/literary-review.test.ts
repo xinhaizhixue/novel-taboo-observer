@@ -7,6 +7,9 @@ import { deliveryGroups } from '../src/shared/review-plan.js';
 import { addReviewReferences, buildReviewBundle, finishReview, pendingReview, validateReviewQuotes, writerReviewOutcome } from '../electron/main/literary-review.js';
 import { hashText } from '../electron/main/utils.js';
 import { REVIEW_DIMENSIONS } from '../src/shared/constants.js';
+import { reviewPins, reviewVersions } from '../src/shared/review-selection.js';
+import { coldReadingPrompt, contextualReading } from '../electron/main/agents/review-instructions.js';
+import { isFullReading, latestReadingByChapter } from '../src/shared/review-state.js';
 import type { ObserverRunRequest } from '../src/shared/types.js';
 import { normalizeReviewQuotes } from '../electron/main/review-quotes.js';
 const roots: string[] = [];
@@ -27,6 +30,54 @@ function completeAssessments(input: ObserverRunRequest) {
   return Object.keys(REVIEW_DIMENSIONS).map((dimension) => ({ dimension, status: 'clear', finding: '已检查此段动作与回应。', evidence: [{ filePath: input.snapshot.filePath, quote: '门外的街道空了。' }, { filePath: input.bundle!.sources[0].filePath, quote: '她把杯子放下。' }] }));
 }
 describe('有证据的文学审阅', () => {
+  it('额外对照仅在第二遍进入，须有两章的原句，不把对照章或中间章记作已审', async () => {
+    const { project, input } = await fixture();
+    const main = input.snapshot.filePath;
+    const extra = 'manuscript/第一章.md';
+    const files = (await project.state()).files;
+    const marker = reviewVersions(files, main, 'chapter', [main], extra);
+    expect(Object.keys(marker.referenceHashes)).toEqual(['manuscript/第4章.md', 'manuscript/第6章.md', extra]);
+    const request: ObserverRunRequest = {
+      ...input, ...marker, reviewScope: 'chapter', earlierReference: extra, reviewPaths: [main],
+      coldReading: { readings: input.coldReading!.readings.filter((row) => row.filePath === main) },
+    };
+    expect(reviewPins(request)).toEqual(marker);
+    const bundle = await buildReviewBundle(project, request);
+    request.bundle = bundle;
+    expect(bundle.requestedPaths).toEqual([extra, 'manuscript/第4章.md', main, 'manuscript/第6章.md']);
+    expect(bundle.sources.filter((row) => !row.referenceOnly).map((row) => row.filePath)).toEqual([main]);
+    expect(coldReadingPrompt(request)).not.toContain('她把杯子放下');
+    expect(contextualReading(request, '')).toContain('她把杯子放下');
+    expect(validateReviewQuotes(bundle, { filePath: extra, quote: '她把杯子放下。' }).reason).toBeTruthy();
+    const pending = pendingReview(request, 'selected');
+    const data = {
+      chapterReadings: chapterReadings(request).filter((row) => row.filePath === main),
+      assessments: completeAssessments(request),
+    };
+    const result = finishReview(pending, bundle, data, [], []);
+    expect(result.status).toBe('clear');
+    expect(isFullReading(result)).toBe(true);
+    expect([...latestReadingByChapter([result]).keys()]).toEqual([main]);
+    const world = data.assessments.find((row) => row.dimension === 'world')!;
+    world.evidence = world.evidence.slice(0, 1);
+    const gap = finishReview(pending, bundle, data, [], []);
+    expect(gap.status).toBe('incomplete');
+    expect(gap.gaps.join('')).toContain('对照章');
+    expect(isFullReading({ ...result, assessments: gap.assessments })).toBe(false);
+    for (const patch of [
+      { mode: 'automatic' as const }, { reviewScope: 'sequence' as const }, { earlierReference: main },
+      { referenceHashes: {} }, { earlierReference: 'manuscript/第4章.md' },
+      { earlierReference: 'manuscript/第6章.md' }, { earlierReference: 'planning/备忘.md' },
+    ]) await expect(buildReviewBundle(project, { ...request, ...patch })).rejects.toThrow('对照章');
+    expect(() => reviewPins({ ...request, referenceHashes: {} })).toThrow('对照章');
+    expect(() => reviewPins({ ...request, mode: 'review' })).toThrow('对照章');
+    expect(() => reviewVersions(files, main, 'chapter', [main], 'manuscript/第4章.md')).toThrow('对照章');
+    expect(() => reviewVersions(files.map((r) => r.path === extra ? { ...r, textLength: 48000 } : r),
+      main, 'chapter', [main], extra)).toThrow('48,000');
+    await expect(buildReviewBundle(project, request, bundle.characters - 1)).rejects.toThrow('对照章');
+    await project.writeFile(extra, '前文已经换了一稿。');
+    await expect(buildReviewBundle(project, request)).rejects.toThrow('对照章');
+  });
   it('格式处理后的证据仍须通过完整六项、逐章与错章校验', async () => {
     const { input, bundle } = await fixture();
     const report = pendingReview(input, 'quoted-evidence');

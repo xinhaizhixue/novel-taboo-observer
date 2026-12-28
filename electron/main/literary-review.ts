@@ -110,6 +110,13 @@ export async function buildReviewBundle(
   if (!work || !all.includes(primary.filePath)) throw new Error('正文已移走，请重新选择章节。');
   all.sort(compareNaturalPath);
   const index = all.indexOf(primary.filePath);
+  const extra = input.earlierReference;
+  if (extra !== undefined && (
+    input.reviewScope !== 'chapter' || input.mode !== 'manual' || input.batchId || input.recheckPins ||
+    input.commentId || typeof extra !== 'string' || !input.referenceHashes || !input.expectedHashes ||
+    !Object.hasOwn(input.referenceHashes, extra) || !editableFile(project.activeManifest, extra) ||
+    all.indexOf(extra) < 0 || all.indexOf(extra) >= index - 1
+  )) throw new Error('对照章必须是本部更早的已保存正文，请重新选择。');
   const window = fitWindow(input.reviewWindow ?? 5);
   if (
     input.reviewPaths &&
@@ -124,6 +131,9 @@ export async function buildReviewBundle(
     scope === 'sequence'
       ? input.reviewPaths ?? all.slice(Math.max(0, index - window + 1), index + 1)
       : all.slice(Math.max(0, index - 1), index + 2);
+  // Always admit the normal neighbours first. An extra read must fit in
+  // full and cannot silently displace an existing reference.
+  if (extra) requestedPaths.push(extra);
   const sources: AnalysisSnapshot[] = [];
   const omittedPaths: string[] = [];
   const gaps: string[] = [];
@@ -153,6 +163,11 @@ export async function buildReviewBundle(
     }
   }
   sources.sort((a, b) => compareNaturalPath(a.filePath, b.filePath));
+  if (extra) {
+    if (!sources.some((row) => row.referenceOnly && row.filePath === extra && row.hash === input.referenceHashes![extra]))
+      throw new Error('对照章有变化、没有正文或已超出本次精读上限。请重新选择。');
+    requestedPaths.sort(compareNaturalPath);
+  }
   if (omittedPaths.length) gaps.push('有整章未能纳入，相关维度只能标为资料不足，不能宣布整体没有问题。');
   if (scope === 'sequence' && sources.length < 2)
     gaps.push('不足两章，无法完成跨章比较；请使用本章精读，或在有相邻正文后再联合审读。');
@@ -166,6 +181,7 @@ export function pendingReview(input: ObserverRunRequest, taskId: string): Review
     windowing: 'prose-v1',
     batchId: input.batchId,
     reusedReadingId: input.reuseReadingId,
+    earlierReference: input.earlierReference,
     batchPlan: input.batchId ? input.batchPlan : undefined,
     requestedPaths: bundle.requestedPaths,
     recheckTargets: input.recheckTargets,
@@ -291,6 +307,9 @@ export function finishReview(
       evidence,
     };
   });
+  if (report.earlierReference && !assessments.some((row) => row.dimension === 'world' &&
+      row.evidence.some((quote) => quote.filePath === report.earlierReference)))
+    gaps.push('事实与世界连续性缺少所选对照章的原文依据。');
   if (unanchored.length) gaps.push(`${unanchored.length} 条意见未能可靠定位，已保留待核实。`);
   const alignment = parsed.taskAlignment as Record<string, unknown> | undefined;
   const alignmentEvidence = Array.isArray(alignment?.evidence)

@@ -19,7 +19,8 @@ export function reviewVersions(
   files: ProjectFile[],
   primary: string,
   scope: ReviewScope,
-  requested?: string[]
+  requested?: string[],
+  earlierReference?: string
 ) {
   const paths = scope === 'sequence' ? requested : [primary];
   if (!paths?.length || paths.at(-1) !== primary) throw new Error('章节范围已变，请重新选择要读的正文。');
@@ -31,16 +32,30 @@ export function reviewVersions(
       return [name, row.hash];
     })
   );
-  const referenceHashes = Object.fromEntries(
-    (scope === 'chapter' ? chapterReferences(files, primary) : []).map((file) => [file.path, file.hash ?? ''])
-  );
+  const refs = scope === 'chapter' ? chapterReferences(files, primary) : [];
+  if (earlierReference !== undefined) {
+    const paths = [...index.keys()];
+    const extra = index.get(earlierReference);
+    if (scope !== 'chapter' || !extra?.hash || !extra.bodyCharacters || extra.unreadable ||
+        paths.indexOf(earlierReference) >= paths.indexOf(primary) - 1)
+      throw new Error('对照章已变动，请重新选择较早的正文。');
+    if ([index.get(primary)!, ...refs, extra].reduce((n, row) => n + reviewLength(row), 0) > REVIEW_BUDGET)
+      throw new Error('加上这章超过 48,000 字符，请另选对照章。');
+    refs.push(extra);
+  }
+  const referenceHashes = Object.fromEntries(refs.map((file) => [file.path, file.hash ?? '']));
   return { expectedHashes, referenceHashes };
 }
 
 // A marker names a version, never a new path to open. The backend builds
 // the actual bundle independently and requires equality before a paid call.
 export function reviewPins(input: ObserverRunRequest) {
-  const { reviewScope, reviewPaths, expectedHashes, referenceHashes, snapshot } = input;
+  const { reviewScope, reviewPaths, expectedHashes, referenceHashes, snapshot, earlierReference } = input;
+  if (earlierReference !== undefined &&
+      (input.mode !== 'manual' || reviewScope !== 'chapter' || typeof earlierReference !== 'string' ||
+       !earlierReference || earlierReference === snapshot.filePath || !referenceHashes ||
+       !Object.hasOwn(referenceHashes, earlierReference) || input.recheckPins || input.commentId || input.batchId))
+    throw new Error('请在审改的本章精读中重新选择对照章。');
   if (!reviewScope && !reviewPaths && !expectedHashes && !referenceHashes) return {};
   // A desk recheck pins one chapter and the original decisions as well.
   // It never expands a comment into a sequence or inherits a Writer task.
@@ -72,7 +87,7 @@ export function reviewPins(input: ObserverRunRequest) {
     paths.some((file) => !Object.hasOwn(expectedHashes, file) || !valid(expectedHashes[file])) ||
     expectedHashes[snapshot.filePath] !== snapshot.hash ||
     !referenceHashes ||
-    Object.keys(referenceHashes).length > (reviewScope === 'chapter' ? 2 : 0) ||
+    Object.keys(referenceHashes).length > (earlierReference ? 3 : reviewScope === 'chapter' ? 2 : 0) ||
     !Object.values(referenceHashes).every(valid)
   )
     throw new Error('章节范围或版本已变化，请保存并重新选择要读的正文。');

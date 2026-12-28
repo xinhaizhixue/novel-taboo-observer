@@ -558,6 +558,34 @@ it('资料整理的写入互斥与正文一致。不能靠换一句意图争抢�
 
 import {reviewVersions} from '../src/shared/review-selection.js';
 
+it('手选较早的对照章，先查未保存的文字，再独立首读。首读中前文变化则停止第二遍', async () => {
+  const { project, hub, runs, file } = await fixture();
+  const current = 'manuscript/work-1/第三章.md';
+  await project.writeFile('manuscript/work-1/第二章.md', '相邻章已保存。');
+  await project.writeFile(current, '在门前等了一天。');
+  const chapter = await project.readFile(current);
+  const paths = [current];
+  const input = {
+    adapterId: 'codex' as const, mode: 'manual' as const, reviewScope: 'chapter' as const,
+    earlierReference: file, reviewPaths: paths,
+    snapshot: { id: 'current', ...chapter, filePath: current, editorVersion: 0, createdAt: 'now' },
+    ...reviewVersions((await project.state()).files, current, 'chapter', paths, file),
+  };
+  hub.draftFor = (path: string) => path === file ? '还没存。' : undefined;
+  await expect(hub.runObserver(input)).rejects.toThrow('参考章节');
+  expect(runs).toHaveLength(0);
+  hub.draftFor = undefined;
+  const task = await hub.runObserver(input);
+  expect(runs[0].options.pureText).toBe(true);
+  expect(runs[0].options.prompt).not.toContain('用于验证归因');
+  await project.writeFile(file, '首读时改掉的前文。');
+  runs[0].finish();
+  await settled(hub);
+  const state = await project.state();
+  expect(state.agentTasks.find((r) => r.id === task.id)?.calls).toHaveLength(1);
+  expect(state.reviews.find((r) => r.taskId === task.id)?.status).not.toBe('clear');
+});
+
 it('审改页显示的只读参考已经变化时，应先停止，不能把新邻章悄悄带入请求',async()=>{
   const {project,hub,runs,file}=await fixture();
   const chapter=await project.readFile(file);

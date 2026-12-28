@@ -75,13 +75,17 @@ export function reusableReading(
 
 export function sameReadingScope(
   before: ReviewReport,
-  after: Pick<ReviewReport, 'scope' | 'primaryFile' | 'sources' | 'sourceWriterTaskId'>
+  after: Pick<ReviewReport, 'scope' | 'primaryFile' | 'sources' | 'sourceWriterTaskId' | 'earlierReference'>
 ) {
   const sources = after.sources.filter((row) => !row.referenceOnly);
   const origin = primarySources(before);
   return (
     before.scope === after.scope &&
     before.primaryFile === after.primaryFile &&
+    before.earlierReference === after.earlierReference &&
+    (!before.earlierReference || before.sources.some((ref) => ref.referenceOnly && ref.hash &&
+      ref.filePath === before.earlierReference && after.sources.some((row) =>
+        row.referenceOnly && row.filePath === ref.filePath && row.hash === ref.hash))) &&
     before.sourceWriterTaskId === after.sourceWriterTaskId &&
     sources.length === origin.length &&
     origin.every((source, i) => source.filePath === sources[i].filePath && source.hash === sources[i].hash)

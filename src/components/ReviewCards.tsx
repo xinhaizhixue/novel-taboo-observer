@@ -276,6 +276,7 @@ export function ReportView({
           Number.isSafeInteger(report.batchPlan.total) &&
           ' · 本轮第 ' + report.batchPlan.ordinal + '/' + report.batchPlan.total + ' 组'}
         {report.reusedReadingId && ' · 沿用同稿首读，本轮仅复核资料'}
+        {report.earlierReference && ' · 另选对照章 ' + fileTitle(report.earlierReference)}
         {choices.length > 0 && ' · 尊重作者取舍 ' + choices.length + ' 处'}
         {report.protocolVersion !== 4 ? ' · 旧版记录' : ''}
       </small>

@@ -461,6 +461,34 @@ it.each(['same', 'otherCopy', 'differentChapter', 'missing', 'partial'])(
   }
 );
 
+it('关联审阅不允许另选被作者排除的远章，拒绝后没有发起调用', async () => {
+  const { project, task, hub, calls } = await setup();
+  await hub.waitForTask(task.id);
+  calls.length = 0;
+  const earlier = await project.readFile('manuscript/第一章.md');
+  await project.writeFile('manuscript/第二章.md', '邻近一章。');
+  await project.writeFile('manuscript/第三章.md', '改过的正文。');
+  const main = await project.readFile('manuscript/第三章.md');
+  const near = await project.readFile('manuscript/第二章.md');
+  const stamp = new Date().toISOString();
+  const id = 'writer-exclusion';
+  await project.eventStore.append('agent.task', {
+    id, role: 'writer', workId: project.activeManifest.activeWorkId, state: 'completed',
+    adapterId: 'claude', startedAt: stamp, objective: '写到第三章', completionCriteria: [],
+    scope: [main.path], writePaths: [main.path], changedFiles: [main.path],
+    deliveryHashes: { [main.path]: main.hash },
+    materialChoices: [{ kind: 'manuscript', source: earlier.path, included: false }],
+  }, 'agent');
+  await expect(hub.runObserver({
+    mode: 'manual', adapterId: 'claude', reviewScope: 'chapter', earlierReference: earlier.path,
+    snapshot: { ...main, filePath: main.path, id, createdAt: stamp, editorVersion: 0 },
+    expectedHashes: { [main.path]: main.hash },
+    referenceHashes: { [near.path]: near.hash, [earlier.path]: earlier.hash },
+    sourceWriterTaskId: id,
+  })).rejects.toThrow('已排除');
+  expect(calls).toHaveLength(0);
+});
+
 it('交稿后的关联审阅沿用作者排除的故事记录、设定与相邻参考，不妨碍单独重新选书审阅', async () => {
   const { project, task, hub, calls } = await setup();
   await hub.waitForTask(task.id);

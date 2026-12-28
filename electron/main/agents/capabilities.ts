@@ -15,7 +15,7 @@ export const EXPLANATION_VERSION = '2026.12.16.6';
 export function readingVersion(
   input: Pick<
     ObserverRunRequest,
-    'mode' | 'recheckTargets' | 'writingRequirements' | 'contextPack' | 'question' | 'selectedOnly' | 'bundle' | 'lens' | 'sourceWriterTaskId'
+    'mode' | 'recheckTargets' | 'writingRequirements' | 'contextPack' | 'question' | 'selectedOnly' | 'bundle' | 'lens' | 'sourceWriterTaskId' | 'earlierReference'
   >
 ) {
   if (input.mode === 'explain') return EXPLANATION_VERSION;
@@ -32,6 +32,9 @@ export function readingVersion(
     (feedback ? 4 : 0) +
     (input.writingRequirements ? 2 : 0) +
     (input.recheckTargets?.length ? 1 : 0);
+  const carrying = input.recheckTargets?.some((row) => row.sameDraft);
+  if (input.earlierReference || carrying)
+    return '2026.12.28.' + (variant + (input.earlierReference ? 16 : 0) + (carrying ? 32 : 0));
   // Only the second reading of a linked delivery now includes manuscript counts.
   return (input.writingRequirements ? '2026.12.27.' : '2026.12.26.') + (40 + variant);
 }

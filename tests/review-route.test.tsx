@@ -75,7 +75,7 @@ async function render(project: ProjectState, resumeEvidence?: ReviewVisit) {
     actions,
     currentFile: resumeEvidence ? first : second,
     settings: DEFAULT_SETTINGS,
-    agents: [],
+    agents: [{ id: 'codex' as const, name: '测试助手', available: true }],
     adapter: 'codex' as const,
     onReadPassage: vi.fn(),
     onSubmission: vi.fn(),
@@ -137,6 +137,28 @@ it.each([true, false])('历史由报告决定，同稿早期意见与改稿前�
   const label = container.querySelector('[data-comment="c-9"]')?.textContent;
   expect(label).toContain(same ? '同稿早期意见' : '来自旧稿');
   expect(container.querySelector('.comment-actions')).toBeNull();
+});
+it('手动精读可只在本次另选较早章节，换章后不继承，普通精读仍用原先范围', async () => {
+  const p = create([]);
+  const earlier = 'manuscript/开头.md';
+  p.files.unshift({ ...p.files[0], path: earlier });
+  await render(p);
+  const choice = '[aria-label="另对照一章"]';
+  await click(choice);
+  await click('[role=option]', '开头');
+  expect(container.querySelector('.review-compose')?.textContent).toContain('仅本次在第二遍另对照');
+  await click('.review-compose button.primary');
+  expect(run).toHaveBeenCalledWith(second, 'chapter', 1, undefined, [second], undefined, expect.anything(),
+    undefined, undefined, earlier);
+  expect(container.querySelector(choice)?.textContent).toContain('不添加');
+  await click(choice);
+  await click('[role=option]', '开头');
+  await click('[aria-label="选章"]');
+  await click('[role=option]', '第一章');
+  expect(container.querySelector(choice)).toBeNull();
+  await click('.review-compose button.primary');
+  expect(run.mock.lastCall?.[0]).toBe(first);
+  expect(run.mock.lastCall?.[9]).toBeUndefined();
 });
 it('作者动了正文后返回，原报告转入历史，仍能查看对应那条意见，不混入现稿', async () => {
   const p = create([row(12)]);
