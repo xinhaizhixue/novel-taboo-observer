@@ -6,7 +6,7 @@ import type { AgentAdapter, AdapterRunOptions } from '../electron/main/agents/ad
 import { IdeaStore } from '../electron/main/ideas';
 import { hashText } from '../electron/main/utils';
 import {
-  ideaPacket, seriesFromIdeas, sourceOf, writingRequest,
+  ideaPacket, seriesFromIdeas, sourceOf, writingRequest, discussionMaterial, isFreeTalk,
   type Bookmark, type IdeaState, type IdeaTurn,
 } from '../src/shared/ideas';
 import { parseBriefs } from '../src/shared/writing-study';
@@ -330,6 +330,58 @@ it('只让搭档从正文重新想一次，留下已定和拒绝的原话，不�
   expect(calls[2].prompt).toContain(ask.author);
   expect(calls[2].prompt).toContain('她真的会走吗？');
   expect(calls[2].prompt).not.toContain(s);
+});
+it.each(['free','talk'])('重新想时只加作者旧话，和预览相同，仍只发一次 %s',async angle=>{
+  const {store,calls,base,adapter}=await fixture();
+  let b=await store.change(one,'',ask);
+  b=await store.change(one,b.revision,{...ask,author:'好喜欢这儿。可那件衣服只借一晚。'});
+  b=await store.change(one,b.revision,{...ask,author:'后来我改了主意，就让他留着吧。'});
+  const s='她推开了木门。',path='manuscript/第二章.md',hash=hashText(s);
+  for(const pin of [
+    mark(b.turns[0],{kind:'avoid',quote:'街角',reason:'这里已走过了'}),
+    mark(b.turns[0],{source:'author',quote:'只有一把',scope:'once'}),
+    mark(b.turns[1],{source:'author',quote:'那件衣服',paused:true}),
+  ])b=await store.change(one,b.revision,{type:'mark',pin});
+  const read=async()=>({path,content:s,hash});
+  const req={...ask,author:'后来呢？',angle,fromPages:'author',pages:[{path,hash}]};
+  for(const extra of [{pages:[]},{angle:'learn'},{tryPin:b.pins[0].id},{fromPages:'all'}])
+    await expect(store.change(one,b.revision,{...req,...extra},read)).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+  const page=discussionMaterial(b,req.author,'author');
+  expect(page).toMatchObject({shortened:3,omitted:0});
+  expect(page.text).toMatch(/这里已走过了[\s\S]+一开始[\s\S]+好喜欢这儿[\s\S]+后来我改了主意/);
+  expect(page.text).not.toMatch(/那件衣服|只有一把|要不要给他|有人在等|店员|留着悬念/);
+  await store.change(one,b.revision,req,read);
+  expect(calls).toHaveLength(4);
+  expect(calls[3].prompt).toContain(page.text);
+  expect(calls[3].prompt).toContain(s);
+  expect(calls[3].prompt).not.toMatch(/那件衣服|只有一把|要不要给他|有人在等|店员|留着悬念/);
+  const saved=await new IdeaStore(base,adapter).read(one);
+  const t=saved.turns.at(-1)!;
+  expect(t.receipt?.promptVersion).toBe(angle==='free'?'story-free-author-1':'story-from-author-1');
+  expect(isFreeTalk(t)).toBe(angle==='free');
+  expect(saved.pins).toEqual(b.pins);
+  expect(discussionMaterial(saved,'').text).toContain('有人在等');
+  expect(discussionMaterial(saved,'',true).text).not.toContain('好喜欢');
+});
+it('作者旧话不收读者、代问、推演、停用或失败；长对话保留后来的改口并标明缺段',()=>{
+  const turn=(id:string,version='story-talk-4'):IdeaTurn=>({
+    id,at:'x',angle:'talk',author:id,answer:content,receipt:{promptVersion:version} as IdeaTurn['receipt'],
+  });
+  const book={revision:'',pins:[],turns:[
+    turn('本来打算走东门'),turn('读者的话','reader-letter-1'),turn('试写想法','story-practice-1'),
+    turn('临时代问','story-path-check-1'),turn('推演疑问','story-probe-1'),
+    {...turn('另看一段'),excerpts:[]},{...turn('单独推演'),aside:{pinId:'1',turnId:'a',hash:one}},
+    {...turn('已经藏了'),hidden:true},{...turn('失败原话'),problem:'停了'},
+    ...Array.from({length:53},(_,i)=>turn('甲'.repeat(440)+i)),
+    turn('东门不去了，绕回去。'),
+  ]};
+  const seen=discussionMaterial(book,'出门','author');
+  expect(seen.text).not.toMatch(/读者的话|试写想法|临时代问|推演疑问|另看一段|单独推演|已经藏了|失败原话|那把伞|店员/);
+  expect(seen.text).toMatch(/本来打算走东门[\s\S]*未附上[\s\S]*东门不去了/);
+  expect(seen.omitted).toBeGreaterThan(0);
+  expect(seen.shortened+seen.omitted).toBe(55);
+  expect(seen.text.length).toBeLessThanOrEqual(16400);
 });
 it('沿上轮疑问推演只取本轮可见的摘记。不是作者的新决定，原文、不相干的线索和输入框不重发',async()=>{
   const gap='旁人把柜台搬到门外以后，她还有必要排队吗？';

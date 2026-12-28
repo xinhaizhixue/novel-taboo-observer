@@ -1227,6 +1227,35 @@ it('从正文重新想只管选中那一轮，关窗未发的问题不会悄悄�
   await put(room,'往下呢？');await click('发给搭档');
   expect(vi.mocked(api.change).mock.calls[2][2]).not.toHaveProperty('fromPages');
 });
+it('从正文重新想时才可选择听自己说过的话，关窗保留这一轮的选择，发完即恢复',async()=>{
+  const {api,props}=fixture();
+  const path=draftChapters[0],hash='6'.repeat(64);
+  const shelf={chapters:[path],read:async()=>({path,hash,content:'她在收拾店面。'})};
+  const render=()=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await render();
+  await put(room,'我想看她出门');await click('发给搭档');
+  await chooseForQuestion('给搭档读本部正文','旧址');
+  await put(room,'接下来呢？');
+  const option=()=>document.querySelector<HTMLInputElement>('.idea-compose input[aria-label="也听听我说过的话"]');
+  const preview=()=>document.querySelector('.idea-compose .idea-preview')!.textContent;
+  expect(option()).toBeNull();
+  await click('从正文重新想');
+  expect(option()?.checked).toBe(false);
+  await act(async()=>option()!.click());
+  expect(preview()).toContain('我想看她出门');
+  expect(preview()).toContain('只带你的话 1 轮');
+  expect(preview()).not.toContain('还可以再想想');
+  await act(async()=>root.render(null));await render();
+  expect(blockedAsk()).toBe(true);
+  await click('核对版本并放回选读');
+  expect(option()?.checked).toBe(true);
+  await click('发给搭档');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,'new',expect.objectContaining({
+    author:'接下来呢？',fromPages:'author',pages:[{path,hash}],
+  }));
+  expect(option()).toBeNull();
+  expect(preview()).toContain('还可以再想想');
+});
 it('按问题找章只在本机预览，不能替作者选中、提交或沿用已变化的稿件',async()=>{
   const {props,api}=fixture();
   const path=draftChapters[0],hash='a'.repeat(64);

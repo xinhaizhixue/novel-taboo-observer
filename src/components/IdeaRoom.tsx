@@ -403,7 +403,7 @@ export function IdeaRoom(props: Props) {
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
             <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || (fromPages && !canStartFresh) || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
-              ...(fromPages && {fromPages:true}),
+              ...(fromPages && {fromPages}),
               ...(direction ? {direction} : {}),
               ...(pages.length ? {pages:pages.map(({path,hash})=>({path,hash}))} : {}),
             })}>
@@ -414,7 +414,11 @@ export function IdeaRoom(props: Props) {
           {(fromPages || (canStartFresh && book.turns.length>0)) && <div className="idea-row">
             <button type="button" aria-pressed={!!fromPages}
               onClick={()=>edit({fromPages:fromPages?undefined:true})}>{fromPages?'恢复旧讨论':'从正文重新想'}</button>
-            <small>{fromPages?'本轮不带旧讨论，只带你的问题、选读正文和可用的“已定”“这条不走”标记。下次正常接着聊。':'想听一个没看过旧设想的回答？'}</small>
+            {fromPages && <label><input type="checkbox" aria-label="也听听我说过的话" checked={fromPages==='author'}
+              onChange={e=>edit({fromPages:e.target.checked?'author':true})}/>也听听我说过的话</label>}
+            <small>{fromPages==='author'
+              ? '这回加上你在普通讨论里的发言，可能提过旧主意。保留可用的“已定”和“这条不走”标记。搭档的旧答和摘记不另附。'
+              : fromPages?'本轮不带旧讨论，只带你的问题、选读正文和可用的“已定”“这条不走”标记。下次正常接着聊。':'想听一个没看过旧设想的回答？'}</small>
             {fromPages && !canStartFresh && <small role="status">请先选好正文，不带其他走法或试笔。也可以恢复旧讨论。</small>}
           </div>}
           <small>一次发送用一次 Codex 请求。可在下方核对随问题带上的讨论和标记。{direction ? '另附这条走法。' : ''}{pages.length ? '另附这次选读的正文。' : ''}不会自行查书或修改正文。</small>
@@ -516,7 +520,7 @@ export function IdeaRoom(props: Props) {
   </Modal>;
 }
 
-function previewDiscussion(book: IdeaState, question: string, fromPages=false) {
+function previewDiscussion(book: IdeaState, question: string, fromPages?: QuestionDraft['fromPages']) {
   try {
     const p=discussionMaterial(book,question,fromPages);
     return { text: p.text, empty:'这次没有附上旧讨论或标记。', omitted:p.omitted, shortened:p.shortened };

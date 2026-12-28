@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { threads, type IdeaAngle, type IdeaBook, type IdeaReply, ideaPacket, discussionMaterial } from '../../../src/shared/ideas.js';
+import { threads, type IdeaAngle, type IdeaBook, type IdeaReply, type FreshDiscussion, ideaPacket, discussionMaterial } from '../../../src/shared/ideas.js';
 import { parseObject } from './structured-result.js';
 import type { IdeaPage } from '../../../src/shared/idea-pages.js';
 import { chapterLabel } from '../../../src/shared/work-scope.js';
@@ -91,7 +91,7 @@ export function writingPractice(book: IdeaBook, author: string, pages: IdeaPage[
 }
 
 export function ideaPrompt(book: IdeaBook, author: string, angle: IdeaAngle, materials: {
-  pages?: IdeaPage[]; direction?: string; aside?: string; fromPages?: boolean; free?: boolean;
+  pages?: IdeaPage[]; direction?: string; aside?: string; fromPages?: FreshDiscussion | false; free?: boolean;
 } = {}) {
   const {pages=[],direction,aside,fromPages}=materials;
   const history = aside ? {text:'', omitted:0, shortened:0} : discussionMaterial(book,author,fromPages);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
-  angles, approaches, freeTalkVersion, freePagesVersion, fromPagesVersion, letterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
+  angles, approaches, freeTalkVersion, freePagesVersion, fromPagesVersion, freeAuthorVersion, fromAuthorVersion,
+  letterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
   marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
 import type { AgentTaskRecord } from '../../src/shared/types.js';
@@ -47,7 +48,7 @@ const action = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(approaches)),
     tryPin: markId.optional(),
-    fromPages: z.literal(true).optional(),
+    fromPages: z.union([z.literal(true),z.literal('author')]).optional(),
     pages: z.array(page).min(1).max(pageCount).optional(),
     direction:direction.optional(),
     ...assistant,
@@ -233,7 +234,8 @@ export class IdeaStore {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
                 stage: doubt ? '再想一步' : lines ? '原句对读' : letter ? '单章试读' : free ? approaches.free : angles[t.angle],
-                version: free ? (fresh ? freePagesVersion : freeTalkVersion) :
+                version: fresh==='author' ? (free ? freeAuthorVersion : fromAuthorVersion) :
+                  free ? (fresh ? freePagesVersion : freeTalkVersion) :
                   doubt?.basis === 'path' ? pathCheckVersion : doubt ? probeVersion :
                   lines ? 'story-excerpts-2' : letter ? letterVersion : practice ? practiceVersion :
                   fresh ? fromPagesVersion : aside ? (pages.length ? 'story-alternative-pages-1' : 'story-alternative-2') :

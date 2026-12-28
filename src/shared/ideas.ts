@@ -41,9 +41,12 @@ export const approaches = {...angles, free:'放开想'};
 export type Approach = keyof typeof approaches;
 export const freeTalkVersion = 'story-free-talk-1';
 export const freePagesVersion = 'story-free-pages-1';
+export const freeAuthorVersion = 'story-free-author-1';
+export const fromAuthorVersion = 'story-from-author-1';
+export type FreshDiscussion = true | 'author';
 export function isFreeTalk(t: IdeaTurn) {
   const version=t.receipt?.promptVersion;
-  return version===freeTalkVersion || version===freePagesVersion;
+  return version===freeTalkVersion || version===freePagesVersion || version===freeAuthorVersion;
 }
 export type Trace = { kind: keyof typeof threads; text: string };
 export interface IdeaReply {
@@ -94,7 +97,7 @@ export type IdeaAction =
   | { type: 'probe'; turn: string; basis?: 'path'; model: string; effort: 'medium' | 'high' }
   | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
-  | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:true }
+  | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:FreshDiscussion }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
   | { type: 'mute'; turn: string; hidden: boolean }
@@ -226,10 +229,28 @@ export const fromPagesVersion = 'story-from-pages-1';
 
 /** For one discussion, read the manuscript without seeing proposed stories.
  * The ordinary mark filters still apply. No history or pin is changed. */
-export function discussionMaterial(book: IdeaBook, question: string, fromPages = false) {
+export function discussionMaterial(book: IdeaBook, question: string, fromPages: FreshDiscussion | false = false) {
   if (!fromPages) return ideaPacket(book,'traces',false,undefined,question);
   const pins=book.pins.filter(p=>p.kind==='keep'||p.kind==='avoid');
-  return ideaPacket({...book,pins},'chosen',false);
+  const boundaries=ideaPacket({...book,pins},'chosen',false);
+  if (fromPages !== 'author') return boundaries;
+
+  // Only ordinary exchanges have an author's side here. A reader, probe or
+  // exercise can speak in the first person too. Mask from the original book,
+  // including the marks deliberately omitted from the above boundaries.
+  const rows = book.turns.flatMap((turn,i)=>{
+    if (!turn.answer || turn.hidden || turn.problem || turn.direction || pinsForWriting(turn)) return [];
+    const pieces=visibleParts(book,turn.id,false)(turn.author);
+    if (!pieces.some(part=>part.trim())) return [];
+    return [{author:'第'+(i+1)+'轮　'+pieces.join('〔原句停用〕'),note:''}];
+  });
+  const lead='以前讨论中作者说的话，按先后摘录。没附搭档的回复。有的话可能是在接一句没带来的话，别猜指谁。旧问题和一时的喜欢都不代表已经定下。';
+  const room=Math.max(0,16400 - boundaries.text.length - lead.length - 3);
+  const {history,omitted}=discussionWindow(rows,room,question);
+  return {
+    ...boundaries, omitted, shortened:rows.length-omitted,
+    text:[boundaries.text,history && lead+'\n'+history].filter(Boolean).join('\n\n'),
+  };
 }
 
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
