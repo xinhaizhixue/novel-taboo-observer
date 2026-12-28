@@ -253,7 +253,20 @@ export function projectReviewDesk(notes: ObserverComment[], records: ReviewRepor
     // intentionally retained next to a fix may have existed in both drafts.
     const original = note.anchor.quote;
     const before = anchor.prefix + quote + anchor.suffix;
-    if (visibleQuote(text, original) && !before.includes(original)) return false;
+    if (visibleQuote(text, original) && !before.includes(original)) {
+      // The author can leave the line alone and fix its meaning much later
+      // in the chapter. A change to a neighbour cannot have put that line
+      // back in the exact manuscript the reader already checked.
+      if (current !== anchor.snapshotHash || report.scope !== 'chapter' ||
+          !recheckMatches(report, check, context.texts) ||
+          !report.sources.every(s => context.hashes[s.filePath])) return false;
+      const origin = records.find(row => row.taskId === note.taskId);
+      const pins = origin?.commentSources?.filter(row => row.commentId === note.id);
+      if (!origin || origin.status !== 'findings' || !origin.commentIds.includes(note.id) ||
+          !primarySources(origin).some(s => s.filePath === filePath && s.hash === note.anchor.snapshotHash) ||
+          pins?.length !== 1 || pins[0].filePath !== filePath || pins[0].quote !== original ||
+          !pins[0].evidence?.length || !pins[0].evidence.every(e => e.filePath === filePath)) return false;
+    }
     return true;
   });
   return { reviews, comments };

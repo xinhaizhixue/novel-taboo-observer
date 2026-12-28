@@ -285,6 +285,39 @@ it('另改一句后，复查过且依据仍唯一的意见不回到待办，也�
   expect(read().comments[0].version).toBe('current');
 });
 
+it('只改相邻章，主章原句和较远的补叙一直同时存在，保留上一次解决记录但精读已过期', () => {
+  const { comment, source, context, report, read } = changedAfterCheck();
+  const next = 'manuscript/2.md';
+  const passage = comment.anchor.quote + '她把书包挂在墙上。'.repeat(8) + body;
+  source.content = passage;
+  context.texts.set(file, passage);
+  Object.assign(context.hashes, { [file]: source.hash, [next]: 'new' });
+  context.positions.set(next, 1);
+  report.sources.push({ filePath: next, referenceOnly: true, hash: 'old' });
+  report.rechecks = verifyRechecks(report.recheckTargets!, [{...report.rechecks![0], quote:body}], [source]);
+  expect(report.rechecks[0].result).toBe('resolved');
+  const original: ReviewReport = {
+    ...readingFixture([file], 'before'), id: 'opening', taskId: comment.taskId!, createdAt:'1',
+    status: 'findings', commentIds: [comment.id],
+    commentSources: [{ commentId:comment.id, filePath:file, quote:comment.anchor.quote,
+      start:0, end:comment.anchor.quote.length, evidence:[{filePath:file,quote:'进门的时候。'}] }],
+  };
+  const inspect = () => read([original, report]);
+  const projected = inspect();
+  expect(projected.reviews[1].stale).toBe(true);
+  expect(projected.comments[0]).toMatchObject({version:'historical',status:'accepted',
+    pastRecheck:{reportId:report.id,result:'resolved'}});
+  expect(read([report]).comments[0].version).toBe('needs-review');
+  context.hashes[file]='rewritten';
+  expect(inspect().comments[0].version).toBe('needs-review');
+  context.hashes[file]=source.hash;
+  context.texts.set(file,'变过。' + passage);
+  expect(inspect().comments[0].version).toBe('needs-review');
+  context.texts.set(file,passage);
+  original.commentSources![0].evidence.push({filePath:next,quote:'她站在雨里。'});
+  expect(inspect().comments[0].version).toBe('needs-review');
+});
+
 it('旧核实依据消失、重复、被注释，旧问题复现或作者后来改主意，绝不能沿用结束记录', () => {
   const { read, comment, context, report, reader } = changedAfterCheck();
   for (const text of ['她拿着伞。', body + body, '<!--' + body + '-->', comment.anchor.quote + body]) {
