@@ -143,6 +143,70 @@ it('两处试想与通用续写的补读、委托、通读相同，通用没有�
   expect(batchPlan(book,'futureReadings','mock','medium').maximum).toBe(2);
   expect(batchPlan(book,'futureLetters','mock','medium').maximum).toBe(2);
 });
+it('试戏已沿用、续章两次未交时继续读其他整稿，不重抽也不把试戏当正文', async()=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {launch,service,id}=await fixture(async n=>{
+    if(n<=2)return ['早先所想。','最近所想。'][n-1];
+    if(n===5)return '别的写手交来的稿。';
+    if(n===6)return JSON.stringify({revise:false,reading:'留用'});
+    throw Error('等待后未收到回复');
+  },nextDay);
+  const state=async()=>(await service.state(id)).book!;
+  await launch('twoFutures');
+  const once=await state();
+  expect(()=>batchPlan(once,'futureLetters','mock','medium')).toThrow('单独核对');
+  await launch('twoFutures',true);
+  await launch('B');
+  const book=await state();
+  const letters=()=>batchPlan(book,'futureLetters','mock','medium');
+  expect(letters().jobs.map(j=>'solo' in j&&j.solo)).toEqual(['B']);
+  expect(letters().missing).toEqual([{number:'X',method:'twoFutures',failures:2}]);
+  expect(letters().manifest.at(-1)).toContain('missing/twoFutures/2');
+  expect(batchPlan(book,'futureClient','mock','medium').unpaired.map(p=>p.pairing)).toEqual(['futureNative']);
+  expect(batchPlan(book,'futureReadings','mock','medium').jobs).toHaveLength(0);
+  const steps=book.items[0].attempts[1].steps;
+  steps[2].rejected={hash:'bad',characters:3};
+  expect(letters).toThrow('单独核对');
+  delete steps[2].rejected;
+  steps[0].inherited='another';
+  expect(letters).toThrow('单独核对');
+});
+it('续写两路都没有收到初稿时，空位和原始分母都保留，其他题才送读', async()=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {launch,service,id}=await fixture(async n=>{
+    if(n<=2)return '试想。';
+    throw Error('首稿未收');
+  },nextDay);
+  for(const method of ['twoFutures','B'] as const){
+    await launch(method);
+    await launch(method,true);
+  }
+  const book=(await service.state(id)).book!;
+  const read=()=>batchPlan(book,'futureReadings','mock','medium');
+  expect(read().missing.map(m=>m.method)).toEqual(['B','twoFutures']);
+  expect(read().unpaired.map(m=>m.pairing)).toEqual(['futureMain','futureFirst']);
+  expect(batchPlan(book,'futureLetters','mock','medium').maximum).toBe(0);
+  book.items[0].attempts[3].steps[0].task.inputHash='f'.repeat(64);
+  expect(read).toThrow('单独核对');
+});
+it('授权补读后两次写作均无回复，其他独立篇继续，不能越过本篇助手首稿做审改', async()=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const long=nextDay+'\n【前文】又一章。'.repeat(6);
+  const {launch,service,id}=await fixture(async n=>{
+    if(n%2)return '{"terms":["原稿"],"chapters":[1],"order":"first"}';
+    throw Error('首稿未收');
+  },long);
+  await launch('D');
+  await launch('D',true);
+  const book=(await service.state(id)).book!;
+  const item=book.items[0];
+  book.items.push({...item,brief:{...item.brief,number:'Y'},hash:'a'.repeat(64),attempts:[]});
+  const plan=()=>batchPlan(book,'enhanced','mock','medium');
+  expect(plan().jobs.map(j=>[j.item.brief.number,'method' in j&&j.method])).toEqual([['Y','D'],['Y','E']]);
+  expect(plan().missing).toEqual([{number:'X',method:'D',failures:2}]);
+  item.attempts[1].steps[0].task.promptDigest='c'.repeat(64);
+  expect(plan).toThrow('单独核对');
+});
 it.each([true,false])('互换初稿时只带原始正文，原文相同则修订提示也相同 · %s', async (same) => {
   const {sampleOf, pairOf, crossedSeeds} = await import('../src/shared/study-reading');
   const {batchPlan} = await import('../src/shared/study-batches');
