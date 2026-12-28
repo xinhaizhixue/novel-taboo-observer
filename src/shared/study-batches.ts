@@ -205,29 +205,48 @@ export function serialRun(book: StudyNotebook, method: Method, model: string, ef
 /** Two recorded empty attempts at an independent baseline need not strand
  * unrelated drafts. Never substitute another draft, extend a series, or
  * discard a rejected, partially delivered or live response. */
-function emptyOpening(item: StudyItem, method: 'B' | 'D', model: string, effort: StudyOrder['effort']) {
+function emptyDraft(item: StudyItem, method: 'B' | 'D' | 'twoFutures' | 'openSelf', model: string, effort: StudyOrder['effort']) {
   const {brief} = item;
-  if (brief.series || brief.history.length || brief.manuscript || brief.selection ||
+  if (brief.series || brief.manuscript || brief.selection ||
     brief.mode !== 'continue' || item.conversation) return false;
   const attempts = item.attempts.filter(a => a.method === method);
   if (attempts.length !== 2 || attempts[0].id === attempts[1].id) return false;
-  const first = attempts[0].steps[0]?.task;
+  // Only the final writing request can be missing. Keep both completed
+  // sketches as evidence and check that the retry used those very answers.
+  if (method === 'twoFutures' && (!seriesEligible(brief,method) ||
+    !['从开头试想','从近处试想'].every((stage,i)=>{
+      const first = attempts[0].steps[i], second = attempts[1].steps[i];
+      return first?.stage === stage && second?.stage === stage && first.task.state === 'completed' &&
+        second.task.state === 'completed' && first.task.id === second.inherited && !first.inherited &&
+        first.answer?.trim() && first.answer.trim() === first.explanation && first.explanation === second.explanation &&
+        first.task.inputHash === second.task.inputHash && first.task.promptVersion === second.task.promptVersion &&
+        !first.text && !second.text && !first.hash && !second.hash && !first.rejected && !second.rejected;
+    }))) return false;
+  const draft = method === 'twoFutures' ? 2 : 0;
+  const first = attempts[0].steps[draft]?.task;
+  if (!first?.id || !attempts[1].steps[draft]?.task.id) return false;
   return attempts.every(a => {
-    const s = a.steps[0];
-    const t = s?.task;
+    const s = a.steps[draft];
+    const t = s.task;
+    const calls = t.calls ?? [];
+    const last = calls.at(-1);
+    const lookedUp = method === 'D' && brief.history.length > 0 && studyReading(brief).ask &&
+      calls.length === 2 && calls[0].phase === '查找前文' && calls[0].startedAt && calls[0].endedAt &&
+      last?.phase === '写作交付';
     return a.state === 'failed' && a.ended && a.model === model && a.effort === effort &&
-      a.briefHash === item.hash && !a.finalHash && !a.splitDelivery && a.steps.length === 1 &&
+      a.briefHash === item.hash && !a.finalHash && !a.splitDelivery && a.steps.length === draft + 1 &&
       s.stage === '初稿' && !s.text && !s.hash && !s.rejected && !s.inherited &&
       !s.answer && !s.answerHash && !s.copy && !s.copyFolder &&
-      t.role === 'writer' && t.state === 'failed' && t.endedAt && !t.usage &&
+      t.role === 'writer' && t.state === 'failed' && t.endedAt &&
       /^[a-f0-9]{64}$/.test(t.inputHash ?? '') &&
       // B hashes the submitted request. D's context id also names its
       // independent copy, so compare the actual rendered prompt instead.
-      (method === 'B' ? t.inputHash === first.inputHash :
+      (method !== 'D' ? t.inputHash === first.inputHash :
         /^[a-f0-9]{64}$/.test(t.promptDigest ?? '') && t.promptDigest === first.promptDigest) &&
       t.promptVersion && t.promptVersion === first.promptVersion &&
-      t.calls?.length === 1 && t.calls[0].startedAt && t.calls[0].endedAt && t.calls[0].metered === false;
-  }) && first.id !== attempts[1].steps[0].task.id;
+      (lookedUp || (calls.length === 1 && !t.usage)) && last?.startedAt && last.endedAt &&
+      !last.usage && last.metered === false;
+  }) && first.id !== attempts[1].steps[draft].task.id;
 }
 
 export function batchPlan(book: StudyNotebook, name: BatchName, model: string, effort: StudyOrder['effort']) {
@@ -257,21 +276,33 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
     Error('请先单独核对第 ' + item.brief.number + ' 篇。运行条件不一致、缺稿或有中断时不能整批重试。');
   for (const [i, item] of rows.entries()) {
     const { brief } = item;
-    const independent = ['editExperiment', 'editReadings', 'primary', 'freeLetters', 'positionReading'].includes(name);
-    const withoutB = independent && emptyOpening(item, 'B', model, effort);
-    const withoutD = independent && emptyOpening(item, 'D', model, effort);
+    const independent = !brief.history.length &&
+      ['editExperiment', 'editReadings', 'primary', 'freeLetters', 'positionReading'].includes(name);
+    const future = ['futureReadings','futureLetters','futureClient'].includes(name) && seriesEligible(brief,'twoFutures');
+    const opening = ['openPair','openReadings','openLetters','openClient'].includes(name) && seriesEligible(brief,'openSelf');
+    const withoutB = (independent || (future && name !== 'futureClient') || (opening && name !== 'openClient')) &&
+      emptyDraft(item, 'B', model, effort);
+    const withoutD = (independent || (name === 'enhanced' && brief.history.length > 0)) &&
+      emptyDraft(item, 'D', model, effort);
+    const alternate = opening ? 'openSelf' : 'twoFutures';
+    const withoutAlternate = (opening || future) && emptyDraft(item,alternate,model,effort);
+    // A missing side must not hide a different, unresolved failure.
+    if ((name === 'futureReadings' || name === 'openReadings') && withoutB !== withoutAlternate) {
+      const other = sampleOf(item, withoutB ? alternate : 'B');
+      if (!other || other.model !== model || other.effort !== effort) throw error(item);
+    }
     if (withoutD && item.attempts.some(a => usesAssistantDraft(brief,a.method))) throw error(item);
-    for (const method of ['B','D'] as const) {
-      if (!(method === 'B' ? withoutB : withoutD)) continue;
+    for (const [method,absent] of [['B',withoutB],['D',withoutD],[alternate,withoutAlternate]] as const) {
+      if (!absent) continue;
       missing.push({number:brief.number, method, failures:2});
       exclusions.push(item.hash + '/missing/' + method + '/2');
     }
     if (isLetterBatch(name)) {
       if (brief.series) throw Error('单独试读请选非连载的独立篇，读者只看这一章。');
       const key = singlePairs[name];
-      if (withoutB || withoutD) {
-        if (withoutB && withoutD) continue;
-        const solo = pairings[key][withoutD ? 0 : 1];
+      if (withoutB || withoutD || withoutAlternate) {
+        if (withoutB && (withoutD || withoutAlternate)) continue;
+        const solo = pairings[key][withoutB ? 1 : 0];
         const sample = sampleOf(item, solo);
         if (!sample || sample.model !== model || sample.effort !== effort) throw error(item);
         if (!item.letters?.some(l => sampleOf(item, l.source)?.text === sample.text)) {
@@ -327,6 +358,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if (crossedRevision(method) && draftMissing(item,method,model,effort))
         throw Error('第 '+brief.number+' 篇需同条件的通用深写和助手初稿，仅限无前文、无共创的独立开篇。');
       if (withoutB && method === 'B') continue;
+      if (withoutAlternate && method === alternate) continue;
       if (withoutD && (method === 'D' || usesAssistantDraft(brief,method))) continue;
       if ((name === 'sketch' || name === 'arc') && draftMissing(item, method, model, effort))
         throw Error('请先用相同模型和推理力度完成第 ' + item.brief.number + ' 篇的助手初稿。');
@@ -353,10 +385,11 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
       // One unchanged B draft means a single pair of readings, not two
       // independent chances to choose between the same two texts.
-      if (pairing === 'futureFirst' && sampleOf(item,'B')?.text===sampleOf(item,'B0')?.text) continue;
+      if (pairing === 'futureFirst' && sampleOf(item,'B') && sampleOf(item,'B')?.text===sampleOf(item,'B0')?.text) continue;
       if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
       if (missing.some(m => m.number === item.brief.number && (
         (m.method === 'B' && pairings[pairing].some(k => k === 'B' || k === 'B0')) ||
+        ((m.method === 'twoFutures' || m.method === 'openSelf') && pairings[pairing].some(k => k === m.method)) ||
         (m.method === 'D' && pairings[pairing].some(k => ['D','E0','E','freeEdit'].includes(k)))
       ))) {
         if (item.judgments?.some(j => j.pairing === pairing)) throw error(item);
