@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
-import { isLetter, isPractice, isProbe, isFreeTalk, isPathCheck, fromPagesVersion, freePagesVersion, freeAuthorVersion,
+import { isLetter, isPractice, isProbe, isFreeTalk, isPathCheck, fromPagesVersion, freePagesVersion, freeAuthorVersion, freeReplyVersion, fromReplyVersion,
   fromAuthorVersion, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
@@ -82,6 +82,8 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
     {(r?.promptVersion===fromPagesVersion || r?.promptVersion===freePagesVersion) && <small>从正文重新想 · 这轮没带旧讨论，只沿用可用的“已定”和“这条不走”标记</small>}
     {(r?.promptVersion===fromAuthorVersion || r?.promptVersion===freeAuthorVersion) &&
       <small>从正文重新想 · 选了“也听听我说过的话”，搭档的旧答和摘记没另附</small>}
+    {(r?.promptVersion===fromReplyVersion || r?.promptVersion===freeReplyVersion) &&
+      <small>从正文重新想 · 听了你说过的话，另带第{r.recalledRound}轮搭档的回答</small>}
     {isProbe(turn) && <small>再想一步 · {isPathCheck(turn)
       ? '试走上轮搭档的设想' : '推演上轮搭档的疑问'}，准备动笔只带标记的字句</small>}
     {isPractice(turn) && <small>讨论写法 · 这轮可以接着聊，准备动笔只带标记的字句{turn.answer?.practice && '。想整章试读时可另选这处试笔'}</small>}

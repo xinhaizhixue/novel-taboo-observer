@@ -364,6 +364,61 @@ it.each(['free','talk'])('重新想时只加作者旧话，和预览相同，仍
   expect(discussionMaterial(saved,'').text).toContain('有人在等');
   expect(discussionMaterial(saved,'',true).text).not.toContain('好喜欢');
 });
+it.each(['talk','free'])('听自己的旧话时只补回当时接的那一轮答话，保留后来的改口 %s',async angle=>{
+  let reply=json;
+  const {store,calls,base,adapter}=await fixture(async()=>reply);
+  let b=await store.change(one,'',ask);
+  reply=JSON.stringify({...content,reply:'别带我的其他回答。'});
+  b=await store.change(one,b.revision,{...ask,author:'我好喜欢这一句。'});
+  b=await store.change(one,b.revision,{...ask,author:'后来想想又不愿意让她等了。'});
+  for(const pin of [
+    mark(b.turns[0],{quote:'街角',paused:true}),
+    mark(b.turns[0],{quote:'给他',scope:'once'}),
+    mark(b.turns[1],{kind:'avoid',source:'author',quote:'这一句',reason:'已不合时宜'}),
+  ])b=await store.change(one,b.revision,{type:'mark',pin});
+  const path='manuscript/雨天.md',s='出门以后。',hash=hashText(s);
+  const read=async()=>({path,hash,content:s});
+  const fromPages={revision:b.revision,reply:b.turns[0].id};
+  const req={...ask,angle,author:'她现在去哪？',pages:[{path,hash}],fromPages};
+  for(const choice of [{revision:one},{reply:b.turns[2].id},{reply:'talk-'+randomUUID()},{more:'自己拼的答话'}])
+    await expect(store.change(one,b.revision,{...req,fromPages:{...fromPages,...choice}},read)).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+  expect(discussionMaterial(b,req.author,'author').text).not.toContain('有人在等');
+  const packet=discussionMaterial(b,req.author,fromPages);
+  expect(packet).toMatchObject({shortened:2,omitted:0,oneTime:[]});
+  expect(packet.text).toMatch(/已不合时宜[\s\S]+一开始[\s\S]+有人在等[\s\S]+我好喜欢[\s\S]+后来想想/);
+  expect(packet.text).not.toMatch(/别带我的|街角|给他|店员|留着悬念/);
+  await store.change(one,b.revision,req,read);
+  expect(calls).toHaveLength(4);
+  expect(calls[3].prompt).toContain(packet.text);
+  expect(calls[3].prompt).toContain(s);
+  const saved=await new IdeaStore(base,adapter).read(one);
+  const t=saved.turns.at(-1)!;
+  expect(t.receipt?.promptVersion).toBe(angle==='free'?'story-free-reply-1':'story-from-reply-1');
+  expect(t.receipt?.recalledRound).toBe(1);
+  expect(isFreeTalk(t)).toBe(angle==='free');
+  expect(saved.pins).toEqual(b.pins);
+  expect(discussionMaterial(saved,'','author').text).not.toContain('有人在等');
+});
+it('补旧答不能跨过读者、暂停、单独讨论、失败或被省略的一轮，太长也不挤掉作者的改口',()=>{
+  const turn=(id:string):IdeaTurn=>({id,at:'x',author:'作者'+id,angle:'talk',answer:content});
+  const b={revision:one,turns:[turn('a'),turn('b'),turn('c')],pins:[]};
+  const choice={revision:one,reply:'a'};
+  for(const patch of [{hidden:true},{problem:'旧错误'},{answer:undefined},{direction:{}},
+    {excerpts:[]},{author:' '},{receipt:{promptVersion:'reader-letter-1'}},{receipt:{promptVersion:'story-probe-1'}}]){
+    for(const pos of [0,1]){
+      const turns=b.turns.map((t,i)=>i===pos?{...t,...patch}:t) as IdeaTurn[];
+      expect(()=>discussionMaterial({...b,turns},'',choice)).toThrow();
+    }
+  }
+  b.turns[0].answer={...content,reply:'太长'.repeat(8500)};
+  expect(()=>discussionMaterial(b,'',choice)).toThrow('放不下');
+  b.turns[0].answer=content;
+  b.turns[1].author='早年的一次回应'.repeat(140);
+  b.turns.splice(2,0,...Array.from({length:100},(_,i)=>({...turn('d'+i),author:'这句'.repeat(155)})));
+  expect(discussionMaterial(b,'','author').text).not.toContain('早年的一次回应');
+  expect(()=>discussionMaterial(b,'',choice)).toThrow();
+});
 it('作者旧话不收读者、代问、推演、停用或失败；长对话保留后来的改口并标明缺段',()=>{
   const turn=(id:string,version='story-talk-4'):IdeaTurn=>({
     id,at:'x',angle:'talk',author:id,answer:content,receipt:{promptVersion:version} as IdeaTurn['receipt'],

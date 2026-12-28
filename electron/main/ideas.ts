@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   angles, approaches, freeTalkVersion, freePagesVersion, fromPagesVersion, freeAuthorVersion, fromAuthorVersion,
+  freeReplyVersion, fromReplyVersion,
   letterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
   probePagesVersion, pathCheckPagesVersion,
   marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
@@ -49,7 +50,7 @@ const action = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(approaches)),
     tryPin: markId.optional(),
-    fromPages: z.union([z.literal(true),z.literal('author')]).optional(),
+    fromPages: z.union([z.literal(true),z.literal('author'),z.object({revision:key,reply:turnId}).strict()]).optional(),
     pages: z.array(page).min(1).max(pageCount).optional(),
     direction:direction.optional(),
     ...assistant,
@@ -70,6 +71,7 @@ const turn = z.object({
   direction:z.object({...routeIds, title:z.string().max(160), hash:key}).strict().optional(),
   hidden: z.boolean().optional(), problem: z.string().optional(),
   receipt: z.object({
+    recalledRound: z.number().int().positive().safe().optional(),
     id: z.string(), state: z.enum(['running', 'failed', 'completed', 'interrupted', 'cancelled']),
     startedAt: z.string(), inputHash: key,
   }).passthrough().optional(),
@@ -190,6 +192,7 @@ export class IdeaStore {
             throw Error('这条疑问或走法已经改变或停用，请回到讨论核对。');
           const fresh = a.type==='ask' && a.fromPages;
           const free = a.type==='ask' && a.angle==='free';
+          const recalled = typeof fresh==='object' ? fresh : undefined;
           if (a.type==='ask' && free && a.tryPin)
             throw Error('单独推演标记时，请选用这条推演的聊法。');
           if (a.type==='ask' && fresh && (!a.pages?.length || a.tryPin || a.direction || a.angle==='learn'))
@@ -241,7 +244,8 @@ export class IdeaStore {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
                 stage: doubt ? '再想一步' : lines ? '原句对读' : letter ? '单章试读' : free ? approaches.free : angles[t.angle],
-                version: fresh==='author' ? (free ? freeAuthorVersion : fromAuthorVersion) :
+                version: recalled ? (free ? freeReplyVersion : fromReplyVersion) :
+                  fresh==='author' ? (free ? freeAuthorVersion : fromAuthorVersion) :
                   free ? (fresh ? freePagesVersion : freeTalkVersion) :
                   doubt?.basis === 'path' ? (reread ? pathCheckPagesVersion : pathCheckVersion) :
                   doubt ? (reread ? probePagesVersion : probeVersion) :
@@ -256,6 +260,7 @@ export class IdeaStore {
               },
               async r => {
                 t.receipt = receiptOf(r);
+                if (recalled && t.receipt) t.receipt.recalledRound=book.turns.findIndex(turn=>turn.id===recalled.reply)+1;
                 if (r.state === 'running') await this.save(owner, book);
               }
             );

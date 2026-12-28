@@ -1276,6 +1276,61 @@ it('从正文重新想时才可选择听自己说过的话，关窗保留这一�
   expect(option()).toBeNull();
   expect(preview()).toContain('还可以再想想');
 });
+it('补答未发只记讨论版本与轮次，关窗后原话有变就先移除，损坏的选择不回退成普通讨论',async()=>{
+  const {props,api}=fixture();
+  const path=draftChapters[0],hash='a'.repeat(64),revision='b'.repeat(64);
+  const fromPages={revision,reply:'talk-'+ 'f'.repeat(36)};
+  const shelf={chapters:[path],read:async()=>({path,hash,content:'湖边。'})};
+  const pending=storeQuestion({...openQuestion('这几天呢？',undefined,''),fromPages,resume:[{path,hash}]});
+  expect(openQuestion(pending,undefined,'')).toMatchObject({fromPages,resume:[{path,hash}]});
+  expect(openQuestion(pending.replace(revision,'残缺'),undefined,'').broken).toBe(true);
+  localStorage.setItem(pendingKey(homeScope),pending);
+  vi.mocked(api.read).mockResolvedValue({...empty(),revision:'c'.repeat(64),turns:[
+    {id:fromPages.reply,at:'x',author:'想出去。',angle:'talk',answer:{reply:'当时还在家里。',clues:[]}},
+    {id:'b',at:'x',author:'算啦。',angle:'talk',answer:{reply:'好。',clues:[]}},
+  ]});
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  await click('核对版本并放回选读');
+  expect(value()).toBe('这几天呢？');
+  expect(blockedAsk()).toBe(true);
+  expect(document.querySelector('.idea-compose')?.textContent).toContain('原话或可用范围已变化');
+  await click('不带这份回答');
+  expect(blockedAsk()).toBe(false);
+  expect(document.querySelector('.idea-compose')?.textContent).not.toContain('当时还在家里');
+  expect(api.change).not.toHaveBeenCalled();
+});
+it('查作者的话可补当时的一份原答，查找本身不改变材料，改主意能去掉',async()=>{
+  const {api,props}=fixture();
+  const path=draftChapters[0],hash='d'.repeat(64);
+  const shelf={chapters:[path],read:async()=>({path,hash,content:'她回来了。'})};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={shelf}/>));
+  for(const text of ['我还没想好','我很喜欢这句。','后来不用了。']){
+    await put(room,text);await click('发给搭档');
+  }
+  await chooseForQuestion('给搭档读本部正文','旧址');
+  await put(room,'接着呢？');
+  await click('从正文重新想');
+  await act(async()=>document.querySelector<HTMLInputElement>('.idea-compose input[aria-label="也听听我说过的话"]')!.click());
+  const words=()=>document.querySelector('.idea-compose .idea-preview p')!.textContent;
+  const field=document.querySelector('.idea-compose .idea-preview input')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'很喜欢');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  expect(words()).not.toContain('还可以再想想');
+  await click('带上第1轮的回答');
+  expect(words()?.split('还可以再想想')).toHaveLength(2);
+  expect(words()).toContain('后来不用了');
+  await click('不带这份回答');
+  expect(words()).not.toContain('还可以再想想');
+  await click('带上第1轮的回答');
+  expect(api.change).toHaveBeenCalledTimes(3);
+  await click('发给搭档');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,'new',expect.objectContaining({
+    fromPages:{revision:'new',reply:'t0'},author:'接着呢？',pages:[{path,hash}],
+  }));
+  expect(document.body.textContent).not.toContain('不带这份回答');
+});
 it('按问题找章只在本机预览，不能替作者选中、提交或沿用已变化的稿件',async()=>{
   const {props,api}=fixture();
   const path=draftChapters[0],hash='a'.repeat(64);

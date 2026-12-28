@@ -46,8 +46,12 @@ export function openQuestion(raw: string, direction: DirectionExcerpt | undefine
   const broken = { ...fresh, input: '', broken: true, checkRoute: false };
   try {
     const saved = JSON.parse(raw.slice(prefix.length));
+    const from=saved?.fromPages;
+    const specific=from && typeof from==='object' && Object.keys(from).length===2 &&
+      typeof from.revision==='string' && /^[a-f0-9]{64}$/.test(from.revision) &&
+      typeof from.reply==='string' && /^talk-[a-f0-9-]{36}$/.test(from.reply);
     if (typeof saved?.input !== 'string' ||
-        (saved.fromPages !== undefined && saved.fromPages !== true && saved.fromPages !== 'author')) return broken;
+        (from !== undefined && from !== true && from !== 'author' && !specific)) return broken;
     const valid = Array.isArray(saved.pages) && saved.pages.length <= pageCount &&
       saved.pages.every((p: IdeaReference) => typeof p?.path === 'string' && manuscriptPath(p.path) &&
         typeof p.hash === 'string' && /^[a-f0-9]{64}$/.test(p.hash));

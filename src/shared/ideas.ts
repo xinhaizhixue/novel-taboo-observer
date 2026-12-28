@@ -43,10 +43,13 @@ export const freeTalkVersion = 'story-free-talk-1';
 export const freePagesVersion = 'story-free-pages-1';
 export const freeAuthorVersion = 'story-free-author-1';
 export const fromAuthorVersion = 'story-from-author-1';
-export type FreshDiscussion = true | 'author';
+export const freeReplyVersion = 'story-free-reply-1';
+export const fromReplyVersion = 'story-from-reply-1';
+export type PriorReply = { revision:string; reply:string };
+export type FreshDiscussion = true | 'author' | PriorReply;
 export function isFreeTalk(t: IdeaTurn) {
   const version=t.receipt?.promptVersion;
-  return version===freeTalkVersion || version===freePagesVersion || version===freeAuthorVersion;
+  return version===freeTalkVersion || version===freePagesVersion || version===freeAuthorVersion || version===freeReplyVersion;
 }
 export type Trace = { kind: keyof typeof threads; text: string };
 export interface IdeaReply {
@@ -68,7 +71,7 @@ export interface IdeaTurn {
   hidden?: boolean;
   problem?: string;
   receipt?: Pick<AgentTaskRecord, 'id' | 'state' | 'model' | 'reasoningEffort' | 'startedAt' | 'endedAt' |
-    'promptVersion' | 'inputHash' | 'calls' | 'usage' | 'promptCharacters'>;
+    'promptVersion' | 'inputHash' | 'calls' | 'usage' | 'promptCharacters'> & { recalledRound?:number };
 }
 export interface Bookmark {
   id: string;
@@ -231,17 +234,17 @@ export interface IdeaPacket {
   omitted: number;
   shortened: number;
   oneTime: string[];
+  recalledRound?:number;
 }
 export const fromPagesVersion = 'story-from-pages-1';
 
-/** For one discussion, read the manuscript without seeing proposed stories.
- * The ordinary mark filters still apply. No history or pin is changed. */
-export function discussionMaterial(book: IdeaBook, question: string, fromPages: FreshDiscussion | false = false) {
-  if (!fromPages) return ideaPacket(book,'traces',false,undefined,question);
+function discussionBoundaries(book:IdeaBook) {
   const pins=book.pins.filter(p=>p.kind==='keep'||p.kind==='avoid');
-  const boundaries=ideaPacket({...book,pins},'chosen',false);
-  if (fromPages !== 'author') return boundaries;
+  return ideaPacket({...book,pins},'chosen',false);
+}
 
+const authorLead='以前讨论中作者说的话，按先后摘录。没附搭档的回复。有的话可能是在接一句没带来的话，别猜指谁。旧问题和一时的喜欢都不代表已经定下。';
+function authorRemarks(book:IdeaBook, question:string, boundaries:IdeaPacket) {
   // Only ordinary exchanges have an author's side here. A reader, probe or
   // exercise can speak in the first person too. Mask from the original book,
   // including the marks deliberately omitted from the above boundaries.
@@ -249,14 +252,53 @@ export function discussionMaterial(book: IdeaBook, question: string, fromPages: 
     if (!turn.answer || turn.hidden || turn.problem || turn.direction || pinsForWriting(turn)) return [];
     const pieces=visibleParts(book,turn.id,false)(turn.author);
     if (!pieces.some(part=>part.trim())) return [];
-    return [{author:'第'+(i+1)+'轮　'+pieces.join('〔原句停用〕'),note:''}];
+    return [{turn,round:i+1,pieces,author:'第'+(i+1)+'轮　'+pieces.join('〔原句停用〕'),note:''}];
   });
-  const lead='以前讨论中作者说的话，按先后摘录。没附搭档的回复。有的话可能是在接一句没带来的话，别猜指谁。旧问题和一时的喜欢都不代表已经定下。';
-  const room=Math.max(0,16400 - boundaries.text.length - lead.length - 3);
-  const {history,omitted}=discussionWindow(rows,room,question);
+  const room=Math.max(0,16400 - boundaries.text.length - authorLead.length - 3);
+  const window=discussionWindow(rows,room,question);
+  return {...window,rows};
+}
+
+// Work only with physically adjacent turns in the already selected author window.
+// Searching and sending use the same masked original, never cached reply text.
+function replies(book:IdeaBook, remarks:ReturnType<typeof authorRemarks>, match:(pieces:string[],id:string)=>boolean) {
+  const {parts,rows}=remarks;
+  return parts.flatMap(({index},i)=>{
+    const row=rows[index], following=parts[i+1];
+    const next=following && rows[following.index];
+    if (!next || next.round!==row.round+1 || !match(next.pieces,row.turn.id)) return [];
+    const pieces=visibleParts(book,row.turn.id,false)(row.turn.answer!.reply);
+    if (!pieces.some(p=>p.trim())) return [];
+    return [{id:row.turn.id,round:row.round,index,reply:pieces.join('〔原句停用〕'),reaction:next.author}];
+  });
+}
+
+export function repliesBefore(book:IdeaBook,question:string,term:string) {
+  const remarks=authorRemarks(book,question,discussionBoundaries(book));
+  return replies(book,remarks,pieces=>!!term.trim() && pieces.some(p=>p.includes(term.trim())));
+}
+
+/** For one discussion. No history or pin is changed. */
+export function discussionMaterial(book: IdeaBook, question: string, fromPages: FreshDiscussion | false = false):IdeaPacket {
+  if (!fromPages) return ideaPacket(book,'traces',false,undefined,question);
+  const boundaries=discussionBoundaries(book);
+  if (fromPages===true) return boundaries;
+  const remarks=authorRemarks(book,question,boundaries);
+  const {omitted,rows,parts}=remarks;
+  if (fromPages!=='author') {
+    const seen=replies(book,remarks,(_,id)=>id===fromPages.reply);
+    if (fromPages.revision!==book.revision || seen.length!==1)
+      throw Error('原话或可用范围已变化，请去掉这份回答后重新选择。');
+    const picked=seen[0];
+    const lead='以前讨论中作者说的话，只补了第'+picked.round+'轮搭档当时的回答。相邻两轮未必说的是同一件事。旧设想可能已经过时，一时的喜欢不代表定下。';
+    const history=parts.map(p=>p.index===picked.index ? p.text+'\n搭档当时答　'+picked.reply : p.text).join('\n\n');
+    const text=[boundaries.text,lead+'\n'+history].filter(Boolean).join('\n\n');
+    if (text.length>16400) throw Error('这份回答放不下。先去掉它，作者后来说的话不会被挤掉。');
+    return {...boundaries,omitted,shortened:parts.length-1,text,recalledRound:picked.round};
+  }
   return {
     ...boundaries, omitted, shortened:rows.length-omitted,
-    text:[boundaries.text,history && lead+'\n'+history].filter(Boolean).join('\n\n'),
+    text:[boundaries.text,remarks.history && authorLead+'\n'+remarks.history].filter(Boolean).join('\n\n'),
   };
 }
 

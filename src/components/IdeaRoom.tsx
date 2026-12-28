@@ -14,7 +14,7 @@ import { TryIdea } from './TryIdea';
 import { ReadBesideIdea } from './ReadBesideIdea';
 import { PracticeInChapter } from './PracticeInChapter';
 import { practiceInBook, practiceTradeoff, type PracticePair } from '../shared/try-in-chapter';
-import { IdeaPreview } from './IdeaPreview';
+import { IdeaPreview, ReadableWords } from './IdeaPreview';
 import { SelectTalk } from './SelectTalk';
 import { selectedTalk, startChoice, type TalkChoice } from '../shared/selected-talk';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
@@ -22,7 +22,7 @@ import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
 import {
   approaches, ways, ideaPacket, discussionMaterial, defaultScene, planningRequest, isLetter, isPractice, latestDoubt, type Bookmark, type IdeaAction, type Approach, type IdeaMode,
-  type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
+  repliesBefore, type IdeaPacket, type IdeaScope, type IdeaState, type IdeasApi,
 } from '../shared/ideas';
 import './idea-room.css';
 
@@ -275,6 +275,9 @@ export function IdeaRoom(props: Props) {
   const place = study ? undefined : props.location;
   const moved = place?.kind==='moved' ? place : undefined;
   const next = moved?.next;
+  const priorReply = typeof fromPages==='object';
+  const listening = fromPages==='author' || priorReply;
+  const outgoing = book && page==='talk' ? previewDiscussion(book,input.trim(),fromPages) : undefined;
   return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch || !!beside || !!practice} onClose={onClose}>
     <section className="idea-room">
       <nav className="idea-row" aria-label="这本书的讨论">
@@ -413,7 +416,7 @@ export function IdeaRoom(props: Props) {
             <Choose<Approach> title="这次怎么聊" options={approaches} value={angle} set={angle=>edit({angle})}/>
             {!fromEditor && props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
-            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || (fromPages && !canStartFresh) || !input.trim() || input.length>6000} onClick={()=>void submit({
+            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || (fromPages && !canStartFresh) || !!outgoing?.problem || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
               ...(fromPages && {fromPages}),
               ...(direction ? {direction} : {}),
@@ -426,17 +429,25 @@ export function IdeaRoom(props: Props) {
           {(fromPages || (canStartFresh && book.turns.length>0)) && <div className="idea-row">
             <button type="button" aria-pressed={!!fromPages}
               onClick={()=>edit({fromPages:fromPages?undefined:true})}>{fromPages?'恢复旧讨论':'从正文重新想'}</button>
-            {fromPages && <label><input type="checkbox" aria-label="也听听我说过的话" checked={fromPages==='author'}
+            {fromPages && <label><input type="checkbox" aria-label="也听听我说过的话" checked={listening}
               onChange={e=>edit({fromPages:e.target.checked?'author':true})}/>也听听我说过的话</label>}
-            <small>{fromPages==='author'
-              ? '这回加上你在普通讨论里的发言，可能提过旧主意。保留可用的“已定”和“这条不走”标记。搭档的旧答和摘记不另附。'
+            {priorReply && <button type="button" onClick={()=>edit({fromPages:'author'})}>不带这份回答</button>}
+            <small>{priorReply
+              ? outgoing?.recalledRound && '这回听你说过的话，另带第'+outgoing.recalledRound+'轮搭档的回答。其他旧答和摘记不另附。'
+              : fromPages==='author'
+              ? '只加上你在普通讨论里的发言，保留可用的“已定”和“这条不走”标记。下方搜一句你的话，可以补上前一轮搭档的回答。'
               : fromPages?'本轮不带旧讨论，只带你的问题、选读正文和可用的“已定”“这条不走”标记。下次正常接着聊。':'想听一个没看过旧设想的回答？'}</small>
             {fromPages && !canStartFresh && <small role="status">请先选好正文，不带其他走法或试笔。也可以恢复旧讨论。</small>}
           </div>}
           <small>一次发送用一次 Codex 请求。可在下方核对随问题带上的讨论和标记。{direction ? '另附这条走法。' : ''}{pages.length ? '另附这次选读的正文。' : ''}不会自行查书或修改正文。</small>
+          {outgoing?.problem && <small role="alert">{outgoing.problem}</small>}
           <IdeaPreview title="核对这次带的讨论和标记"
             hint={'Codex CLI · '+(model || '默认模型')+' · '+(effort==='high'?'深入':'适中')+'。本轮输入、另选的走法和正文请在各自位置核对。'}
-            {...previewDiscussion(book,input.trim(),fromPages)}/>
+            text={outgoing?.text || ''} empty={outgoing?.problem || '这次没有附上旧讨论或标记。'}
+            omitted={outgoing?.omitted} shortened={outgoing?.shortened}
+            recall={fromPages!=='author' || outgoing?.problem ? undefined : term=>
+              <EarlierReply key={term} book={book} term={term} question={input.trim()}
+                pick={reply=>edit({fromPages:{revision:book.revision,reply}})}/>}/>
         </fieldset>
       </>}
       {book && page==='notes' && <div className="idea-log"><fieldset disabled={active}>
@@ -532,9 +543,28 @@ export function IdeaRoom(props: Props) {
   </Modal>;
 }
 
+function EarlierReply({book,term,question,pick}:{book:IdeaState;term:string;question:string;pick(id:string):void}) {
+  const [limit,more]=useState(3);
+  const found=repliesBefore(book,question,term).reverse();
+  if (!found.length) return null;
+  return <div className="idea-recall">
+    <small>你说这句话以前，搭档刚答了什么？两轮可能说的是不同事。这里只在本机看。</small>
+    {found.slice(0,limit).map(row=><details key={row.id}>
+      <summary>第{row.round}轮　{row.reply.slice(0,46)}{row.reply.length>46?'…':''}</summary>
+      <div tabIndex={0} className="idea-earlier"><ReadableWords text={row.reply}/></div>
+      <div className="idea-response"><ReadableWords text={row.reaction}/></div>
+      <button type="button" onClick={()=>pick(row.id)}>带上第{row.round}轮的回答</button>
+    </details>)}
+    {found.length>limit && <button type="button" onClick={()=>more(limit+6)}>再往前看</button>}
+  </div>;
+}
+
 function previewDiscussion(book: IdeaState, question: string, fromPages?: QuestionDraft['fromPages']) {
   try {
-    const p=discussionMaterial(book,question,fromPages);
-    return { text: p.text, empty:'这次没有附上旧讨论或标记。', omitted:p.omitted, shortened:p.shortened };
-  } catch(e) { return { text:'', empty:errorMessage(e) }; }
+    const {text,omitted,shortened,recalledRound}=discussionMaterial(book,question,fromPages);
+    return {text,omitted,shortened,recalledRound,empty:'这次没有附上旧讨论或标记。',problem:''};
+  } catch(e) {
+    const problem=errorMessage(e);
+    return {text:'',empty:problem,problem,omitted:undefined,shortened:undefined,recalledRound:undefined};
+  }
 }

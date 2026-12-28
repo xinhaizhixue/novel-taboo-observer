@@ -29,7 +29,7 @@ export function discussionWindow(rows: Exchange[], budget: number, question: str
   const join = ({author, note}: Exchange) => note ? author + '\n' + note : author;
   const full = rows.map(join);
   if (full.reduce((n, s) => n + s.length + 2, -2) <= budget)
-    return { history: full.join('\n\n'), omitted: 0, shortened: 0 };
+    return { history: full.join('\n\n'), omitted: 0, shortened: 0, parts: full.map((text,index)=>({index,text})) };
 
   const reverse = rows.map((_, i) => i).reverse();
   const last = rows.length - 1;
@@ -69,11 +69,11 @@ export function discussionWindow(rows: Exchange[], budget: number, question: str
 
   const included = [...kept.keys()].sort((a,b) => a-b);
   let shortened = 0;
-  const history = included.map((index, i) => {
+  const parts = included.map((index, i) => {
     const text = kept.get(index)!;
     if (text !== full[index]) shortened++;
     const missing = i && index > included[i-1] + 1;
-    return (missing ? gap + '\n' : '') + text;
-  }).join('\n\n');
-  return { history, omitted: rows.length - included.length, shortened };
+    return {index, text:(missing ? gap + '\n' : '') + text};
+  });
+  return { history:parts.map(p=>p.text).join('\n\n'), omitted: rows.length - included.length, shortened, parts };
 }
