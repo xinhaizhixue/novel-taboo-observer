@@ -22,8 +22,11 @@ export function dialogueGaps(row: Checks, content: string) {
       continue;
     }
     const cue = text(check.priorEvidence);
-    if ((cue || check.basis === 'prior-text') && (!cue || !content.slice(0, position).includes(cue)))
-      issues.push('对白没有可核实的前文依据 ' + line);
+    if ((cue || check.basis === 'prior-text') && (!cue || !content.slice(0, position).includes(cue))) {
+      const reason = !cue ? '读者没有附上引句' : content.includes(cue)
+        ? '所引原文不在这句之前' : '在本章找不到逐字相同的引句';
+      issues.push('对白的前文依据待核对「' + line + '」' + reason + '。请重新精读，无须因此改写台词。');
+    }
     if (
       ['later-text', 'unclear'].includes(check.basis) &&
       !(row.frictions ?? []).some((item) => text(item?.quote).includes(line))

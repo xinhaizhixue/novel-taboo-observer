@@ -45,7 +45,13 @@ describe('稿件与审阅读取边界', () => {
     expect(coldReadingGaps(reading,[source]).join('')).toContain('对白');
     const check = {quote:'拿走。',intendedAction:'拿走钥匙',basis:'prior-text',priorEvidence:'他开了门。'};
     reading.readings[0].dialogueChecks=[check];
-    expect(coldReadingGaps(reading,[source]).join('')).toContain('前文');
+    expect(coldReadingGaps(reading,[source]).join('')).toContain('所引原文不在这句之前');
+    check.priorEvidence = '';
+    expect(coldReadingGaps(reading,[source]).join('')).toContain('没有附上引句');
+    check.priorEvidence = '钥匙在桌边。';
+    const issue = coldReadingGaps(reading,[source]).join('');
+    expect(issue).toContain('找不到逐字相同');
+    expect(issue).not.toContain(check.priorEvidence);
     check.priorEvidence = '她指着钥匙。';
     expect(coldReadingGaps(reading,[source])).toEqual([]);
   });

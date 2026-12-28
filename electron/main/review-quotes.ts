@@ -11,13 +11,17 @@ export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapsho
     const filePath = typeof row.filePath === 'string' ? row.filePath : inheritedPath;
     const result = Object.fromEntries(Object.entries(row).map(([key, item]) => [key, walk(item, filePath)]));
     const source = sources.find((item) => item.filePath === filePath);
-    if (source && typeof row.quote === 'string' && row.quote.trim() && !source.content.includes(row.quote)) {
+    if (!source || typeof row.quote !== 'string') return result;
+    const fields = phase === 'reading' && row.basis === 'prior-text' ? ['quote', 'priorEvidence'] : ['quote'];
+    for (const field of fields) {
+      const original = row[field];
+      if (typeof original !== 'string' || !original.trim() || source.content.includes(original)) continue;
       for (const [open, close] of pairs) {
-        if (!row.quote.startsWith(open) || !row.quote.endsWith(close)) continue;
-        const inner = row.quote.slice(open.length, -close.length);
+        if (!original.startsWith(open) || !original.endsWith(close)) continue;
+        const inner = original.slice(open.length, -close.length);
         if (!inner.trim() || !source.content.includes(inner)) continue;
-        result.quote = inner;
-        normalizations.push({ filePath: source.filePath, originalQuote: row.quote, quote: inner, phase });
+        result[field] = inner;
+        normalizations.push({ filePath: source.filePath, originalQuote: original, quote: inner, phase });
         break;
       }
     }
