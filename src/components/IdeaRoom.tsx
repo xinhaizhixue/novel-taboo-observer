@@ -492,10 +492,10 @@ export function IdeaRoom(props: Props) {
         }}/>}
     {book && pin && <QuoteEditor turn={book.turns.find(t=>t.id===pin.turn)!} source={pin} problem={problem} pending={busy}
       submit={submit} close={()=>{mark(undefined);fail('');}}/>}
-    {book && branch && <TryIdea book={book} pin={branch} cancel={()=>tryPin('')}
-      send={(author,angle)=>{
+    {book && branch && <TryIdea book={book} pin={branch} shelf={props.shelf} cancel={()=>tryPin('')}
+      send={(author,angle,selected)=>{
         tryPin('');view('talk');
-        void submit({type:'ask',author,angle,model,effort,tryPin:branch})
+        void submit({type:'ask',author,angle,model,effort,tryPin:branch,...(selected && {pages:selected})})
           .then(ok=>{if(!ok)recoverTry(author);});
       }}/>}
   </Modal>;

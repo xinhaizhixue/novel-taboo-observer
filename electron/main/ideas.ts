@@ -193,8 +193,8 @@ export class IdeaStore {
           if (a.type==='ask' && fresh && (!a.pages?.length || a.tryPin || a.direction || a.angle==='learn'))
             throw Error('请选好正文，不带其他走法或试笔，才能从正文重新想。');
           const aside = a.type === 'ask' && a.tryPin ? tryOneIdea(book, a.tryPin) : undefined;
-          if (aside && a.type === 'ask' && (a.pages || a.direction))
-            throw Error('单独推演只看标记，不再附带正文或其他走法。');
+          if (aside && a.type === 'ask' && (a.direction || (a.pages && a.angle==='learn')))
+            throw Error('单独推演时不能带其他走法。想对照正文练笔，请回到讨论。');
           const pages = await resolvePages(a.type === 'listen' ? [a.page] : a.type === 'ask' ? a.pages ?? [] : [], read);
           const lines = a.type === 'crossread' ? await readLines(a.excerpts,read) : undefined;
           const route = a.type === 'ask' ? a.direction : undefined;
@@ -236,7 +236,8 @@ export class IdeaStore {
                 version: free ? (fresh ? freePagesVersion : freeTalkVersion) :
                   doubt?.basis === 'path' ? pathCheckVersion : doubt ? probeVersion :
                   lines ? 'story-excerpts-2' : letter ? letterVersion : practice ? practiceVersion :
-                  fresh ? fromPagesVersion : aside ? 'story-alternative-2' : route ? 'story-route-2' : pages.length ? 'story-talk-pages-4' : ideaVersion,
+                  fresh ? fromPagesVersion : aside ? (pages.length ? 'story-alternative-pages-1' : 'story-alternative-2') :
+                  route ? 'story-route-2' : pages.length ? 'story-talk-pages-4' : ideaVersion,
                 schema: free ? undefined : letter?.schema ?? practice?.schema ?? ideaSchema, prompt,
               },
               raw => {

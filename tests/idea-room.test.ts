@@ -494,7 +494,7 @@ it('只试一个可能，已定和拒绝仍在。尝试不回流，除非亲自�
   const before=ideaPacket(b,'traces',false).text;
   for (const tryPin of [b.pins[2].id,b.pins[4].id,'pin-'+randomUUID()])
     await expect(store.change(one,b.revision,{...test,tryPin})).rejects.toThrow('标记');
-  await expect(store.change(one,b.revision,{...test,pages:[{path:'manuscript/一.md',hash:one}]})).rejects.toThrow('单独');
+  await expect(store.change(one,b.revision,{...test,pages:[{path:'manuscript/一.md',hash:one}]})).rejects.toThrow('当前作品');
   await expect(store.change(two,'',test)).rejects.toThrow('标记');
   expect(calls).toHaveLength(1);
   reply=JSON.stringify({reply:'他请了邻居代领。是谁去找的邻居？',clues:[]});
@@ -517,6 +517,32 @@ it('只试一个可能，已定和拒绝仍在。尝试不回流，除非亲自�
   b=await store.change(one,b.revision,{type:'remove',id:b.pins[0].id});
   expect((await store.read(one)).turns.at(-1)?.answer?.reply).toContain('邻居代领');
   expect(calls).toHaveLength(2);
+});
+
+it('单独推演对照选读版本，前后均不混进普通问题，拒绝改过的页和其他聊法',async()=>{
+  let answer=json;
+  const {store,calls,base,adapter}=await fixture(async()=>answer);
+  let book=await store.change(one,'',ask);
+  book=await store.change(one,book.revision,{type:'mark',pin:mark(book.turns[0],{})});
+  const before=ideaPacket(book,'traces',false).text;
+  const path='manuscript/第3章.md',content='# 不带章题\n\n门口的钥匙让他收走了。<!--页内批注-->',hash=hashText(content);
+  const read=async()=>({path,hash,content});
+  const req={...ask,angle:'doubt',author:'这条站得住吗？',tryPin:book.pins[0].id,pages:[{path,hash}]};
+  for(const extra of [{angle:'learn'},{angle:'free'},{fromPages:true},{pages:[{path,hash:two}]}])
+    await expect(store.change(one,book.revision,{...req,...extra},read)).rejects.toThrow(/单独推演|已变化|从正文重新想/);
+  expect(calls).toHaveLength(1);
+  answer=JSON.stringify({reply:'改在柜台旁边等。',clues:[]});
+  await store.change(one,book.revision,req,read);
+  const again=await new IdeaStore(base,adapter).read(one);
+  expect(again.turns[1]).toMatchObject({aside:{pinId:req.tryPin},pages:[{path,hash,characters:'门口的钥匙让他收走了。'.length}],
+    receipt:{promptVersion:'story-alternative-pages-1',state:'completed'}});
+  expect(calls[1].prompt).toContain('选读正文 · 第3章\n门口的钥匙让他收走了。');
+  for(const text of ['街角那把伞','留着悬念',req.author]) expect(calls[1].prompt).toContain(text);
+  expect(calls[1].prompt).not.toMatch(/不带章题|页内批注|一开始只有|店员也要/);
+  expect(ideaPacket(again,'traces',false).text).toEqual(before);
+  expect(ideaPacket(again,'traces',true).text).not.toMatch(/柜台|钥匙|站得住/);
+  await store.change(one,again.revision,ask);
+  expect(calls[2].prompt).not.toMatch(/柜台|钥匙|站得住/);
 });
 
 it('只拿眼前一条走法试中段，逐字核对再发送，旧方案不会在下次谈话或写作时当成作者的话', async()=>{

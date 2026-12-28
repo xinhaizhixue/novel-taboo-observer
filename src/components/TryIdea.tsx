@@ -5,6 +5,8 @@ import { Choose } from './IdeaNotes';
 import { Modal } from './Modal';
 import { Disclosure } from './Disclosure';
 import { Select } from './Select';
+import { IdeaPages, type DiscussionShelf } from './IdeaPages';
+import type { IdeaPage, IdeaReference } from '../shared/idea-pages';
 
 function EarlierQuestion({book, question, insert}: {
   book: IdeaBook; question: string; insert(text:string):void;
@@ -37,21 +39,27 @@ function EarlierQuestion({book, question, insert}: {
   </Disclosure>;
 }
 
-export function TryIdea({ book, pin, cancel, send }: {
+export function TryIdea({ book, pin, shelf, cancel, send }: {
   book: IdeaBook;
   pin: string;
+  shelf?: DiscussionShelf;
   cancel(): void;
-  send(question: string, angle: IdeaAngle): void;
+  send(question: string, angle: IdeaAngle, pages?: IdeaReference[]): void;
 }) {
   const [question, type] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const [angle, select] = useState<IdeaAngle>('doubt');
+  // A pending selection in the main conversation belongs to that question.
+  const [pages, pick] = useState<IdeaPage[]>([]);
+  const [loading, wait] = useState(false);
+  const stale = pages.some(p=>!shelf?.chapters.includes(p.path) || p.path===shelf.unsaved);
+  const practice = angle==='learn' && !!pages.length;
   let material = '', error = '';
   try { material = tryOneIdea(book, pin).text; }
   catch (e) { error = errorMessage(e); }
   return <Modal title="单独试试这条想法" onClose={cancel}>
     <fieldset className="idea-quote">
-      <p>只用这条标记及已定、明确不走的路。最初的想法也可能没带上。单次要求、写作页和选读的章节都不带。</p>
+      <p>带这条标记及已定、明确不走的路。不带其他讨论、单次要求和外面选好的章节。</p>
       {error ? <p role="alert">{error}</p> :
         <div className="idea-material">{material}</div>}
       {!error && <EarlierQuestion book={book} question={question} insert={s=>{
@@ -67,11 +75,20 @@ export function TryIdea({ book, pin, cancel, send }: {
         field.current?.focus();
       }}>我说不清哪里别扭，帮我开个头</button>}
       <Choose<IdeaAngle> title="单独怎么试" options={angles} value={angle} set={select}/>
+      {!error && shelf && (!!pages.length || (!!shelf.chapters.length && angle!=='learn')) &&
+        <Disclosure keepMounted label={pages.length ? '对照正文 · 已选 '+pages.length+' 章' : '选几章正文对照着想'}>
+          <fieldset disabled={loading}>
+            <IdeaPages shelf={shelf} pages={pages} select={pick} wait={wait} question={question}/>
+          </fieldset>
+        </Disclosure>}
+      {stale && <p role="alert">选中的章节未保存或已移走，请先移除。</p>}
+      {practice && <p role="alert">对照正文练笔请回到讨论。也可以换种聊法或移除选读。</p>}
       <p>单独用一次请求。问答留在讨论里，之后只带你亲自标记的字句。</p>
       <div className="idea-row">
         <button onClick={cancel}>取消</button>
-        <button className="primary" disabled={!!error || !question.trim()}
-          onClick={() => send(question, angle)}>只试这条</button>
+        <button className="primary" disabled={!!error || !question.trim() || loading || stale || practice}
+          onClick={() => pages.length ? send(question,angle,pages.map(({path,hash})=>({path,hash}))) :
+            send(question,angle)}>{pages.length ? '对照 '+pages.length+' 章试这条' : '只试这条'}</button>
       </div>
     </fieldset>
   </Modal>;

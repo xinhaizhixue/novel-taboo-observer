@@ -740,6 +740,38 @@ it('单独试一条标记，预览先于发送，不夹带或清空常规输入'
   expect(value()).toBe('我还没想好说什么');
 });
 
+it('单独试试临时选读，不挪用外面的选读，折起后仍看得到这轮要带几章',async()=>{
+  const {props,api}=fixture();
+  const chapters=[1,2].map(n=>'manuscript/第'+n+'章.md');
+  const read=vi.fn(async(path:string)=>({path,hash:String(chapters.indexOf(path)).repeat(64),
+    content:'# 标题\n\n原来这本书还有下卷。<!--旁注-->'}));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters,read}}/>));
+  await put(room,'先聊第一句');
+  await click('发给搭档');
+  await click('标记搭档原话');
+  await click('保存标记');
+  await put(room,'另一个问题');
+  await chooseForQuestion('给搭档读本部正文','第2章');
+  await click('标记和线索');
+  await click('单独试试');
+  await put('.idea-quote textarea','他会去吗？');
+  await click('选几章正文对照着想');
+  expect(read).toHaveBeenCalledTimes(1);
+  await click('连选几章');
+  await click('选入 2 章');
+  expect(document.body.textContent).not.toContain('旁注');
+  await act(async()=>document.querySelector<HTMLButtonElement>('.idea-quote [aria-label="移除选读 第2章"]')!.click());
+  await click('对照正文 · 已选 1 章');
+  expect(api.change).toHaveBeenCalledTimes(2);
+  await click('对照 1 章试这条');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,'later',{
+    type:'ask',tryPin:'p1',author:'他会去吗？',angle:'doubt',model:'model',effort:'high',
+    pages:[{path:chapters[0],hash:'0'.repeat(64)}],
+  });
+  expect(value()).toBe('另一个问题');
+  expect(document.querySelector('[aria-label="移除选读 第2章"]')).not.toBeNull();
+});
+
 it('单独试试能从我说过的话补前情，先看后选，仍能改回去',async()=>{
   const book=remembered(), send=vi.fn();
   book.turns[0].author='只有开着灯才能进站。我还没想好收尾。';
