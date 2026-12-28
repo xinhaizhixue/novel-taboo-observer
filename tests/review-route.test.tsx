@@ -534,6 +534,21 @@ it('初读中有依据和读者设想分开显示，旧报告不冒称已区分�
   expect(group.textContent).not.toContain('读时推想');
 });
 
+it('对白与跨章依据分别定位，读者返回顺序不改变依据的章名', async () => {
+  const report = readingFixture([first, second]);
+  report.coldReading!.readings.reverse()[0].dialogueChecks = [
+    {quote:'拿走。', intendedAction:'搬走行李', basis:'previous-chapter', priorEvidence:'她把箱子推过来。'},
+  ];
+  await act(async () => root.render(<ReviewEvidence report={report} onOpen={vi.fn()} onTrace={trace} />));
+  const group = container.querySelector('.review-scene-map')!;
+  await act(async () => group.querySelector('button')!.click());
+  const locate = (key: string) => group.querySelector<HTMLButtonElement>('[data-evidence="'+key+'"] button')!;
+  await act(async () => locate('dialogue-0-0').click());
+  expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({filePath:second, quote:'拿走。'}));
+  await act(async () => locate('cue-0-0').click());
+  expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({filePath:first, quote:'她把箱子推过来。'}));
+});
+
 it('按同章同句对看初读和复核，保留正文、复核和旁证的原始返回位置', async () => {
   const report = readingFixture([first, second]);
   const quote = '往哪儿去？';

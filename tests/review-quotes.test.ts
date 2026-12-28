@@ -8,6 +8,14 @@ const sources = [
 ];
 
 describe('审阅引用的展示引号', () => {
+  it('跨章引句只按前一份已读原文剥展示引号，变动记在真正引用的章上', () => {
+    const check = {filePath:sources[1].filePath,quote:'院里的灯灭了。',basis:'previous-chapter',priorEvidence:'“他推开了门。”'};
+    const parsed = normalizeReviewQuotes(check, sources, 'reading');
+    expect(parsed.value.priorEvidence).toBe('他推开了门。');
+    expect(parsed.normalizations.map(item => item.filePath)).toEqual([sources[0].filePath]);
+    expect(normalizeReviewQuotes({...check,priorEvidence:'“灯灭了”'}, sources, 'reading').normalizations).toEqual([]);
+    expect(normalizeReviewQuotes(check,[{...sources[0],referenceOnly:true},sources[1]],'reading').normalizations).toEqual([]);
+  });
   it('前文引句仅去掉成对的展示引号，仍须在同一份正文中先于这句出现', () => {
     const source = {filePath:'此章',content:'她朝架子上的碗努努嘴。\n“给我。”\n他把碗递了过去。'};
     function check(priorEvidence: string) {

@@ -1,7 +1,7 @@
 import { useFileNames, type PathLabel } from '../lib/file-names';
-import type { SpeechReference } from '../shared/dialogue';
+import { previousReading, type SpeechReference } from '../shared/dialogue';
 import { Disclosure } from './Disclosure';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { readingQuestions } from '../lib/reading-questions';
 import type { ReviewEvidence as Evidence, ReviewReport } from '../shared/types';
 import { REVIEW_DIMENSIONS } from '../shared/constants';
@@ -227,16 +227,26 @@ export function ReviewEvidence({
                     </div>
                   ))
                 : ref('reading-' + c, reading)}
-              {reading.dialogueChecks?.map((turn, i, turns) =>
-                ref(
-                  'dialogue-' + c + '-' + i,
-                  { filePath: reading.filePath, quote: turn.quote },
-                  <p>
-                    {turn.intendedAction} {turn.priorEvidence && <small>依据「{turn.priorEvidence}」</small>}
-                  </p>,
-                  { turns, index: i }
-                )
-              )}
+              {reading.dialogueChecks?.map((turn, i, turns) => {
+                const previous = turn.basis === 'previous-chapter' && previousReading(report.sources, reading.filePath);
+                return (
+                  <Fragment key={i}>
+                    {ref(
+                      'dialogue-' + c + '-' + i,
+                      { filePath: reading.filePath, quote: turn.quote },
+                      <p>
+                        {turn.intendedAction} {turn.priorEvidence && (previous
+                          ? <small>依据在联读的上一章</small>
+                          : <small>依据「{turn.priorEvidence}」</small>)}
+                      </p>,
+                      { turns, index: i }
+                    )}
+                    {previous && turn.priorEvidence && ref('cue-' + c + '-' + i, {
+                      filePath: previous.filePath, quote: turn.priorEvidence,
+                    })}
+                  </Fragment>
+                );
+              })}
             </div>
           ))}
         </Disclosure>

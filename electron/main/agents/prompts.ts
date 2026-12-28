@@ -3,6 +3,7 @@ import {writerBrief} from './writer-brief.js';
 import {criteriaFor} from './invocation.js';
 import {readsManuscript,readingInstructions} from './reading.js';
 import { selectSkills } from './capabilities.js';
+import { readsTogether } from '../../../src/shared/dialogue.js';
 import { REVIEW_DIMENSIONS } from '../../../src/shared/constants.js';
 import type { AgentRole, AgentRunRequest, ContextPack, ObserverRunRequest } from '../../../src/shared/types.js';
 import {contextualReading, hasReadingDecision} from './review-instructions.js';
@@ -194,3 +195,9 @@ export const COLD_READING_SCHEMA = {
     } }
   }
 };
+
+const jointReading = structuredClone(COLD_READING_SCHEMA);
+jointReading.properties.readings.items.properties.dialogueChecks.items.properties.basis.enum.push('previous-chapter');
+export function coldReadingSchema(input: ObserverRunRequest) {
+  return readsTogether(input) ? jointReading : COLD_READING_SCHEMA;
+}

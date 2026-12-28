@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { coldReadingPrompt, observerPrompt, observerSchema, OBSERVER_SCHEMA, COLD_READING_SCHEMA } from '../electron/main/agents/prompts';
+import { coldReadingPrompt, coldReadingSchema, observerPrompt, observerSchema, OBSERVER_SCHEMA, COLD_READING_SCHEMA } from '../electron/main/agents/prompts';
 import type { ObserverRunRequest } from '../src/shared/types';
 import { readingFixture } from './reading-fixture';
 const primary = 'manuscript/第二章.md';
@@ -35,6 +35,16 @@ const input: ObserverRunRequest = {
   },
   coldReading: readingFixture([primary], 'H1', '她收好伞。').coldReading,
 };
+it('只有联读多个正文时才提供跨章对白依据，单读带参考章仍按原范围阅读', () => {
+  const group: ObserverRunRequest = {...input, bundle:{...input.bundle!, scope:'sequence', sources:[{...prior,referenceOnly:false},main]}};
+  const bases = (request: ObserverRunRequest) =>
+    coldReadingSchema(request).properties.readings.items.properties.dialogueChecks.items.properties.basis.enum;
+  expect(bases(group)).toContain('previous-chapter');
+  expect(bases(input)).not.toContain('previous-chapter');
+  expect(coldReadingPrompt(group)).toMatch(/本章.*prior-text.*上一章.*previous-chapter/);
+  expect(coldReadingPrompt(input)).not.toContain('previous-chapter');
+  expect(readingVersion(group)).not.toBe(readingVersion(input));
+});
 it('首遍保持读者视角，二遍按真实任务加载模块，不给日常场景附加账本或复查规则', () => {
   const first = coldReadingPrompt({ ...input, question: '作者问伞', writingRequirements: '兑现雨伞线索' });
   expect(first).toContain('她收好伞。');

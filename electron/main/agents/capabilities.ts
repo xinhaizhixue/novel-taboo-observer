@@ -1,4 +1,5 @@
 import { readsManuscript, readingDepthFor } from '../../../src/shared/reading-ref.js';
+import { readsTogether } from '../../../src/shared/dialogue.js';
 import { sampleOpenings } from '../../../src/shared/intent-choice.js';
 import { currentWritingIntent } from '../../../src/shared/ideas.js';
 import { variantOf } from './writer-variant.js';
@@ -33,6 +34,7 @@ export function readingVersion(
     (input.writingRequirements ? 2 : 0) +
     (input.recheckTargets?.length ? 1 : 0);
   const carrying = input.recheckTargets?.some((row) => row.sameDraft);
+  if (readsTogether(input)) return '2026.12.28.' + (64 + variant + (carrying ? 32 : 0));
   if (input.earlierReference || carrying)
     return '2026.12.28.' + (variant + (input.earlierReference ? 16 : 0) + (carrying ? 32 : 0));
   // Only the second reading of a linked delivery now includes manuscript counts.

@@ -1,3 +1,19 @@
+import { compareNaturalPath } from './natural-sort.js';
+import type { ObserverRunRequest } from './types.js';
+
+export function readsTogether(input: Pick<ObserverRunRequest, 'bundle'>) {
+  return (input.bundle?.sources.filter(row => !row.referenceOnly).length ?? 0) > 1;
+}
+
+/** Use the reading order of the supplied manuscript, never the order of the reply. */
+export function previousReading<T extends {filePath: string; referenceOnly?: boolean}>(
+  sources: readonly T[], filePath: string
+) {
+  const chapters = sources.filter(row => !row.referenceOnly);
+  const previous = chapters[chapters.findIndex(row => row.filePath === filePath) - 1];
+  return previous && compareNaturalPath(previous.filePath, filePath) < 0 ? previous : undefined;
+}
+
 export type SpeechReference = { turns: readonly { quote: string }[]; index: number };
 const body = (line: string) => line.match(/^[“「『"]([^\r\n“”「」『』"]+)[”」』"]$/u)?.[1]?.trim() || line;
 type Span = { start: number; literal: string };

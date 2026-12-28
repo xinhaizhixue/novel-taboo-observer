@@ -39,7 +39,7 @@ import { SerialQueue, hashText, now, writeJson } from '../utils.js';
 import type { AdapterRunOptions, AgentAdapter } from './adapter.js';
 import { ClaudeAdapter } from './claude.js';
 import { CodexAdapter } from './codex.js';
-import { COLD_READING_SCHEMA, coldReadingPrompt, observerPrompt, observerSchema, taskPrompt } from './prompts.js';
+import { coldReadingSchema, coldReadingPrompt, observerPrompt, observerSchema, taskPrompt } from './prompts.js';
 
 import { compareNaturalPath } from '../../../src/shared/natural-sort.js';
 import { SelectedSourceError } from '../context.js';
@@ -426,7 +426,7 @@ export class AgentHub {
     startingFiles=runtime;
     const {directory}=runtime;
     const twoPass=observer&&!spot&&!observer.reuseReadingId;
-    const paths=twoPass ? await runtime.prepare(COLD_READING_SCHEMA,true) : await runtime.prepare(schema);
+    const paths=twoPass ? await runtime.prepare(coldReadingSchema(observer),true) : await runtime.prepare(schema);
     if (switched()) throw new Error(interrupted);
     launch.check();
     try {

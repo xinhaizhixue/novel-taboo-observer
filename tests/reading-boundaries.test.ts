@@ -55,6 +55,33 @@ describe('稿件与审阅读取边界', () => {
     check.priorEvidence = '她指着钥匙。';
     expect(coldReadingGaps(reading,[source])).toEqual([]);
   });
+  it('联读开篇的依据限于明示的上一份已读正文，不能倒查以后、借旁证或把同章依据偷偷改作跨章', () => {
+    const before = snapshot('她把行李箱推过来。<!--没收门票-->');
+    const after = snapshot('“拿走。”\n他抬起箱子。', '第二章');
+    const next = snapshot('屋里还有一只木箱。', '第三章');
+    const turn = { quote: '拿走。', intendedAction: '搬箱子', basis: 'previous-chapter', priorEvidence: '行李箱' };
+    const check = (...sources: AnalysisSnapshot[]) => {
+      const readings = sources.filter(s => !s.referenceOnly).map(source => {
+        const [row] = readingFixture([source.filePath], 'h', source.content.split(/[<\n]/)[0]).coldReading!.readings;
+        if (source === after) row.dialogueChecks = [turn];
+        return row;
+      });
+      return coldReadingGaps({readings: readings.reverse()}, sources);
+    };
+    expect(check(before, after, next)).toEqual([]);
+    expect(check(after)).toHaveLength(1);
+    expect(check({...before, referenceOnly:true}, after)).toHaveLength(1);
+    for (const cue of ['没收门票', '行旅箱', '他抬起', '一只木箱', '']) {
+      turn.priorEvidence = cue;
+      expect(check(before, after, next).join()).toContain('上一章');
+    }
+    turn.priorEvidence = '一只木箱';
+    expect(check(next, after)).toHaveLength(1);
+    turn.priorEvidence = '行李箱';
+    expect(check(before, {...next,filePath:'manuscript/第一章续.md'}, after)).toHaveLength(1);
+    turn.basis = 'prior-text';
+    expect(check(before, after).join()).toContain('本章');
+  });
   it('同一交付的旧无意见结论不能消除更新报告的问题', () => {
     const base:ReviewReport = {...readingFixture(['a'],'1'),id:'first',createdAt:'2026-12-01',sourceWriterTaskId:'write'};
     expect(writerReviewOutcome('write',['a'],[base]).complete).toBe(true);

@@ -1,7 +1,8 @@
 import type { AnalysisSnapshot, ReviewQuoteNormalization } from '../../src/shared/types.js';
+import { previousReading } from '../../src/shared/dialogue.js';
 
 /** Strip presentation delimiters only when the inner text is an exact source substring. */
-export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapshot, 'filePath' | 'content'>[], phase: ReviewQuoteNormalization['phase']) {
+export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapshot, 'filePath' | 'content' | 'referenceOnly'>[], phase: ReviewQuoteNormalization['phase']) {
   const normalizations: ReviewQuoteNormalization[] = [];
   const pairs = [['“', '”'], ['‘', '’'], ['"', '"'], ["'", "'"]];
   const walk = (node: unknown, inheritedPath?: string): unknown => {
@@ -12,16 +13,21 @@ export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapsho
     const result = Object.fromEntries(Object.entries(row).map(([key, item]) => [key, walk(item, filePath)]));
     const source = sources.find((item) => item.filePath === filePath);
     if (!source || typeof row.quote !== 'string') return result;
-    const fields = phase === 'reading' && row.basis === 'prior-text' ? ['quote', 'priorEvidence'] : ['quote'];
-    for (const field of fields) {
+    const fields = new Map([['quote', source]]);
+    if (phase === 'reading' && row.basis === 'prior-text') fields.set('priorEvidence', source);
+    if (phase === 'reading' && row.basis === 'previous-chapter') {
+      const previous = previousReading(sources, source.filePath);
+      if (previous) fields.set('priorEvidence', previous);
+    }
+    for (const [field, chapter] of fields) {
       const original = row[field];
-      if (typeof original !== 'string' || !original.trim() || source.content.includes(original)) continue;
+      if (typeof original !== 'string' || !original.trim() || chapter.content.includes(original)) continue;
       for (const [open, close] of pairs) {
         if (!original.startsWith(open) || !original.endsWith(close)) continue;
         const inner = original.slice(open.length, -close.length);
-        if (!inner.trim() || !source.content.includes(inner)) continue;
+        if (!inner.trim() || !chapter.content.includes(inner)) continue;
         result[field] = inner;
-        normalizations.push({ filePath: source.filePath, originalQuote: original, quote: inner, phase });
+        normalizations.push({ filePath: chapter.filePath, originalQuote: original, quote: inner, phase });
         break;
       }
     }

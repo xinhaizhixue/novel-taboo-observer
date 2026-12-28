@@ -6,6 +6,7 @@ import { hasDraftedChapter, visibleQuote } from '../../src/shared/manuscript.js'
 import { bindReadingChoices, type ReadingChoices } from './reading-choice.js';
 import { coldDecisions, resolutionGaps } from './cold-resolutions.js';
 import { dialogueGaps } from './review-dialogue.js';
+import { previousReading } from '../../src/shared/dialogue.js';
 export { writerReviewOutcome } from '../../src/shared/review-state.js';
 import { continuousGroup, fitWindow, REVIEW_BUDGET } from '../../src/shared/review-plan.js';
 import type {
@@ -43,7 +44,8 @@ export function coldReadingGaps(
       gaps.push(`${source.filePath}缺少逐字匹配的初读记录。`);
       continue;
     }
-    gaps.push(...dialogueGaps(row, visible));
+    const previous = previousReading(sources, source.filePath);
+    gaps.push(...dialogueGaps(row, visible, previous && readingText(previous.content)));
     const minRetell = Math.min(80, Math.max(8, Math.floor(visible.trim().length / 4)));
     if ((row.understanding?.trim().length ?? 0) < minRetell)
       gaps.push(`${source.filePath}只复述了局部，未重述整章行动。`);
