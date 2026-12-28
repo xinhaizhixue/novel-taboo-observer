@@ -64,6 +64,85 @@ const vote = (left: string, right: string, choice = 'left', risk = '') =>
   JSON.stringify({ leftQuote: left, rightQuote: right, reason: '比较', choice, risk });
 const review = JSON.stringify({ revise: true, reading: '测试建议' });
 const opening = '【试写】X 独立开篇\n【要求】写第一章。';
+const nextDay = '【试写】X 继续写\n【要求】作者本轮来意。\n【资料】背景甲\n【前文】最早的原稿。\n【前文】中间的原稿。\n【前文】倒数第二章。\n【前文】最后一章。';
+it('只从相隔的两处各想一次以后，写手有整本前文，通读不见两次试戏', async () => {
+  const { sampleOf, readingPasses } = await import('../src/shared/study-reading');
+  const { batchPlan } = await import('../src/shared/study-batches');
+  const { calls, launch, service } = await fixture(n => ['想法甲。','想法乙。','另一条路。',review][n-1], nextDay);
+  expect(batchPlan((await service.state()).book!, 'twoFutures', 'mock', 'medium').maximum).toBe(8);
+  const a = await launch('twoFutures');
+  expect(a.state,a.problem).toBe('completed');
+  expect(calls).toHaveLength(4);
+  const [early,late,draft,check] = calls.map(c => c.prompt);
+  expect(early).toContain('最早的原稿。');
+  expect(early).not.toMatch(/倒数第二章|最后一章|中间的原稿|背景甲|作者本轮来意/);
+  expect(late).toContain('倒数第二章。');
+  expect(late).toContain('最后一章。');
+  expect(late).not.toMatch(/想法甲|最早的原稿|中间的原稿|背景甲|作者本轮来意/);
+  for (const phrase of ['作者本轮来意','最早的原稿','中间的原稿','倒数第二章','最后一章','背景甲']) {
+    expect(draft).toContain(phrase);
+    expect(check).toContain(phrase);
+  }
+  for (const phrase of ['想法甲','想法乙']) {
+    expect(draft).toContain(phrase);
+    expect(check).not.toContain(phrase);
+  }
+  expect(check).toContain('另一条路。');
+  const item = (await service.state()).book!.items[0];
+  expect(sampleOf(item,'twoFutures')?.text).toBe('另一条路。');
+  expect(item.attempts[0].steps.at(-1)?.reviewedHash).toBe(a.finalHash);
+  for (const k of ['futureMain','futureFirst','futureNative'] as const) expect(readingPasses(k)).toBe(2);
+  const trial = item.attempts[0].steps[1];
+  trial.explanation='偷换';
+  expect(sampleOf(item,'twoFutures')).toBeUndefined();
+  await expect(launch('twoFutures',true)).rejects.toThrow('重抽');
+});
+it('没有三个不重叠的章节、要求修改旧稿时，不能自动找另一场戏',async()=>{
+  for (const text of [opening,nextDay.split('【前文】倒数')[0],nextDay+'\n【原稿】旧文。',local]){
+    const { calls, launch } = await fixture(()=>'意外调用',text);
+    await expect(launch('twoFutures')).rejects.toThrow('三章');
+    expect(calls).toHaveLength(0);
+  }
+});
+it('后面的试戏失败，不重抽已得的想法，拿到一稿才试读',async()=>{
+  const {sampleOf}=await import('../src/shared/study-reading');
+  const { calls,launch,service } = await fixture(n=>['早年的想法。','','现在的想法。','试写稿。',review][n-1],nextDay);
+  const a=await launch('twoFutures');
+  expect(a.state).toBe('failed');
+  expect(a.finalHash).toBeUndefined();
+  const b=await launch('twoFutures',true);
+  expect(b.state,b.problem).toBe('completed');
+  expect(calls).toHaveLength(5);
+  expect(b.steps[0].inherited).toBe(a.steps[0].task.id);
+  expect(calls[3].prompt).toContain('早年的想法。');
+  expect(calls[3].prompt).toContain('现在的想法。');
+  const item = (await service.state()).book!.items[0];
+  expect(sampleOf(item,'twoFutures')?.text).toBe('试写稿。');
+  item.attempts[0].steps[0].answer='改动过';
+  expect(sampleOf(item,'twoFutures')).toBeUndefined();
+});
+it('两处试想与通用续写的补读、委托、通读相同，通用没有试改则同稿沿用原来的换序两读',async()=>{
+  const {batchPlan}=await import('../src/shared/study-batches');
+  const {pairOf}=await import('../src/shared/study-reading');
+  const long = nextDay+'\n【前文】又一章。'.repeat(6);
+  const search='{"terms":["原稿"],"chapters":[1],"order":"first"}';
+  const keep=JSON.stringify({revise:false,reading:'保留'});
+  const { calls,launch,service }=await fixture(n=>[
+    search,'通用稿。',keep,search,'早年。','后来。','另一稿。',review,
+  ][n-1],long);
+  expect(batchPlan((await service.state()).book!,'twoFutures','mock','medium').maximum).toBe(10);
+  const one=await launch('B');
+  expect(one.state,one.problem).toBe('completed');
+  const two=await launch('twoFutures');
+  expect(two.state,two.problem).toBe('completed');
+  expect(calls[0].prompt).toBe(calls[3].prompt);
+  expect(calls[2].prompt.replace('通用稿。','另一稿。')).toBe(calls[7].prompt);
+  const book=(await service.state()).book!;
+  expect(pairOf(book.items[0],'futureMain')?.map(p=>p.text)).toEqual(['通用稿。','另一稿。']);
+  expect(pairOf(book.items[0],'futureFirst')).toBeUndefined();
+  expect(batchPlan(book,'futureReadings','mock','medium').maximum).toBe(2);
+  expect(batchPlan(book,'futureLetters','mock','medium').maximum).toBe(2);
+});
 it.each([true,false])('互换初稿时只带原始正文，原文相同则修订提示也相同 · %s', async (same) => {
   const {sampleOf, pairOf, crossedSeeds} = await import('../src/shared/study-reading');
   const {batchPlan} = await import('../src/shared/study-batches');

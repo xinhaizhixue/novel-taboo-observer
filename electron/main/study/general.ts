@@ -7,6 +7,7 @@ import { revisionChoice } from '../agents/revision-choice.js';
 import { type StudyContext, studyCopy } from './copies.js';
 import { assignment, permittedWindow, publishProse, rawMaterials, trialProse } from './manuscript.js';
 import { studyTurn } from './turn.js';
+import { futureVersion, tryFutures } from './future-scenes.js';
 
 const version = 'general-1';
 const editorial = z.object({ revise: z.boolean(), reading: z.string().trim().min(1) }).strict();
@@ -47,7 +48,8 @@ export async function generalWriting(ctx: StudyContext) {
     item: { brief },
     signal,
   } = ctx;
-  const full = attempt.method === 'B';
+  const alternatives = attempt.method === 'twoFutures';
+  const full = attempt.method === 'B' || alternatives;
   const lead = await serialStart(ctx);
   const { project, target, readPaths } = await studyCopy(base, brief);
   let extra = '';
@@ -78,13 +80,14 @@ export async function generalWriting(ctx: StudyContext) {
     lookup.step.explanation = extra || '没有要求补充前文。';
   }
   const materials = [rawMaterials(brief, full), extra].filter(Boolean).join('\n\n');
+  const proposal = alternatives ? [await tryFutures(ctx)] : [];
   const first = await studyTurn(
     ctx,
     {
       role: 'writer',
       stage: '初稿',
-      version: lead ? version + '/serial-part-1' : version,
-      prompt: [full ? skilledRequest : '请按要求写中文小说。', materials, lead ? nextPart(lead) : assignment(brief), format].join(
+      version: alternatives ? futureVersion : lead ? version + '/serial-part-1' : version,
+      prompt: [full ? skilledRequest : '请按要求写中文小说。', materials, ...proposal, lead ? nextPart(lead) : assignment(brief), format].join(
         '\n\n'
       ),
     },
@@ -127,6 +130,10 @@ export async function generalRevision(
   );
   review.step.explanation = review.value.reading;
   review.step.reviewedHash = draft.hash;
+  if (ctx.attempt.method==='twoFutures') {
+    await ctx.update(review.value.revise ? '已读现稿，建议另存，未送改' : '已读现稿，未建议修改');
+    return;
+  }
   if (!review.value.revise) {
     await ctx.update('通读后保留初稿');
     return;

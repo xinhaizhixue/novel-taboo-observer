@@ -72,6 +72,7 @@ export const availableMethods: Method[] = [
   'E',
   'A',
   'B',
+  'twoFutures',
   'noSkills',
   'sceneOnly',
   'afterward',
@@ -99,7 +100,7 @@ async function perform(context: StudyContext) {
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'E')
     return reuseDraft(context.item.brief) ? editDraft(context) : writeThenEdit(context);
-  if (['A', 'B'].includes(context.attempt.method)) return generalWriting(context);
+  if (['A', 'B', 'twoFutures'].includes(context.attempt.method)) return generalWriting(context);
   const initial = await runStudioWriter(context);
   context.attempt.finalHash = initial.hash;
 }
@@ -359,7 +360,7 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'revisit'].includes(method) || isOpeningExperiment(method)) &&
+          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'revisit', 'twoFutures'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )

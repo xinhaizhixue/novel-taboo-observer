@@ -33,6 +33,10 @@ export const batchTitles = {
   freeLetters: '单章试读 · 通用深写和通读自修各请一位新读者',
   lifeLetters: '单章试读 · 通用深写和场外往事各请一位新读者',
   sceneLetters: '单章试读 · 通用深写和从第一场接着写',
+  futureLetters: '单章试读 · 通用深写和从早晚两处想以后',
+  twoFutures: '交错续章 · 通用深写和从早晚两处想以后',
+  futureReadings: '盲读 · 两处试想与通用定稿、初稿',
+  futureClient: '盲读 · 两处试想与原生定稿',
   selfEdit: '通读自修 · 沿用同一份助手初稿',
   sketch: '读编辑试笔再自修 · 沿用同一份助手初稿',
   sketchReadings: '盲读 · 看过试笔的定稿和通读自修、审改、通用深写各换序两读',
@@ -76,6 +80,7 @@ const writings: Partial<Record<BatchName, Method[]>> = {
   arc: ['arcEdit'],
   openingLife: ['B', 'D', 'freeEdit', 'offstage'],
   sceneStart: ['sceneStart'],
+  twoFutures: ['B','twoFutures'],
   crossed: ['generalSelf', 'assistantEdited'],
   developer: ['B', 'D', 'E', 'noSkills', 'legacyOutput', 'routes'],
   memory: ['D', 'noPreference', 'noMemory'],
@@ -105,6 +110,8 @@ const readings: Partial<Record<BatchName, Pairing[]>> = {
   arcReadings: ['arcFree', 'arcMain', 'arcSketch'],
   lifeReadings: ['offstageMain', 'offstageFree', 'freeMain', 'offstageFirst'],
   sceneReadings: ['sceneB', 'sceneF', 'sceneJ', 'sceneD'],
+  futureReadings: ['futureMain','futureFirst'],
+  futureClient: ['futureNative'],
   crossedReadings: ['onGeneral', 'onAssistant', 'bySelf', 'byGeneral'],
   skillReadings: ['craft', 'scene', 'narrow'],
   afterwardReading: ['aftermath', 'aftermathBare'],
@@ -124,6 +131,7 @@ const singlePairs = {
   freeLetters: 'freeMain',
   lifeLetters: 'offstageMain',
   sceneLetters: 'sceneB',
+  futureLetters: 'futureMain',
 } as const;
 export const isLetterBatch = (name: BatchName): name is keyof typeof singlePairs =>
   Object.hasOwn(singlePairs, name);
@@ -141,7 +149,7 @@ function writingCalls(row: StudyItem, m: Method) {
   if (isOpeningExperiment(m)) return 4;
   if (m === 'sketchEdit' || m === 'arcEdit' || (m === 'E' && reuseDraft(b))) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;
-  return (m === 'B' || m === 'E' ? 4 : 1) + (lookup ? 1 : 0);
+  return (m === 'B' || m === 'E' || m === 'twoFutures' ? 4 : 1) + (lookup ? 1 : 0);
 }
 
 // The longer volume requires an explicit end selection. Keep the existing
@@ -315,6 +323,7 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
       if ((name === 'sketch' || name === 'arc') && draftMissing(item, method, model, effort))
         throw Error('请先用相同模型和推理力度完成第 ' + item.brief.number + ' 篇的助手初稿。');
       if (method === 'traceLookup' && !seriesEligible(brief, method)) throw Error('请选需补读的独立续写。');
+      if (method === 'twoFutures' && !seriesEligible(brief, method)) throw Error('请选择至少带三章前文的独立空章续写。');
       if (method === 'mapDraft' && (item.conversation?.turn.model !== model || item.conversation.turn.effort !== effort))
         throw Error('必须沿用同一模型和推理力度。');
       if (!seriesEligible(brief, method)) throw Error(isOpeningExperiment(method)
@@ -334,6 +343,9 @@ export function batchPlan(book: StudyNotebook, name: BatchName, model: string, e
   for (const pairing of readings[name] ?? []) {
     for (const item of rows) {
       if (name === 'discussReading' && pairing !== 'coauthor' && item.conversation?.ordinal !== 1) continue;
+      // One unchanged B draft means a single pair of readings, not two
+      // independent chances to choose between the same two texts.
+      if (pairing === 'futureFirst' && sampleOf(item,'B')?.text===sampleOf(item,'B0')?.text) continue;
       if (passConflict(item, pairing)) throw Error('第 ' + item.brief.number + ' 篇已选另一种阅读次数，不能改读。');
       if (missing.some(m => m.number === item.brief.number && (
         (m.method === 'B' && pairings[pairing].some(k => k === 'B' || k === 'B0')) ||

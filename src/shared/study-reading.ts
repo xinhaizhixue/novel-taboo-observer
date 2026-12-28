@@ -102,6 +102,9 @@ export const pairings = {
   offstageFree: ['freeEdit', 'offstage'],
   offstageFirst: ['D', 'offstageDraft'],
   sceneB: ['B', 'sceneStart'],
+  futureMain: ['B','twoFutures'],
+  futureFirst: ['B0','twoFutures'],
+  futureNative: ['N','twoFutures'],
   sceneF: ['freeEdit', 'sceneStart'],
   sceneJ: ['offstage', 'sceneStart'],
   sceneD: ['D', 'sceneLead'],
@@ -161,6 +164,7 @@ export function readingPasses(key: Pairing, version?: string) {
     'arcFree', 'arcMain', 'arcSketch',
     'offstageMain', 'offstageFree', 'offstageFirst', 'nativeFree', 'nativeLife',
     'sceneB', 'sceneF', 'sceneJ', 'sceneD',
+    'futureMain', 'futureFirst', 'futureNative',
     'onGeneral', 'onAssistant', 'bySelf', 'byGeneral',
     'rehearsed', 'combined', 'improvised', 'picked', 'coauthorInitial', 'coauthor', 'handover', 'mappedClient',
     'pursue', 'tracePlain', 'traceNative', 'aftermath', 'aftermathBare', 'revisited'].includes(key) ? 2 : 1;
@@ -185,7 +189,7 @@ export type Impression = Pick<Assessment, 'follow' | 'fatigue'> & {
   quote: string;
   letter: string;
 };
-export const soloSources = ['B', 'E', 'freeEdit', 'offstage', 'sceneStart'] as const;
+export const soloSources = ['B', 'E', 'freeEdit', 'offstage', 'sceneStart', 'twoFutures'] as const;
 export interface SoloReading {
   source: (typeof soloSources)[number];
   hash: string;
@@ -289,6 +293,22 @@ export function sampleOf(item: StudyItem, source: Sample) {
   );
   if (!attempt) return;
   const initial = attempt.steps.find((x) => x.stage === '初稿');
+  if (method === 'twoFutures') {
+    if (!seriesEligible(item.brief,method) || !initial?.hash || initial.hash!==attempt.finalHash) return;
+    const start=attempt.steps.indexOf(initial);
+    if (start<2 || !['从开头试想','从近处试想'].every((stage,i)=>{
+      const s=attempt.steps[start-2+i];
+      const original = s?.inherited ? item.attempts.find(a=>a.method===method &&
+        a.briefHash===item.hash && a.model===attempt.model && a.effort===attempt.effort &&
+        a.steps.some(x=>x.task.id===s.inherited))?.steps.find(x=>x.task.id===s.inherited) : s;
+      return s?.stage===stage && s.task.state==='completed' && s.explanation?.trim() &&
+        original?.stage===stage && original.task.state==='completed' &&
+        original.task.inputHash===s.task.inputHash && original.task.promptVersion===s.task.promptVersion &&
+        s.explanation===original.answer?.trim() && !s.hash && !s.text;
+    })) return;
+    const review=attempt.steps[start+1];
+    if (review?.stage!=='通读' || review.task.state!=='completed' || review.reviewedHash!==initial.hash) return;
+  }
   if (method === 'sceneStart') {
     const part = attempt.steps.find(s => s.stage === '初稿前段' && s.task.state === 'completed');
     const prefix = part?.explanation?.trim();
@@ -352,7 +372,8 @@ export function sampleOf(item: StudyItem, source: Sample) {
 }
 export type SampleText = NonNullable<ReturnType<typeof sampleOf>>;
 export function pairOf(item: StudyItem, key: Pairing) {
-  if (key === 'traceNative' && !item.native?.lookup) return;
+  if ((key === 'traceNative' || key === 'futureNative') && !item.native?.lookup) return;
+  if (key === 'futureFirst' && sampleOf(item,'B')?.text===sampleOf(item,'B0')?.text) return;
   if ((key === 'handover' || key === 'mappedClient') &&
       (!item.conversation?.map || item.conversation.ordinal !== 1)) return;
   const [first, second] = pairings[key].map((x) => sampleOf(item, x));

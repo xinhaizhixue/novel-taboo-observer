@@ -109,6 +109,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const visible = [
     ...new Set([
       ...available.filter(m => (m !== 'mapDraft' || book?.items[0].conversation) &&
+        (m !== 'twoFutures' || book?.items.some(x=>seriesEligible(x.brief,m))) &&
         (m !== 'revisit' || book?.items[0].brief.series)),
       ...(book?.items.flatMap((row) => row.attempts.map((attempt) => attempt.method)) ?? []),
     ]),
@@ -374,6 +375,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           ? '仅限独立篇。编辑读完同一份助手初稿，可另写一小段供参考。写手看过再通读自修，改过则匿名复核。保留原稿和编辑的信。新增 2 至 3 次请求。'
                           : chosen === 'arcEdit'
                           ? '仅限独立篇。搭档读同一份助手初稿，聊聊读到前后两处时的期待和感受。写手自行取舍，改过则匿名复核。保留原稿和来信。新增 2 至 3 次请求。'
+                          : chosen === 'twoFutures'
+                          ? '只读第一章和只读最近两章，分别试想一段以后会发生的事。两段都可以舍弃。整章写完后独立通读，意见另存。每篇四次请求。'
                           : chosen === 'B'
                           ? '通用模型读授权资料、写作、自查。必要时试改一次，匿名复核后取舍。每篇 2 至 4 次请求。'
                           : chosen === 'A'

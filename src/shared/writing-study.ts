@@ -157,6 +157,7 @@ export const studyMethods = [
   'improvise',
   'offstage',
   'sceneStart',
+  'twoFutures',
   'legacyOutput',
   'routes',
   'noLookup',
@@ -189,6 +190,7 @@ export const methodLabels: Record<Method, string> = {
   improvise: '试验 · 人物即兴与重写',
   offstage: '试验 · 带着场外往事写开篇',
   sceneStart: '试验 · 从第一场接着写',
+  twoFutures: '试验 · 从早晚两处想以后',
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
   noLookup: '试验 · 不另查前文',
@@ -391,6 +393,8 @@ export function usesAssistantDraft(brief: WritingBrief, method: Method) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (method === 'twoFutures') return !brief.series && !brief.manuscript && !brief.selection &&
+    brief.mode === 'continue' && brief.history.length >= 3;
   if (crossedRevision(method)) return !brief.series && brief.mode === 'continue' && !brief.manuscript &&
     !brief.history.length && !brief.selection && !brief.preference && !brief.memories?.length;
   if (method === 'revisit') return !!brief.series && brief.series.chapter > brief.series.common;

@@ -34,6 +34,8 @@ export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyO
       throw Error('请只选一章已有同条件审改存稿、且现稿仍有待核对处的连载。');
     if (order.method === 'traceLookup' && !seriesEligible(row.brief, order.method))
       throw Error('请选需补读的独立续写。');
+    if (order.method === 'twoFutures' && !seriesEligible(row.brief,order.method))
+      throw Error('请选择至少带三章前文的独立空章续写。');
     if (order.method === 'mapDraft' && (!seriesEligible(row.brief, order.method) ||
         !row.conversation?.map || row.conversation.ordinal !== 1 || row.conversation.turn.model !== order.model ||
         row.conversation.turn.effort !== order.effort)) throw Error('请先核对共创首章、讨论摘记、模型和推理力度。');
