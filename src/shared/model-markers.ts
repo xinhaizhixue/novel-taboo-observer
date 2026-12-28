@@ -10,6 +10,14 @@ export const markerWarning = '可能混入了模型控制标记，请核对附�
 // Return only the diagnostic so an edit to adjacent prose stays possible.
 const identity = /\bi(?:['’]m|[ \t]+am)[ \t]+(?:(?:a|the)[ \t]+)?(?:(?:ai|language)[ \t]+)?model[ \t]+in[ \t]+(?:the[ \t]+)?(?:analysis|commentary|final)(?:[ \t]+channel)?\b/iu;
 const outputCue = /\b(?:final[ \t]+(?:only|answer|response|output)|(?:word|character|token)[ \t]+count|(?:return|output|respond[ \t]+with)[ \t]+only)\b/iu;
+// A valid outer response can contain an aborted serialization inside the
+// manuscript. Require all three signals in that order. A data fragment,
+// dialogue about a parse error or a screenplay ending alone is still prose.
+const framingError = /[}\]]{2,8}[ \t\r\n]{0,16}[\[(]?[ \t]{0,4}\b(?:(?:invalid|malformed|broken|incomplete)[ \t]+json|json[ \t]+(?:parse|syntax)[ \t]+error)\b[^\r\n]{0,112}?[ \t\r\n]{0,16}\[(?:end|done|eof)\]/iu;
+function* serializationErrors(text: string) {
+  if (!framingError.test(text)) return;
+  yield* text.matchAll(new RegExp(framingError.source, 'giu'));
+}
 function* diagnostics(text: string) {
   if (!identity.test(text)) return;
   for (const match of text.matchAll(new RegExp(identity.source, 'giu'))) {
@@ -22,11 +30,16 @@ function* diagnostics(text: string) {
 
 export function firstModelMarker(text: string) {
   const mark = protocol.exec(text);
-  for (const cue of diagnostics(text)) return !mark || cue.index < mark.index ? cue : mark;
-  return mark;
+  let first = mark;
+  for (const matches of [diagnostics(text), serializationErrors(text)]) {
+    const cue = matches.next().value;
+    if (cue && (!first || cue.index < first.index)) first = cue;
+  }
+  return first;
 }
 
 export function* modelMarkers(text: string) {
   for (const match of text.matchAll(new RegExp(protocol.source, 'giu'))) yield match[0];
   for (const match of diagnostics(text)) yield match[0];
+  for (const match of serializationErrors(text)) yield match[0];
 }

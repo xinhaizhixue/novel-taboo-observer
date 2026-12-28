@@ -1422,6 +1422,26 @@ it.each(['B','E'] as const)('连载 %s 的前段只能合成一稿，后段中�
   expect(calls[5].prompt).toContain('雨停了。');
   expect(calls).toHaveLength(7);
 });
+it.each(['B','E'] as const)('连载 %s 后段夹带格式自检时只留前段，不进编辑和下章',async method=>{
+  const lead='一支粉笔掉到了地下。';
+  const tail='他接着写。}]} (Malformed JSON in response) [END] {';
+  const reply=method==='E' ? JSON.stringify({action:'write',text:tail}) : tail;
+  const {service,id,calls}=await fixture(n=>[lead,reply][n-1], '【连载】分线'+pair);
+  const order={...start,method,id,splitDelivery:true};
+  await service.start(order);
+  await service.idle();
+  const [x,y]=(await service.state(id)).book!.items;
+  const attempt=x.attempts[0];
+  expect(attempt.state).toBe('failed');
+  expect(attempt.problem).toContain('控制标记');
+  expect(attempt.finalHash).toBeUndefined();
+  expect(attempt.steps[0]).toMatchObject({stage:'初稿前段',answer:lead});
+  expect(attempt.steps[1].rejected?.hash).toBe(hashText(reply));
+  expect(attempt.steps[1].text).toBeUndefined();
+  expect(y.attempts).toHaveLength(0);
+  await expect(service.start({...order,numbers:['Y']})).rejects.toThrow('顺序');
+  expect(calls).toHaveLength(2);
+});
 it('分段交稿只允许连载续写，不能让后段抄回前段或把试写片段当成初稿',async()=>{
   const lead='街尾的小卖部交了新的电费单。';
   const {service,id,calls}=await fixture(n=>[lead,lead+'它被吹跑了。'][n-1],'【连载】分线'+pair);

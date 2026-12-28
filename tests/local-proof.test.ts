@@ -3,6 +3,22 @@ import { proofHints } from '../src/shared/proofreading';
 import { cleanChapter } from '../src/shared/submission';
 import { firstModelMarker, modelMarkers } from '../src/shared/model-markers';
 
+it('残留封口、格式诊断和结束标记连续出现才提示，按原文定位多处，不替作者删字', () => {
+  const one = '}] (Invalid JSON in output)  [END]';
+  const two = ']]}\nJSON parse error. [DONE]';
+  const text = '第一章\r\n\r\n“𠮷。”' + one + '  {\r\n' + two + '\n后记 [im_end]';
+  const match = firstModelMarker(text)!;
+  expect(match.index).toBe(text.indexOf(one));
+  expect(match[0]).toBe(one);
+  expect([...modelMarkers(text)].sort()).toEqual([one, two, '[im_end]'].sort());
+  const [hint] = proofHints(text);
+  expect(text.slice(hint.start, hint.end)).toBe(one);
+  expect(cleanChapter(text).text).toContain(one);
+  for (const prose of ['“invalid JSON。”她说。 [END]', '[{"x":0}] [END]', ']]} JSON parse error',
+    '“Invalid JSON.”\n}] [EOF]', '}} (broken JSON)\n她合上书。\n[END]', '}} malformed JSON ' + '字'.repeat(180) + '[END]'])
+    expect(firstModelMarker(prose)).toBeFalsy();
+});
+
 it('无尖括号的交稿自检同时出现身份与答复说明时提示，普通英文仍是正文', () => {
   const cue = 'I am a model in the analysis channel';
   const tail = 'Check the word count. ' + cue + '. Final answer only.';
