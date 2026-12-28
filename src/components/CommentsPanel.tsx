@@ -76,6 +76,7 @@ interface Props extends CommentActions {
   onReference?(target: EvidenceTarget, place: FeedbackPosition): void;
   compact?: boolean;
   historyOnly?: boolean;
+  reportHashes?: ReadonlyMap<string, string | undefined>;
   acrossReports?: boolean;
   requests?: Map<string, AgentTaskRecord[]>;
 }
@@ -120,6 +121,7 @@ export function CommentList({
   onReference,
   compact,
   historyOnly,
+  reportHashes,
   acrossReports,
   requests,
   onSelect,
@@ -360,7 +362,9 @@ export function CommentList({
           ? comment.pastRecheck.result === 'resolved' ? '旧稿已解决' : '旧稿已不适用'
           : comment.version === 'historical' &&
             ['open', 'accepted', 'partial', 'unresolved'].includes(comment.status)
-          ? '来自旧稿'
+          ? comment.anchor.snapshotHash && reportHashes?.get(comment.anchor.filePath) === comment.anchor.snapshotHash
+            ? '同稿早期意见'
+            : reportHashes?.get(comment.anchor.filePath) && comment.anchor.snapshotHash ? '来自旧稿' : '早期意见'
           : commentStatusLabel(comment.status)}
       </small>
       {comment.originalQuote && comment.originalQuote !== comment.anchor.quote && (

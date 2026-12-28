@@ -1,5 +1,5 @@
 import { readingQuestion } from '../../../src/shared/reading-question.js';
-import { reusableReading, sameReadingScope } from '../../../src/shared/reused-reading.js';
+import { reusableReading, sameDraftQuestions, sameReadingScope } from '../../../src/shared/reused-reading.js';
 import { matchesSavedReading } from '../reading-recovery.js';
 import { bindExplanation } from './explanation.js';
 import { writerComparison } from './writer-comparison.js';
@@ -84,6 +84,7 @@ export class ReviewInput {
       )
         throw new Error('连读的章节不再连续、内容不完整或超出上限。请重新选择范围，本次没有调用模型。');
     }
+    const sameDraft = new Set<string>();
     if (input.reuseReadingId) {
       const previous = state.reviews?.find((row) => row.id === input.reuseReadingId);
       const reader = state.agentTasks.find((row) => row.id === previous?.taskId);
@@ -102,6 +103,7 @@ export class ReviewInput {
       )
         throw new Error('首读记录、正文或范围已经变化，无法沿用。请核对后重新精读，本次未调用助手。');
       input.coldReading = previous.coldReading;
+      for (const note of sameDraftQuestions(previous, state.comments)) sameDraft.add(note.id);
     }
     const pinned = checkedRechecks(input, state);
     if (input.mode === 'review' && (input.commentId || pinned) && !input.sourceWriterTaskId) {
@@ -153,6 +155,15 @@ export class ReviewInput {
         ? [input.commentId]
         : state.agentTasks.find((item) => item.id === input.sourceWriterTaskId)?.commentIds ?? []);
     input.recheckTargets = reviewTargets(state.comments, bundle.sources, selected);
+    if (sameDraft.size) {
+      // Preserve implicit cross-version targets too. A nonempty explicit
+      // list passed directly to reviewTargets would otherwise replace them.
+      const ids = new Set([...input.recheckTargets.map((row) => row.commentId), ...sameDraft]);
+      input.recheckTargets = reviewTargets(state.comments, bundle.sources, [...ids]).map((row) =>
+        sameDraft.has(row.commentId) ? { ...row, sameDraft: true } : row
+      );
+      if (input.recheckTargets.length !== ids.size) throw new Error('首读意见有变化，请重新核对。');
+    }
     if (pinned && pinned.length !== input.recheckTargets.length) throw new Error('本轮意见与当前稿件不匹配。');
     if (input.mode === 'review' && !input.recheckTargets.length)
       throw new Error('该意见不属于当前章节，或作者已经处理。');

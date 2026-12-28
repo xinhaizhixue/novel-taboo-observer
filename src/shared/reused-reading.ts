@@ -1,5 +1,20 @@
-import type { AgentTaskRecord, ReviewReport } from './types.js';
+import type { AgentTaskRecord, ObserverComment, ReviewReport } from './types.js';
 import { primarySources } from './review-state.js';
+import { commentNeedsAction } from './comments.js';
+
+// A completed reply with gaps can still contain valid, located objections.
+// Only carry its own outstanding notes. A reference or a different task is
+// never a source of additional requests. Decisions stay with the author.
+export function sameDraftQuestions(report: ReviewReport, comments: ObserverComment[]) {
+  if (report.status !== 'incomplete' || report.stale || report.orderChanged || report.sourceRemoved) return [];
+  const ids = new Set(report.commentIds);
+  const versions = new Map(primarySources(report).map((row) => [row.filePath, row.hash]));
+  return comments.filter((row) =>
+    ids.has(row.id) && row.taskId === report.taskId && row.status !== 'stale' &&
+    !!row.anchor.snapshotHash && row.anchor.snapshotHash === versions.get(row.anchor.filePath) &&
+    commentNeedsAction(row)
+  );
+}
 
 // Only the independent, manuscript-only pass is portable to a fresh review.
 // A no-output timeout in pass two can only carry its proven first pass.

@@ -1,7 +1,7 @@
 import { useFileNames } from '../lib/file-names';
 import { Disclosure } from './Disclosure';
 import { previewEnds } from '../shared/prose-break';
-import { reusableReading } from '../shared/reused-reading';
+import { reusableReading, sameDraftQuestions } from '../shared/reused-reading';
 import { reportCanBeReturned } from '../shared/author-revision';
 import { viewScope } from '../shared/work-scope';
 import { useEffect, useState } from 'react';
@@ -11,7 +11,7 @@ import { ReviewEvidence, Reference } from './ReviewEvidence';
 import { matchedQuote, type ReviewBrowser } from '../lib/report-window';
 import { commentReferences, type ReviewBookmark, type TraceEvidence } from '../lib/evidence-navigation';
 import { DIRECTIONS_MATERIAL, STORY_FACTS_MATERIAL, readingPaths, revisedBasis } from '../shared/review-state';
-import { recheckLabels } from '../shared/recheck';
+import { recheckLabel } from '../shared/recheck';
 import { deliveryState, type DeliveryIndex } from '../shared/delivery-state';
 import { errorMessage, relativeTime } from '../lib/format';
 import { type ReturnReading } from './AuthorRevisionDialog';
@@ -214,6 +214,9 @@ export function ReportView({
       )
   );
   const historyOnly = old || Boolean(report.stale || report.sourceRemoved);
+  const hashes = historyOnly && comments.length
+    ? new Map(project.files.filter((f) => !f.unreadable).map((f) => [f.path, f.hash]))
+    : undefined;
   const quote = matchedQuote(report, options.browser?.query);
   const paths = readingPaths(report);
   const updated = historyOnly ? [] : paths.filter((path) => readings.get(path)?.id !== report.id);
@@ -226,6 +229,7 @@ export function ReportView({
       project.agentTasks.find((row) => row.id === report.taskId),
       project.manifest.activeWorkId
     );
+  const carry = allowSecond ? sameDraftQuestions(report, comments) : [];
   const choices = ['clear', 'findings'].includes(report.status)
     ? report.coldResolutions?.filter((row) => row.decision === 'author-choice' && row.choice) ?? []
     : [];
@@ -320,10 +324,10 @@ export function ReportView({
       )}
       {!!report.rechecks?.length && (
         <div className="review-rechecks">
-          <h4>上次的修改意见</h4>
+          <h4>{report.recheckTargets?.some((item) => item.sameDraft) ? '逐条复核的意见' : '上次的修改意见'}</h4>
           {report.rechecks.map((row) => (
             <article key={row.commentId}>
-              <strong>{recheckLabels[row.result]}</strong>{' '}
+              <strong>{recheckLabel(report, row)}</strong>{' '}
               {report.recheckTargets?.find((item) => item.commentId === row.commentId)?.summary}
               <p>{row.reason}</p>
               {row.quote && (
@@ -352,6 +356,7 @@ export function ReportView({
           }
           running={busy}
           historyOnly={historyOnly}
+          reportHashes={hashes}
           compact
           resume={options.back?.reportId === report.id ? options.back.feedback : undefined}
           onVisit={(row, feedback) =>
@@ -372,6 +377,7 @@ export function ReportView({
         <p className="review-hint">
           {report.status === 'failed' ? '第二遍未收到回复，审阅还没有完成。第一遍已完整保留。' : '本稿已完成第一遍独立阅读。'}
           可保留这次读感，用当前材料再核对一次。正文变化时会停止。
+          {carry.length > 0 && <>本稿还有 {carry.length} 条待处理意见，会一并逐条核对。</>}
         </p>
       )}
       <div className="delivery-actions">

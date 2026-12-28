@@ -260,6 +260,54 @@ it('意见、报告和终态同时记账，中断不能留下孤立的作者待�
   expect(state.reviews?.at(-1)?.commentIds).toEqual([comment.id]);
 });
 
+it.each(['missed', 'unresolved', 'resolved', 'intentional'])(
+  '沿用独立阅读时核对缺口报告本身提出的意见，不能凭新报告没再提而消失 · %s',
+  async (answer) => {
+    const { project, task, hub, calls, response } = await setup(false, false, false, true);
+    await hub.waitForTask(task.id);
+    const original = await project.state();
+    const previous = original.reviews.find((row) => row.taskId === task.id)!;
+    const note = original.comments[0];
+    expect(previous.status).toBe('incomplete');
+    expect(note.version).toBe('current');
+    const file = await project.readFile(note.anchor.filePath);
+    if (answer === 'intentional') {
+      await project.eventStore.append('comment.updated', { ...note, status: 'intentional' } as never, 'author');
+    }
+    const fixture = readingFixture([file.path], file.hash, file.content);
+    Object.assign(response, {
+      comments: [],
+      assessments: fixture.assessments,
+      chapterReadings: fixture.chapterReadings,
+      rechecks: ['resolved', 'unresolved'].includes(answer)
+        ? [{ commentId: note.id, filePath: file.path, quote: file.content, result: answer, reason: '核过原句。' }]
+        : [],
+    });
+    calls.length = 0;
+    const check = await hub.runObserver({
+      adapterId: 'claude', mode: 'manual', force: true, reuseReadingId: previous.id,
+      expectedHashes: { [file.path]: file.hash }, referenceHashes: {},
+      snapshot: { ...file, filePath: file.path, id: 'again', editorVersion: 0, createdAt: new Date().toISOString() },
+    });
+    await hub.waitForTask(check.id);
+    expect(calls).toHaveLength(1);
+    const state = await project.state();
+    const report = state.reviews.find((row) => row.taskId === check.id)!;
+    const current = state.comments.find((row) => row.id === note.id)!;
+    if (answer === 'intentional') {
+      expect(report.recheckTargets).toEqual([]);
+      expect(current.status).toBe('intentional');
+      return;
+    }
+    expect(calls[0].prompt).toContain('"sameDraft":true');
+    expect(report.recheckTargets).toMatchObject([{ commentId: note.id, sameDraft: true }]);
+    expect(current.recheckReportId).toBe(report.id);
+    expect(report.status).toBe(answer === 'missed' ? 'incomplete' : answer === 'resolved' ? 'clear' : 'findings');
+    expect(current.version).toBe(answer === 'missed' ? 'needs-review' : answer === 'resolved' ? 'historical' : 'current');
+    if (answer === 'resolved') expect(current.messages.at(-1)?.body).toContain('同稿复核已排除');
+  }
+);
+
 it('手改后一次选定同章两条，首次盲读隐藏旧建议，第二遍逐条给证据。漏答保留待核实，第三条没有被捎带', async () => {
   const { hub, project, calls, task, response } = await setup();
   await hub.waitForTask(task.id);

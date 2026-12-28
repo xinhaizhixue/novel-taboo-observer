@@ -147,6 +147,7 @@ export interface RecheckPin {
 export interface RecheckTarget {
   commentId: string; filePath: string; quote: string; summary: string; suggestion: string;
   lastDecision?: string; decisionQuote?:string; version: string;
+  sameDraft?: true;
 }
 export interface RecheckResult {
   commentId: string; filePath: string; quote: string; reason: string;

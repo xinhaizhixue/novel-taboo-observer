@@ -127,6 +127,17 @@ it('从跨章报告点我来改，回到同一报告和原按钮，保留选章�
   await click('.comment-batch button', '一起改 1 处');
   expect(actions.onRevise).toHaveBeenCalledWith([p.comments[0]]);
 });
+it.each([true, false])('历史由报告决定，同稿早期意见与改稿前的意见用不同提示 · 同稿 %s', async (same) => {
+  const p = create([row(9)]);
+  p.comments[0].version = 'historical';
+  if (!same) p.files[0].hash = 'revised';
+  p.reviews!.push({ ...readingFixture([first, second]), id: 'later', createdAt: '4', completedAt: '5' });
+  await render(p);
+  await click('.review-switch button', '历史报告');
+  const label = container.querySelector('[data-comment="c-9"]')?.textContent;
+  expect(label).toContain(same ? '同稿早期意见' : '来自旧稿');
+  expect(container.querySelector('.comment-actions')).toBeNull();
+});
 it('作者动了正文后返回，原报告转入历史，仍能查看对应那条意见，不混入现稿', async () => {
   const p = create([row(12)]);
   await render(p);

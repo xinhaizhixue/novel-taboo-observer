@@ -22,6 +22,13 @@ const labels = {
 };
 export const recheckLabels = labels;
 
+export function recheckLabel(report: ReviewReport, row: RecheckResult) {
+  if (row.result === 'resolved' && report.reusedReadingId &&
+      report.recheckTargets?.some((item) => item.commentId === row.commentId && item.sameDraft))
+    return '同稿复核已排除';
+  return labels[row.result];
+}
+
 export const MAX_RECHECKS = 12;
 export function pinRecheck(comment: ObserverComment): RecheckPin {
   return {
@@ -221,7 +228,7 @@ export function projectComments(
             id: report.id + '-' + comment.id,
             source: 'observer',
             createdAt: report.completedAt!,
-            body: labels[check.result] + ' · ' + check.reason,
+            body: recheckLabel(report, check) + ' · ' + check.reason,
           },
         ],
       };

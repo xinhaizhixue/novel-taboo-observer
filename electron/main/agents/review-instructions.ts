@@ -80,6 +80,9 @@ function reconsider(input: ObserverRunRequest) {
   if (!input.recheckTargets?.length) return '没有旧意见需要逐条复查，rechecks 填空数组。';
   return [
     'rechecks 对以下每个 commentId 恰答一次。尊重 lastDecision，原建议只是可选路径，decisionQuote 是当时的句子。每条引用对应主章可唯一定位的新稿原句，说明问题是否还在。原句消失不能证明已解决。把改句和下一句连读，看看新增动作是否让人误认说话或动手的人，修饰或解释是否绊住阅读。顺着前文就能认出的省略不用补。旧问题和新问题分开判断，仅在确实影响理解或口气时提意见。用 resolved 已解决、partial 部分解决、unresolved 未解决、obsolete 情节改变后不适用、unknown 缺证。仍在的旧问题不另提新意见。',
+    ...(input.recheckTargets.some((row) => row.sameDraft)
+      ? ['sameDraft 为 true 的意见来自这份未改动的正文。独立判断疑问是否成立。若原文已交代清楚，引用具体依据并说明为何排除，记 resolved，不得声称作者改过。若仍需处理，记 unresolved。证据不够记 unknown。']
+      : []),
     JSON.stringify(input.recheckTargets),
   ].join('\n');
 }
