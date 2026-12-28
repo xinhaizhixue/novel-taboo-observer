@@ -140,6 +140,51 @@ it('一页试读不收讨论或题名。下轮可以谈这封信，写正文时�
   expect(calls[2].prompt).toContain('一个读者的感觉');
 });
 
+it('连读按预览顺序，只发当时选中的净稿。来信能接着聊，不能当成作者想法交给写手',async()=>{
+  let next=json;
+  const {store,calls}=await fixture(async()=>next);
+  const files=['丙','甲','乙'].map((s,i)=>{
+    const content='# 不要剧透\n\n'+['水结冰了。','他还在等。','门响了。'][i]+'<!--手写旁注-->';
+    return {path:'manuscript/别告诉他'+s+'.md',content,hash:hashText(content)};
+  });
+  const read=async(path:string)=>files.find(f=>f.path===path)!;
+  const [page,...rest]=files.map(({path,hash})=>({path,hash}));
+  const first=await store.change(one,'',ask);
+  const prior=await store.change(one,first.revision,{type:'mark',pin:mark(first.turns[0])});
+  const action={type:'listen',page,rest,model:'local',effort:'high'};
+  next=JSON.stringify({quote:'他还在等。',letter:'等到这里坐不住了。',readOn:'next',follow:'sample',fatigue:'some'});
+  const sent=await store.change(one,prior.revision,action,read);
+  const t=(await store.read(one)).turns.at(-1)!;
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toMatchObject({readOnly:true,isolateTools:true,ignoreUserConfig:true,networkAccess:false});
+  expect(calls[1].prompt).toMatch(/水结冰了。[\s\S]*他还在等。[\s\S]*门响了。$/);
+  expect(calls[1].prompt).not.toMatch(/别告诉他|manuscript|不要剧透|手写旁注|店员|伞/);
+  expect(t.receipt).toMatchObject({promptVersion:'series-letter-1',state:'completed',inputHash:hashText(calls[1].prompt)});
+  expect(t.pages?.map(p=>p.hash)).toEqual(files.map(p=>p.hash));
+  expect(t.answer?.reply).toContain('选读第 2 章 · 他还在等。');
+  expect(ideaPacket(sent,'traces',false).text).toContain('一次连读');
+  expect(ideaPacket(sent,'traces',true).text).toBe(ideaPacket(prior,'traces',true).text);
+  expect(ideaPacket(sent,'map',true).text).not.toContain('坐不住');
+});
+it('连读缺页、换稿、重复、加暗示时不发。拼章引文或分隔文字均不是原句，重句不猜出处',async()=>{
+  let quote='水。\n\n〔选读 2〕\n\n水。';
+  const {store,calls}=await fixture(async()=>JSON.stringify({quote,letter:'热。',readOn:'stop',fatigue:'fresh',follow:'drop'}));
+  const [page,other]=['甲','乙'].map(s=>({path:'manuscript/'+s+'.md',hash:hashText('水。')}));
+  const read=async(path:string)=>({path,hash:page.hash,content:'水。'});
+  const a={type:'listen',page,rest:[other],model:'local',effort:'high'};
+  for(const bad of [{rest:[]},{rest:[page]},{rest:[{...other,hash:two}]},{rest:Array(60).fill(other)},{author:'喜欢吗'}])
+    await expect(store.change(one,'',{...a,...bad},read)).rejects.toThrow();
+  expect(calls).toHaveLength(0);
+  const bad=await store.change(one,'',a,read);
+  expect(bad.turns[0].problem).toContain('引文');
+  expect(bad.turns[0].answer).toBeUndefined();
+  quote='〔选读 2〕';
+  const again=await store.change(one,bad.revision,a,read);
+  expect(again.turns[1].problem).toContain('引文');
+  quote='水。';
+  const ok=await store.change(one,again.revision,a,read);
+  expect(ok.turns[2].answer?.reply).toContain('读到这里 · 水。');
+});
 it('单章来信拒绝越权、冗余作者暗示和无原文支持的引语。失败留存一次用量',async()=>{
   const {store,calls}=await fixture(async()=>JSON.stringify({quote:'她来了',letter:'喜欢。',readOn:'stop',fatigue:'fresh',follow:'drop'}));
   const path='manuscript/第二章.md',hash=hashText('她走了。');

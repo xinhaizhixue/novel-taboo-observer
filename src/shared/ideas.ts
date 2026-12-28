@@ -98,7 +98,7 @@ export interface IdeaState extends IdeaBook {
 }
 export type IdeaAction =
   | { type: 'probe'; turn: string; basis?: 'path'; reread?: true; model: string; effort: 'medium' | 'high' }
-  | { type: 'listen'; page: IdeaReference; model: string; effort: 'medium' | 'high' }
+  | { type: 'listen'; page: IdeaReference; rest?: IdeaReference[]; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
   | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:FreshDiscussion }
   | { type: 'mark'; pin: Bookmark }
@@ -112,6 +112,7 @@ export interface IdeasApi {
 }
 
 export const letterVersion = 'reader-letter-1';
+export const seriesLetterVersion = 'series-letter-1';
 export const practiceVersion = 'story-practice-1';
 export const probeVersion = 'story-probe-1';
 export const pathCheckVersion = 'story-path-check-1';
@@ -127,8 +128,11 @@ export function isProbe(t: IdeaTurn) {
   const version = t.receipt?.promptVersion;
   return isPathCheck(t) || version === probeVersion || version === probePagesVersion;
 }
+export function isSeriesLetter(t: IdeaTurn) {
+  return t.receipt?.promptVersion === seriesLetterVersion;
+}
 export function isLetter(t: IdeaTurn) {
-  return t.receipt?.promptVersion === letterVersion;
+  return t.receipt?.promptVersion === letterVersion || isSeriesLetter(t);
 }
 
 // The old 'learn' angle was also used for reader letters. Only a new,
@@ -318,7 +322,7 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
     const parts = visibleParts(book,t.id,writing);
     const visible = (s: string) => parts(s).join('〔原句停用〕');
     if (isLetter(t)) return {
-      author: '〔一次单章试读，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
+      author: '〔一次' + (isSeriesLetter(t) ? '连读' : '单章试读') + '，只是一个读者的感觉。原稿没有重发，可能已经改过。〕',
       note: '读者来信　' + visible(t.answer!.reply),
     };
     const author = (isPathCheck(t) ? '〔试走搭档的设想。这里没有作者决定。〕\n' :

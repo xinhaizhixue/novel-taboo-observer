@@ -387,12 +387,12 @@ export function IdeaRoom(props: Props) {
           {!study && !resume.length && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
             <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load} question={input}/>}
           {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
-          {!study && props.shelf && pages.length===1 && !stale && <div className="idea-row">
+          {!study && props.shelf && pages.length>0 && !stale && <div className="idea-row">
             <button onClick={()=>{
-              const {path,hash}=pages[0];
-              void submit({type:'listen',page:{path,hash},model,effort});
-            }}>只读这一章，听听感受</button>
-            <small>用一次 Codex 请求。只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
+              const [page,...rest]=pages.map(({path,hash})=>({path,hash}));
+              void submit({type:'listen',page,...(rest.length ? {rest} : {}),model,effort});
+            }}>只读{pages.length===1 ? '这一章' : '这 '+pages.length+' 章'}，听听感受</button>
+            <small>用一次 Codex 请求。{pages.length>1 && '按选入顺序连读。'}只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
           </div>}
           {fromEditor && !putAside && <div className="idea-return">
             {practiceInput ? <>
@@ -465,7 +465,7 @@ export function IdeaRoom(props: Props) {
           <fieldset disabled={active}>
             <h3>想写到哪里？</h3>
             {place?.kind==='ready' && <small>将带到「{chapterLabel(place.chapter)}」</small>}
-            {book.turns.some(isLetter) && <small>单章试读只带上你标记过的文字。</small>}
+            {book.turns.some(isLetter) && <small>读者来信只带上你标记过的文字。</small>}
             {book.turns.some(isPractice) && <small>讨论写法的问答和试笔只带上你标记过的文字。</small>}
             {book.turns.some(t=>t.aside) && <small>单独推演只带上你标记过的文字。</small>}
             {book.turns.some(t=>t.excerpts) && <small>原句对读只带上你标记过的文字。</small>}

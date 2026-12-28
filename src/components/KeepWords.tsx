@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { visibleParts, isLetter, isPractice, pinsForWriting, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
+import { visibleParts, isLetter, isSeriesLetter, isPractice, pinsForWriting, type Bookmark, type IdeaBook, type IdeaMode, ways } from '../shared/ideas';
 import { ReadableWords } from './IdeaPreview';
 
 export function rememberMode(value: string): IdeaMode {
@@ -73,7 +73,7 @@ export function places(book: IdeaBook, term: string, outgoing = '') {
       }
     };
     if (!isLetter(t)) take('author', '我的话', t.author);
-    take('reply', isLetter(t) ? '单章来信' : isPractice(t) ? '讨论写法' :
+    take('reply', isSeriesLetter(t) ? '连读来信' : isLetter(t) ? '单章来信' : isPractice(t) ? '讨论写法' :
       t.aside ? '单独推演' : t.excerpts ? '原句对读' : '搭档的回答', t.answer.reply);
     for (const c of t.answer.clues) take('clue', '搭档摘记', c.text);
   }

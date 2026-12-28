@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
-import { isLetter, isPractice, isProbe, isFreeTalk, isPathCheck, fromPagesVersion, freePagesVersion, freeAuthorVersion, freeReplyVersion, fromReplyVersion,
+import { isLetter, isSeriesLetter, isPractice, isProbe, isFreeTalk, isPathCheck, fromPagesVersion, freePagesVersion, freeAuthorVersion, freeReplyVersion, fromReplyVersion,
   fromAuthorVersion, marks, otherQuotes, ranges, threads, sourceOf, type Bookmark, type IdeaAction, type IdeaState, type IdeaTurn } from '../shared/ideas';
 import { Select } from './Select';
 import { Modal } from './Modal';
@@ -92,7 +92,8 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
       <small>原句对读 · 只读了选中的 {turn.excerpts.length} 处，之后只带标记的字句</small>
       {revisitLines && !turn.hidden && <button onClick={()=>revisitLines(turn.excerpts!)}>再看这几段</button>}
     </div>}
-    {letter ? <small>单章试读 · AI 只读了当时的这章正文，未看讨论，不代表审改结果</small> :
+    {letter ? <small>{isSeriesLetter(turn) ? '连读来信 · AI 按选入顺序只读了当时选中的正文' :
+      '单章试读 · AI 只读了当时的这章正文'}，未看讨论，不代表审改结果</small> :
       <Passage turn={turn} source="author" label="我" text={turn.author} mark={mark}/>}
     {turn.direction && <small>当时另看过 {turn.direction.title} · 本轮以后不重发</small>}
     {!!turn.pages?.length && <details>

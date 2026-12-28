@@ -983,6 +983,27 @@ it('单章来信与讨论分开发送，保留输入框里的话，不暗带讨�
   expect(document.body.textContent).not.toContain('往回走。');
   expect(document.body.textContent).not.toContain('标记我原话');
 });
+it('选好两章仍能只听感受，不夹带提问。连读与单章来信区分',async()=>{
+  const {props,api}=fixture();
+  const scope={projectRoot:'/local/root',projectId:'active',workId:'work-1'};
+  const chapters=['前夜','明早'].map(x=>'manuscript/'+x+'.md'),hash='3'.repeat(64);
+  const shelf={chapters,read:vi.fn(async(path:string)=>({path,hash,content:'天亮了。'}))};
+  await act(async()=>root.render(<IdeaRoom {...props} scope={scope} shelf={shelf}/>));
+  await put(room,'我最喜欢谁？');
+  for(const name of ['明早','前夜']){
+    await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="给搭档读本部正文"]')!.click());
+    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(b=>b.textContent?.includes(name))!.click());
+  }
+  const [page,other]=chapters.slice().reverse().map(path=>({path,hash}));
+  vi.mocked(api.change).mockResolvedValueOnce({...empty(),turns:[{id:'a',angle:'learn',author:'只读选中的正文',at:'x',
+    pages:[page,other].map(p=>({...p,characters:4})),
+    receipt:{id:'a',state:'completed',startedAt:'x',promptVersion:'series-letter-1'},answer:{reply:'想看他怎么办。',clues:[]}}]});
+  await click('只读这 2 章，听听感受');
+  expect(api.change).toHaveBeenCalledWith(scope,'',{type:'listen',page,rest:[other],model:'model',effort:'high'});
+  expect(value()).toBe('我最喜欢谁？');
+  expect(document.body.textContent).toContain('连读来信');
+  expect(document.body.textContent).not.toMatch(/单章试读|只读选中的正文|标记我原话/);
+});
 async function beside() {
   const {props,api}=fixture();
   const path='manuscript/渡口.md',other='manuscript/返程.md',hash='2'.repeat(64),body='她没有回头。';

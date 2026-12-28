@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   angles, approaches, freeTalkVersion, freePagesVersion, fromPagesVersion, freeAuthorVersion, fromAuthorVersion,
   freeReplyVersion, fromReplyVersion,
-  letterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
+  letterVersion, seriesLetterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
   probePagesVersion, pathCheckPagesVersion,
   marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
 } from '../../src/shared/ideas.js';
@@ -13,7 +13,7 @@ import { directionExcerpt, directionRoom } from '../../src/shared/direction-note
 import type { NavigationProposal } from '../../src/shared/types.js';
 import { answerFormat, crossReadPrompt, freeAnswer, ideaPrompt, ideaSchema, ideaVersion, probePrompt, readIdeaAnswer, writingPractice } from './agents/idea-partner.js';
 import { independentTurn } from './agents/isolated-turn.js';
-import { displayLetter, readerLetter } from './agents/reader-letter.js';
+import { displayLetter, readerLetter, seriesLetter } from './agents/reader-letter.js';
 import type { AgentAdapter } from './agents/adapter.js';
 import { CodexAdapter } from './agents/codex.js';
 import { readLimitedText } from './limited-text.js';
@@ -46,7 +46,7 @@ const assistant = {
 const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('probe'), turn: turnId, basis: z.literal('path').optional(), reread: z.literal(true).optional(), ...assistant }).strict(),
   z.object({ type: z.literal('crossread'), excerpts, author, ...assistant }).strict(),
-  z.object({ type: z.literal('listen'), page, ...assistant }).strict(),
+  z.object({ type: z.literal('listen'), page, rest: z.array(page).min(1).max(pageCount-1).optional(), ...assistant }).strict(),
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(approaches)),
     tryPin: markId.optional(),
@@ -203,7 +203,7 @@ export class IdeaStore {
           // A follow-up may reuse only the exact set the latest turn read.
           // Neither new chapter paths nor replacement text come from the renderer.
           const reread = a.type === 'probe' && a.reread;
-          const refs = a.type === 'listen' ? [a.page] : a.type === 'ask' ? a.pages :
+          const refs = a.type === 'listen' ? [a.page, ...(a.rest ?? [])] : a.type === 'ask' ? a.pages :
             reread ? book.turns.at(-1)?.pages : undefined;
           if (reread && !refs?.length) throw Error('上轮没有选读正文，请回到讨论选好章节。');
           const pages = await resolvePages(refs ?? [], read);
@@ -215,12 +215,14 @@ export class IdeaStore {
             if (!proposal || directionExcerpt(proposal,routeId)?.text!==text)
               throw Error('这条走法已经变化，请回到故事方向核对后再聊。');
           }
-          const letter = a.type === 'listen' ? readerLetter(pages[0].text) : undefined;
+          const series = a.type === 'listen' && pages.length > 1;
+          const letter = series ? seriesLetter(pages.map(p => p.text)) :
+            a.type === 'listen' ? readerLetter(pages[0].text) : undefined;
           const practice = a.type === 'ask' && a.angle === 'learn' && !aside
             ? writingPractice(book, a.author, pages, route?.text) : undefined;
           const t: IdeaTurn = {
             id: uid('talk'), at: now(),
-            author: a.type === 'listen' ? '只读这一章' :
+            author: series ? '只读选中的正文' : a.type === 'listen' ? '只读这一章' :
               a.type === 'probe' ? (doubt?.basis === 'path' ? pathCheckRequest : probeRequest) : a.author,
             angle: a.type === 'ask' ? (a.angle==='free' ? 'talk' : a.angle) : a.type === 'listen' ? 'learn' : 'doubt',
             ...(a.type === 'crossread' && {excerpts:a.excerpts}),
@@ -243,19 +245,19 @@ export class IdeaStore {
               {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
-                stage: doubt ? '再想一步' : lines ? '原句对读' : letter ? '单章试读' : free ? approaches.free : angles[t.angle],
+                stage: doubt ? '再想一步' : lines ? '原句对读' : series ? '连读来信' : letter ? '单章试读' : free ? approaches.free : angles[t.angle],
                 version: recalled ? (free ? freeReplyVersion : fromReplyVersion) :
                   fresh==='author' ? (free ? freeAuthorVersion : fromAuthorVersion) :
                   free ? (fresh ? freePagesVersion : freeTalkVersion) :
                   doubt?.basis === 'path' ? (reread ? pathCheckPagesVersion : pathCheckVersion) :
                   doubt ? (reread ? probePagesVersion : probeVersion) :
-                  lines ? 'story-excerpts-2' : letter ? letterVersion : practice ? practiceVersion :
+                  lines ? 'story-excerpts-2' : series ? seriesLetterVersion : letter ? letterVersion : practice ? practiceVersion :
                   fresh ? fromPagesVersion : aside ? (pages.length ? 'story-alternative-pages-1' : 'story-alternative-2') :
                   route ? 'story-route-2' : pages.length ? 'story-talk-pages-4' : ideaVersion,
                 schema: free ? undefined : letter?.schema ?? practice?.schema ?? ideaSchema, prompt,
               },
               raw => {
-                t.answer = free ? freeAnswer(raw) : letter ? { reply: displayLetter(letter.parse(raw)), clues: [] } :
+                t.answer = free ? freeAnswer(raw) : letter ? { reply: displayLetter(letter.parse(raw),series ? pages : undefined), clues: [] } :
                   practice ? practice.parse(raw) : readIdeaAnswer(raw);
               },
               async r => {
