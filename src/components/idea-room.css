@@ -81,6 +81,8 @@
 .idea-handpick summary { color:var(--accent); cursor:pointer; }
 .idea-exchange { padding:7px 0; border-top:1px solid var(--line); }
 .idea-exchange details,.idea-response { padding-left:24px; }
+.idea-response-choice { padding:6px 0 6px 24px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; }
+.idea-response-choice textarea { margin:0; min-width:0; }
 .idea-response,.idea-exchange details div { max-height:23vh; overflow:auto; white-space:pre-wrap; line-height:1.65; }
 .idea-exchange details div { padding:8px 0; }
 .idea-exchange details div + div { border-top:1px solid var(--line); }

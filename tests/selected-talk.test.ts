@@ -11,6 +11,35 @@ const example=():IdeaBook=>({
   pins:[],
 });
 describe('挑当时的一来一回交给写手',()=>{
+  it('只摘中间一段，仍分得清两句作者原话。前后没有顺手截进来，也没有改动旧讨论',()=>{
+    const b=example();
+    const quote='他在门外等。\n车一直没来。';
+    b.turns[0].answer!.reply='头一句。'.repeat(3000)+quote+'末一句。';
+    const s={...startChoice(b),exchanges:['a','c'],extracts:[{turn:'a',quote}]};
+    const before=structuredClone(b);
+    const packet=selectedTalk(b,s);
+    expect(packet.text).toContain('我当时说　我想看她试一次。\n搭档回答节选（其余略）　'+quote+'\n紧接着我说　我喜欢');
+    expect(packet.text).not.toMatch(/头一句|末一句/);
+    expect(packet.text).toContain('搭档回答　换她自己去吧。');
+    expect(packet.omitted).toBe(1);
+    expect(selectedTalk(b,s,packet.text.length)).toEqual(packet);
+    expect(()=>selectedTalk(b,s,packet.text.length-1)).toThrow('放不下');
+    expect(b).toEqual(before);
+  });
+  it('摘录不得拼接、越过已遮住的话、来自别轮或空选。有问题绝不退回整轮',()=>{
+    const b=example(), s={...startChoice(b),exchanges:['a']};
+    const extract={turn:'a',quote:'借他的手'};
+    for(const extracts of [[extract,extract],[{turn:'b',quote:'请她'}],[{...extract,quote:'   '}],
+      [{...extract,quote:'试他的手'}],[{...extract,quote:'请她'}]])
+      expect(()=>selectedTalk(b,{...s,extracts})).toThrow(/节选/);
+    const pick={...s,extracts:[extract]};
+    expect(()=>selectedTalk({...b,revision:'2'},pick)).toThrow('重新挑选');
+    b.pins=[{id:'p',turn:'a',source:'reply',quote:'借他',reason:'',kind:'love',scope:'book',person:'',paused:false}];
+    expect(()=>selectedTalk(b,pick)).toThrow(/第1轮/);
+    for (const quote of ['试的是〔未带这句〕的手','试的是的手','〔未带这句〕','未带这句'])
+      expect(()=>selectedTalk(b,{...s,extracts:[{...extract,quote}]})).toThrow(/第1轮/);
+    expect(selectedTalk(b,{...s,extracts:[{...extract,quote:'的手。'}]}).text).not.toMatch(/借他|试的是/);
+  });
   it('作者先选后来否定的一轮，再选开头，原话按顺序带去。中间不是默认同意',()=>{
     const b=example();
     const packet=selectedTalk(b,{...startChoice(b),exchanges:['c','a']});

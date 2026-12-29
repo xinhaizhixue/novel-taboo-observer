@@ -137,6 +137,45 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('在原回答里划一段或粘贴原话，能改回全答。错误或空节选不会送出，取消勾选后重选从整轮开始',async()=>{
+  const {api,props}=fixture();
+  const text='第一个想法。\n留在这里。\n以后的事。';
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{id:'a',at:'',author:'接下来呢？',angle:'talk',
+    answer:{reply:text,clues:[]}}]});
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  await click('这次自己挑');
+  await put('textarea[aria-label="这次的写作要求"]','再走一段吧。');
+  const toggle=()=>act(async()=>document.querySelector<HTMLInputElement>('[aria-label="带上第1轮原话"]')!.click());
+  const selector='textarea[aria-label="第1轮回答节选"]';
+  await toggle();
+  await click('只摘一段回答');
+  expect(document.body.textContent).not.toContain('带到写作页');
+  await put(selector,'换句话说');
+  expect(document.body.textContent).not.toContain('带到写作页');
+  await click('只看选中的对话');
+  expect(document.querySelector<HTMLTextAreaElement>(selector)!.value).toBe('换句话说');
+  await click('继续挑选');
+  await put(selector,'留在这里。');
+  expect(document.querySelector('.idea-preview')!.textContent).not.toContain('以后的事');
+  await toggle();
+  await toggle();
+  expect(document.querySelector(selector)).toBeNull();
+  expect(document.querySelector('.idea-preview')!.textContent).toContain('以后的事');
+  await click('只摘一段回答');
+  await click('改带完整回答');
+  const reply=document.querySelector('.idea-exchange details div:last-of-type')!.firstChild!;
+  const range=document.createRange();
+  range.setStart(reply,text.indexOf('留在'));range.setEnd(reply,text.indexOf('。\n以')+1);
+  window.getSelection()!.removeAllRanges();window.getSelection()!.addRange(range);
+  await click('只摘一段回答');
+  expect(document.querySelector<HTMLTextAreaElement>(selector)!.value).toBe('留在这里。');
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith('再走一段吧。',expect.objectContaining({
+    text:expect.stringMatching(/接下来呢？\n搭档回答节选（其余略）　留在这里。$/),
+  }),'chosen');
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('回来时明确换到新空章，选中的对话和本轮要求都还在，换位置不发任务也不消耗标记',async()=>{
   const {api,props}=fixture();
   const from='manuscript/第一章.md', next='manuscript/第二章.md';
