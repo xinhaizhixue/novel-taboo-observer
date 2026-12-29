@@ -71,6 +71,9 @@
 .idea-room .idea-subtle { background:transparent; border:0; font-size:13px; padding:5px 0; color:var(--muted); }
 .idea-room .idea-line .idea-subtle + .idea-subtle { margin-inline-start:16px; }
 .idea-point, .idea-line.reply > .idea-point-paste { font-size:14px; margin:6px 0; overflow-wrap:anywhere; }
+.idea-room .idea-point > button.idea-subtle {
+  display:flex; align-items:center; gap:4px; color:var(--accent-2); text-align:start; cursor:pointer;
+}
 .idea-room .idea-point blockquote {
   border-inline-start:2px solid var(--accent); padding:1px 12px; max-height:6.5em;
   line-height:1.6; overflow:auto; margin:6px 0; white-space:pre-wrap;

@@ -7,6 +7,7 @@ import { TryIdea } from '../src/components/TryIdea';
 import { Pins, QuoteEditor } from '../src/components/IdeaNotes';
 import { IdeaOnReturn, homeIdea, setHomeIdea, visibleIdea } from '../src/components/IdeaOnReturn';
 import { IdeaPreview } from '../src/components/IdeaPreview';
+import { PreviousPoint } from '../src/components/PointToReply';
 import { places, previousReply } from '../src/components/KeepWords';
 import { parseOutline, IdeaEntry } from '../src/components/study/IdeaEntry';
 import { StartBook } from '../src/components/Welcome';
@@ -1939,6 +1940,25 @@ it('引句不越过未存稿，全部缺席不说没找到。原稿不符也不�
 
 const pointingTurn={id:'talk-'+'b'.repeat(36),author:'我在犹豫。',at:'x',angle:'talk' as const,
   answer:{reply:'那扇门。有人在等。没人叫他。',clues:[]}};
+it('回听讨论时按需读出选句，折起移除正文，停用后不能借旧位置看原话',async()=>{
+  const point={turn:pointingTurn.id,start:4,end:8,round:1};
+  const render=(hidden=false)=>act(async()=>root.render(<PreviousPoint
+    book={{...empty(),turns:[{...pointingTurn,hidden}]}} point={point}/>));
+  const label='当时指的是第1轮回答里的一段话';
+  const expanded=()=>node.querySelector('button')?.getAttribute('aria-expanded');
+  await render();
+  expect(node.textContent).not.toContain('有人在等');
+  expect(expanded()).toBe('false');
+  await click(label);
+  expect(expanded()).toBe('true');
+  expect(node.querySelector('blockquote')?.textContent).toBe('有人在等');
+  await click(label);
+  expect(node.textContent).not.toContain('有人在等');
+  await click(label);
+  await render(true);
+  expect(node.textContent).toContain('现在不能查看这段引用');
+  expect(node.textContent).not.toContain('有人在等');
+});
 function pointingRoom(){
   const {props}=fixture();
   const book:IdeaState={...empty(),turns:[pointingTurn],revision:'a'.repeat(64)};

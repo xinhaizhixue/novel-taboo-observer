@@ -1,4 +1,5 @@
 import { useState, type RefObject } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { errorMessage } from '../lib/format';
 import { pointedWords, pointLimit, type IdeaBook, type ReplyPoint, type SentPoint } from '../shared/ideas';
 import { ReadableWords } from './IdeaPreview';
@@ -69,9 +70,17 @@ export function showPoint(book:IdeaBook, point:ReplyPoint | SentPoint) {
 }
 
 export function PreviousPoint({ book, point }: {book:IdeaBook;point:SentPoint}) {
-  const found=showPoint(book,point);
-  return <details className="idea-point">
-    <summary>当时指的是第{point.round}轮回答里的一段话</summary>
-    {found.quote ? <blockquote><ReadableWords text={found.quote}/></blockquote> : <small>现在不能查看这段引用。</small>}
-  </details>;
+  // In Electron, expanding a native details sometimes leaves only its summary
+  // in the macOS accessibility tree. Mount the actual words on demand.
+  const [open,setOpen]=useState(false);
+  const found=open ? showPoint(book,point) : undefined;
+  const Caret=open ? ChevronDown : ChevronRight;
+  return <div className="idea-point">
+    <button type="button" className="idea-subtle" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
+      <Caret size={14} aria-hidden="true"/>当时指的是第{point.round}轮回答里的一段话
+    </button>
+    {found && (found.quote
+      ? <blockquote><ReadableWords text={found.quote}/></blockquote>
+      : <small>现在不能查看这段引用。</small>)}
+  </div>;
 }
