@@ -12,7 +12,7 @@ import {
   type ReadingFilter,
 } from '../lib/report-window';
 import { InterruptedChanges } from './InterruptedChanges';
-import { chapterReferences } from '../shared/review-selection';
+import { chapterReferences, comparisonPath } from '../shared/review-selection';
 import { viewScope } from '../shared/work-scope';
 import type { PanelReading } from '../lib/panel-reading';
 import { recheckReceipt, type RecheckRequest } from '../lib/recheck-receipt';
@@ -446,6 +446,7 @@ export function ReviewPanel(options: Props) {
       comparison={extra && {
         chapter: file, path: extra.path, invalid: invalidReference || excludedChapters(run).has(extra.path),
       }}
+      restoreComparison={writerComparison(run)}
       review={(path) => {
         const paired = path === file ? extra : undefined;
         if (paired && (invalidReference || excludedChapters(run).has(paired.path))) return;
@@ -472,6 +473,23 @@ export function ReviewPanel(options: Props) {
     : [];
   const pinned = optionsBefore.find((f) => f.path === extra?.path && f.hash === extra?.hash);
   const invalidReference = !!extra && (!pinned || reviewLength(pinned) > left);
+  const chooseReference = (path: string) => {
+    const row = optionsBefore.find((item) => item.path === path);
+    setReference(row ? {
+      chapter: file, path: row.path, hash: row.hash,
+      questions: comparisonQuestions(latest, file, selected?.hash, project.comments),
+    } : undefined);
+    setError('');
+  };
+  function writerComparison(run: AgentTaskRecord) {
+    const after = run.reviewAfter;
+    if (extra || !valid || scope !== 'chapter' || run.changedFiles.length !== 1 ||
+        run.changedFiles[0] !== file || after?.check !== 'full' || !after.referenceHash) return;
+    const path = comparisonPath(run.readPaths, after.referencePath);
+    const row = optionsBefore.find(item => item.path === path && item.hash === after.referenceHash);
+    if (!path || !row || reviewLength(row) > left || excludedChapters(run).has(path)) return;
+    return { path, select: () => chooseReference(path) };
+  }
   return (
     <div className="page literary-review-page">
       <header>
@@ -663,14 +681,7 @@ export function ReviewPanel(options: Props) {
               <Select
                 aria-label="另对照一章"
                 value={extra?.path ?? ''}
-                onChange={(event) => {
-                  const row = optionsBefore.find((item) => item.path === event.target.value);
-                  setReference(row ? {
-                    chapter: file, path: row.path, hash: row.hash,
-                    questions: comparisonQuestions(latest, file, selected?.hash, project.comments),
-                  } : undefined);
-                  setError('');
-                }}
+                onChange={(event) => chooseReference(event.target.value)}
                 entries={[
                   { value: '', label: '不添加' },
                   ...optionsBefore.map((row) => ({

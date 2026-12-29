@@ -42,6 +42,7 @@ export function Delivery({
   options,
   review,
   comparison,
+  restoreComparison,
   busy,
   index,
   showSource,
@@ -52,6 +53,7 @@ export function Delivery({
   options: ReviewCardOptions;
   review: (path: string) => void;
   comparison?: { chapter: string; path: string; invalid: boolean };
+  restoreComparison?: { path: string; select: () => void };
   busy: boolean;
 }) {
   const { chapterLabel } = useFileNames();
@@ -61,7 +63,14 @@ export function Delivery({
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const { pending } = state;
-  const paired = comparison && comparison.chapter === pending[0] ? comparison : undefined;
+  // A quick recheck after editing may have covered the brief without the
+  // earlier chapter. A deliberate second selection must keep the brief too.
+  const edited = state.changed && run.changedFiles.length === 1 ? run.changedFiles[0] : undefined;
+  const previous = edited && index.readings.get(edited)?.earlierReference;
+  const reviewPath = pending[0] ?? (
+    edited && comparison?.chapter === edited && comparison.path !== previous ? edited : undefined
+  );
+  const paired = comparison && comparison.chapter === reviewPath ? comparison : undefined;
   const preview = run.objective.length > 100 && !confirm ? previewEnds(run.objective) : undefined;
   const signature = JSON.stringify([
     state.hashes,
@@ -131,10 +140,15 @@ export function Delivery({
           <button onClick={() => showSource(run.authorReviewId!)}>查看退改前的报告</button>
         )}
         {run.deliveryHashes && <button onClick={() => onCompare(run)}>比较本轮改动</button>}
-        {state.canDecide && !!pending.length && (
-          <button disabled={busy || paired?.invalid} onClick={() => review(pending[0])}>
+        {state.canDecide && edited && restoreComparison && (!state.complete || !previous) && (
+          <button disabled={busy} onClick={restoreComparison.select}>
+            再选交稿时的对照章 · {chapterLabel(restoreComparison.path)}
+          </button>
+        )}
+        {state.canDecide && reviewPath && (
+          <button disabled={busy || paired?.invalid} onClick={() => review(reviewPath)}>
             {state.basisChanged ? '按新资料核对' : state.read ? '核对本轮要求' : '复查'}{' '}
-            {chapterLabel(pending[0])}
+            {chapterLabel(reviewPath)}
             {paired?.invalid ? ' · 请更换或清除对照章' :
               (paired ? ' · 另对照' + chapterLabel(paired.path) : '') + ' · 最多调用 2 次'}
           </button>

@@ -3149,6 +3149,51 @@ it.each(['对照','换稿','排除'])('手改后在交付卡同时核对本轮�
  expect(host.querySelector('[aria-label="另对照一章"]')?.textContent).toContain('不添加');
 });
 
+it.each(['手改','漏选','已对照','换稿','排除','超长','相邻','缺少路径','未手改'])(
+ '手改后的交付卡让作者主动重选交稿时的对照章 · %s', async variant => {
+  const state=project(), main='manuscript/三.md', middle='manuscript/二.md';
+  state.files=[filePath,middle,main].map(path=>({...state.files[0],path,bodyCharacters:30,
+    hash:path===filePath && variant==='换稿'?'new':'current',
+    textLength:path===filePath && variant==='超长'?48_000:30}));
+  state.tasks=[{...state.tasks[0],id:'t',latestRunId:'r',links:[main]}];
+  state.agentTasks=[{...state.agentTasks[1],id:'r',creativeTaskId:'t',changedFiles:[main],
+    deliveryHashes:{[main]:variant==='未手改'?'current':'before'},readPaths:[filePath,middle],
+    reviewAfter:{check:'full',adapter:'codex',effort:'high',interval:3,window:2,referenceHash:'current',
+      referencePath:variant==='缺少路径'?undefined:variant==='相邻'?middle:filePath},
+    materialChoices:variant==='排除'?[{kind:'manuscript',source:filePath,included:false} as never]:[]}];
+  state.reviews=variant==='漏选'||variant==='已对照'?[{...readingFixture([main]),sourceWriterTaskId:'r',
+    earlierReference:variant==='已对照'?filePath:undefined}]:[];
+  if(variant==='已对照'){
+    const report=state.reviews[0];
+    report.sources.push({filePath,hash:'current',referenceOnly:true});
+    const world=report.assessments!.find(row=>row.dimension==='world')!;
+    world.evidence=[...world.evidence!,{filePath,quote:'她在门口撑开伞。'}];
+  }
+  const onRun=vi.fn();
+  const draw=()=>act(async()=>root.render(createElement(ReviewPanel,{project:{...state},currentFile:main,
+    agents:[{id:'codex',available:true,name:'测试'}],settings:DEFAULT_SETTINGS,actions:{},adapter:'codex',
+    onRefresh:vi.fn(),onRun} as never)));
+  await draw();
+  const action=(text:string)=>[...host.querySelectorAll<HTMLButtonElement>('.delivery-actions button')]
+    .find(b=>b.textContent?.includes(text));
+  const choose=action('再选交稿时的对照章 · 一');
+  if(variant!=='手改'&&variant!=='漏选'){
+    expect(action('再选交稿时的对照章')).toBeUndefined();
+    if(variant==='已对照')expect(action('我已读完，确认这版')).toBeDefined();
+    return;
+  }
+  if(variant==='漏选')expect(action('我已读完，确认这版')).toBeDefined();
+  expect(action('另对照一')).toBeUndefined();
+  await act(async()=>choose!.click());
+  expect(action('再选交稿时的对照章')).toBeUndefined();
+  expect(onRun).not.toHaveBeenCalled();
+  expect(host.querySelector('[aria-label="另对照一章"]')?.textContent).toContain('一');
+  await act(async()=>action('另对照一')!.click());
+  expect(onRun).toHaveBeenCalledTimes(1);
+  expect(onRun).toHaveBeenCalledWith(main,'chapter',1,'r',[main],undefined,expect.anything(),undefined,undefined,filePath);
+  expect(host.querySelector('[aria-label="另对照一章"]')?.textContent).toContain('不添加');
+});
+
 it('交付只把当前章放在审改首屏，不截掉最后一条要求，作者对照与重新调用明确分开',async()=>{
  const state=project(),paths=[filePath,'manuscript/二.md','manuscript/三.md'];
  state.files=paths.map(path=>({...state.files[0],path}));
