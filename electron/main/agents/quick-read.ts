@@ -127,6 +127,10 @@ function namedPassages(
   // One level of dialogue may itself be quoted. Both quote marks are
   // part of the text we have to find in the supplied passage.
   const excerpts = /“((?:[^“”]|“[^“”]*”)+)”(?:\s*(?:另有|、|\r?\n)\s*“((?:[^“”]|“[^“”]*”)+)”)?\s*/uy;
+  // A source line can itself start and end in dialogue, with narration
+  // between the utterances. Verify the entire line including its punctuation.
+  // An explicit pair of excerpts still follows the grammar above.
+  const dialogue = /(“[^“”\r\n]+”[^“”\r\n]+“[^“”\r\n]+”)[ \t　]*(?:\r?\n\s*|$)/uy;
   const seen = new Set<string>();
   const verified: string[] = [];
   while (group.lastIndex < evidence.length) {
@@ -135,7 +139,11 @@ function namedPassages(
     excerpts.lastIndex = group.lastIndex;
     const parts = excerpts.exec(evidence);
     if (!parts) return [];
+    dialogue.lastIndex = group.lastIndex;
+    // Adjacent labels need no line break. Preserve both source boundaries.
     group.lastIndex = excerpts.lastIndex;
+    const line = !parts[2] && !group.test(evidence) && dialogue.exec(evidence);
+    group.lastIndex = line ? dialogue.lastIndex : excerpts.lastIndex;
     const local = match[1] === '本章';
     const heading = match[4];
     const label = (match[2] ?? match[3] ?? '').replace(/两/gu, '二').replace(/〇/gu, '零');
@@ -151,7 +159,7 @@ function namedPassages(
     if (!original || sent.some(c => c.original !== original)) return [];
     const body = manuscriptBody(original);
     const ranges: { start: number; end: number }[] = [];
-    for (const part of parts.slice(1).filter(Boolean)) {
+    for (const part of line ? [line[1]] : parts.slice(1).filter(Boolean)) {
       if (!part.trim()) return [];
       const start = local ? locate(part)?.start : uniquePassage(original, body, part);
       if (start === undefined || start < 0) return [];

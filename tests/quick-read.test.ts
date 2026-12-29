@@ -75,6 +75,39 @@ it('引文里还带一句完整对白。不给省略、挪换或增补引号的�
     expect(send(bad).accepted,bad).toBe(0);
 });
 
+it('夹着叙述的对白若是完整连续原话，按一处核对，保留话语的引号和出处', () => {
+  const line = '“一早，”他摇了摇头，“我就看见了。”';
+  const earlier = '# 正篇第三章\n\n' + line;
+  const ref = '前传第一章\n\n' + line + '\n\n前传第二章\n\n别处。';
+  const current = content + '\n\n' + line;
+  const run = (evidence: string, original = earlier, end = original.length, text = content) =>
+    quickRead({
+      content: text, editable: quote, sources: [original.slice(0, end), ref],
+      notes: original.slice(0, end) + '\n' + ref, reference: ref,
+      chapters: [{number: 3, original, start: 0, end}],
+    }).parse(JSON.stringify({
+      reading: '印象', keep: '后句。', why: '理由',
+      issues: [{kind: 'continuity', quote, evidence, impact: '影响', cause: '原因', direction: '建议'}],
+    }));
+  const label = '前文 3：' + line;
+  const mix = '本章：“前句。”\n前传第一章：' + line;
+  expect(run(mix).request).toContain('旁证 · 本章 · 前句。\n旁证 · 资料 前传第一章 · ' + line);
+  expect(run(label + '\r\n本章：“后句。”').request).toContain('旁证 · 前文 3 · ' + line);
+  expect(run('本章：' + line, earlier, earlier.length, current).request).toContain('旁证 · 本章 · ' + line);
+  expect(run('本章：“前句。”前文 3：“我就看见了。”').accepted).toBe(1);
+  expect(run('前文 3：“我就看见了。”本章：“后句。”').accepted).toBe(1);
+  expect(run('前文 3：“甲乙。”前文 4：“丙丁。”', '“甲乙。”前文 4：“丙丁。”').accepted).toBe(0);
+  for (const invalid of [label.replace('他', '她'), label.replace('，”', '，'), label + '补充',
+    label.slice(0, -1), label.replace('3', '2'), mix.replace('第一章', '第二章'), mix + '\n读者：别处。']) {
+    expect(run(invalid).accepted, invalid).toBe(0);
+  }
+  expect(run(label, earlier, earlier.length - 1).accepted).toBe(0);
+  expect(run(label, earlier, earlier.length, current).accepted).toBe(0);
+  expect(run(label, earlier + '\n' + line).accepted).toBe(0);
+  expect(run(label, '<!-- ' + line + ' -->').accepted).toBe(0);
+  expect(run(label, earlier.replace('头，', '头，\n\n')).accepted).toBe(0);
+});
+
 it('单句也应核实出处', () => {
   expect(verifyPrior('第 11 篇：“记录在前。”').request).toContain('旁证 · 前文 11 · 记录在前。');
 });
