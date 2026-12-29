@@ -91,6 +91,73 @@ it('长列表先列已选，折叠时不挂载内容。按卷章定位勾选并�
   expect(pack.items[469].included).toBe(false);
 });
 
+it('边翻边改时原章留在手下，换了材料编号、正文和返回顺序也能原位读新稿、再勾回去', async () => {
+  const pack = materials();
+  pack.items = pack.items.slice(0, 31).map((item, i) => ({ ...item, included: i > 0 && i <= 25 }));
+  pack.characters = 50;
+  const onBuild = vi.fn(async (_next: ContextPack) => {});
+  const show = async (p: ContextPack) =>
+    act(async () => root.render(<ContextPanel pack={p} onBuild={onBuild} />));
+  await show(pack);
+  const checks = () => host.querySelectorAll<HTMLInputElement>('.context-list input');
+  const second = checks()[1];
+  const card = second.closest('.context-material')!;
+  await act(async () => card.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+  await act(async () => second.click());
+  const changed = onBuild.mock.calls[0][0];
+  expect(changed.items[2]).toMatchObject({ included: false, manual: true });
+  const fresh = {
+    ...changed, id: 'fresh',
+    items: changed.items.map((row, i) => ({
+      ...row, id: 'fresh-' + i, content: i === 2 ? '改稿' : '样本',
+    })).reverse(),
+  };
+  await show(fresh);
+  expect(checks()[1] === second).toBe(true);
+  expect(second.checked).toBe(false);
+  expect(card.textContent).toContain('改稿');
+  expect(host.textContent).toContain('已选 24 份 · 48');
+  expect(checks()).toHaveLength(24);
+  await act(async () => second.click());
+  const restored = onBuild.mock.calls[1][0];
+  expect(restored.items.map((row) => row.id)).toEqual(fresh.items.map((row) => row.id));
+  expect(restored.items.find((row) => row.id === 'fresh-2')).toMatchObject({ included: true, content: '改稿' });
+  expect(restored.characters).toBe(50);
+  await show({ ...restored, id: 'again' });
+  expect(checks()[1] === second).toBe(true);
+  expect(second.checked).toBe(true);
+  expect(card.querySelector('[aria-expanded=true]')).not.toBeNull();
+  await show({ ...fresh, task: '另一次任务' });
+  expect(checks()[0].getAttribute('aria-label')).toContain('第25章');
+  expect(second.isConnected).toBe(false);
+});
+
+it('从第二页勾选不跳回去，过滤、清除和主动重新准备能核对新的已选顺序', async () => {
+  const pack = materials();
+  const onBuild = vi.fn(async (_next: ContextPack) => {});
+  const show = async (p: ContextPack) =>
+    act(async () => root.render(<ContextPanel pack={p} onBuild={onBuild} />));
+  await show(pack);
+  await act(async () => host.querySelector<HTMLButtonElement>('.context-list > .text-action')!.click());
+  const checks = () => host.querySelectorAll<HTMLInputElement>('.context-list input');
+  const extra = checks()[40];
+  await act(async () => extra.click());
+  const next = { ...onBuild.mock.calls[0][0], id: 'added' };
+  await show(next);
+  expect(checks()[40] === extra).toBe(true);
+  expect(extra.checked).toBe(true);
+  const field = host.querySelector<HTMLInputElement>('.context-find')!;
+  await act(async () => type(field, '2卷 三十九'));
+  expect(checks()[0] === extra).toBe(true);
+  await act(async () => type(field, ''));
+  expect(checks()).toHaveLength(24);
+  expect(checks()[0].getAttribute('aria-label')).toContain('第468章');
+  await act(async () => host.querySelector<HTMLButtonElement>('.context-header button')!.click());
+  expect(onBuild.mock.calls[1][0].previewed).toBe(false);
+  await show({ ...next, id: 'rebuilt' });
+  expect(checks()[0].getAttribute('aria-label')).toContain('第39章');
+});
+
 it('重新准备失败时留住作者输入，成功后才清空，提交期间锁定本轮勾选', async () => {
   const pack = materials();
   const onBuild = vi.fn(async (_pack: ContextPack) => {}).mockRejectedValueOnce(new Error('材料变化'));

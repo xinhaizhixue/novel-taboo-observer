@@ -132,6 +132,22 @@ type Props = {
 };
 const page = 24;
 
+function materialKey(item: ContextItem) {
+  return item.kind + ':' + (item.kind === 'author-note' ? item.id : item.source);
+}
+
+// Rebuilding a selection creates new material ids and may change the order.
+// Hold only the display positions, never the old text or the submitted array.
+function arrangeMaterials(rows: ContextItem[], positions?: ReadonlyMap<string, number>) {
+  const first: ContextItem[] = [], kept: ContextItem[] = [], last: ContextItem[] = [];
+  for (const item of rows) {
+    const position = positions?.get(materialKey(item));
+    if (position !== undefined) kept[position] = item;
+    else (item.included ? first : last).push(item);
+  }
+  return first.concat(kept.filter(Boolean), last);
+}
+
 function MaterialRow({
   item,
   busy,
@@ -342,6 +358,7 @@ function Selection({
   const [editing, setEditing] = useState<string>();
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(page);
+  const [positions, setPositions] = useState<ReadonlyMap<string, number>>();
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -369,14 +386,21 @@ function Selection({
         previous: undefined,
       };
     }
-    void build({ pack: next });
+    void build({ pack: next }).then((ok) => {
+      if (ok) setPositions(undefined);
+    });
+  };
+  const ordered = useMemo(() => arrangeMaterials(pack.items, positions), [pack.items, positions]);
+  const toggle = (item: ContextItem, included: boolean) => {
+    const result = setContextItemIncluded(pack, item.id, included);
+    if (!result.error) setPositions(new Map(ordered.map((row, i) => [materialKey(row), i])));
+    void build(result);
   };
   const { items, count } = useMemo(() => {
     const matches = chapterQuery(query);
-    const selected: ContextItem[] = [],
-      other: ContextItem[] = [];
+    const items: ContextItem[] = [];
     let count = 0;
-    for (const item of pack.items) {
+    for (const item of ordered) {
       if (item.included) count++;
       if (
         !query.trim() ||
@@ -384,10 +408,10 @@ function Selection({
         matches(materialTitle(item, chapterLabel)) ||
         (pack.role === 'memory-curator' && matches(previewMaterial(item)))
       )
-        (item.included ? selected : other).push(item);
+        items.push(item);
     }
-    return { items: selected.concat(other), count };
-  }, [pack, query, chapterLabel]);
+    return { items, count };
+  }, [ordered, pack.role, query, chapterLabel]);
   async function build(result: { pack: ContextPack; error?: string }) {
     if (busy) return false;
     if (staleReply && result.pack.plan?.intent.chapterReplyId) {
@@ -538,12 +562,12 @@ function Selection({
       <div className="context-list">
         {items.slice(0, limit).map((item) => (
           <MaterialRow
-            key={item.kind + ':' + (item.kind === 'author-note' ? item.id : item.source)}
+            key={materialKey(item)}
             item={item}
             busy={busy}
             revealOriginal={!!pack.onlyChapter && item.kind === 'current-buffer' && item.included}
             required={item.kind === 'current-buffer' || !!pack.writePaths?.includes(item.source)}
-            onToggle={(included) => void build(setContextItemIncluded(pack, item.id, included))}
+            onToggle={(included) => toggle(item, included)}
             onEdit={() => {
               typed.current = undefined;
               setEditing(item.id);
