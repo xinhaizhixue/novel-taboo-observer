@@ -472,11 +472,52 @@ it.each([{legacy:true},{detached:true},{reason:'before-writer'}])('未绑定的�
 
 it.each([
   ['初稿。','初稿。\n\n再写了一段。','这份备份包含当前原稿和接写的文字'],
+  ['初稿。\n\n再写了一段。','初稿。','恢复这份备份会删去后文'],
+  ['初稿。\n  ','初稿。','恢复会替换当前稿'],
   ['初稿。','初稿。','和当前稿相同，无需恢复'],
   ['已手改。','初稿。\n\n再写了一段。','恢复会替换当前稿'],
 ])('分段备份按当前原稿判断恢复的影响，查看不写回 %s %s',async(current,backup,hint)=>{
   const {props}=await compareCandidate(current,backup,{reason:'writer-opening'});
   expect(modal().textContent).toContain(hint);
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
+it('查看空章的前段时交齐整稿，旧比较不再劝恢复，重新核对只读这一份备份', async()=>{
+  const {props,button,click}=await compareCandidate('', '初稿。', {reason:'writer-opening'});
+  expect(modal().textContent).toContain('想从这里接下去');
+  await act(async()=>root.render(<RecoveryDialog {...props} locked />));
+  await click('读备份全文');
+  const content='初稿。\n\n接着写完。';
+  const ready={...props.buffer,version:2,content,savedContent:content,diskHash:'arrived'};
+  await act(async()=>root.render(<RecoveryDialog {...props} buffer={ready} />));
+  expect(modal().textContent).not.toContain('想从这里接下去');
+  expect(modal().textContent).not.toContain('当前稿 0 字');
+  expect(modal().querySelector('[role=alert]')?.textContent).toContain('打开时的底稿');
+  expect(button('备份当前稿并恢复').disabled).toBe(true);
+  expect(modal().querySelector('textarea')?.value).toBe('初稿。');
+  const reload=vi.fn().mockResolvedValueOnce({path:filePath,content:'初稿。',hash:'stale'})
+    .mockResolvedValue({path:filePath,content:'初稿。',hash:'arrived'});
+  window.workbench.restoreRecovery=reload;
+  await click('与最新稿重新比较');
+  expect(modal().textContent).toContain('文件刚刚有变动');
+  expect(button('备份当前稿并恢复').disabled).toBe(true);
+  await click('与最新稿重新比较');
+  expect(reload).toHaveBeenLastCalledWith(expect.objectContaining({id:'candidate',path:filePath}),expect.anything());
+  expect(modal().textContent).toContain('恢复这份备份会删去后文');
+  expect(modal().textContent).toContain('接着写完。');
+  expect(modal().querySelector('[role=alert]')).toBeNull();
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
+it.each([
+  {locked:true},{state:'dirty'},{path:'manuscript/其他.md'},{localCopyId:'copy-2'},
+  {projectRoot:'elsewhere'},{composing:true}
+])('前段过期不可在其他作品、他章或写作途中重新比较 · %o',async(change)=>{
+  const {props,button}=await compareCandidate('', '初稿。', {reason:'writer-opening'});
+  const {locked=false,...rest}=change as Partial<typeof props.buffer>&{locked?:boolean};
+  const current={...props.buffer,...rest,version:2};
+  await act(async()=>root.render(<RecoveryDialog {...props} locked={locked} buffer={current} />));
+  expect(button('与最新稿重新比较')).toBeUndefined();
+  expect(button('备份当前稿并恢复').disabled).toBe(true);
+  expect(modal().textContent).not.toContain('可以先恢复');
   expect(props.onRestore).not.toHaveBeenCalled();
 });
 it('接写卡片在等待及中断时显示前段并只打开本章对应的本地历史',async()=>{

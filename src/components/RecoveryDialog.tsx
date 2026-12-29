@@ -1,6 +1,6 @@
 import { useFileNames } from '../lib/file-names';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { documentScope, type BufferState } from '../lib/document-session';
+import { documentScope, sameDocumentScope, type BufferState } from '../lib/document-session';
 import { characters, errorMessage } from '../lib/format';
 import { roundDiff } from '../shared/round-diff';
 import { backupRef, recoveryLabel as label, matchingBackup, recoveryList, matchesDraft, trialReading, type DraftRef } from '../lib/recovery';
@@ -16,6 +16,16 @@ type Preview = { entry: Entry; baseline: BufferState; content: string };
 
 function date(entry: Entry) {
   return new Date(entry.createdAt).toLocaleString();
+}
+
+function openingHint(current: string, backup: string, locked: boolean) {
+  if (locked) return '现在可以先读，查看不会打断写作。';
+  if (backup === current) return '和当前稿相同，无需恢复。';
+  if (!manuscriptBody(current)) return '想从这里接下去，可以先恢复这份备份，再从正文里选“接着写”。';
+  if (backup.startsWith(current)) return '这份备份包含当前原稿和接写的文字。请先读完新增部分，再决定是否恢复。';
+  if (current.startsWith(backup) && manuscriptBody(backup) && manuscriptBody(current.slice(backup.length)))
+    return '当前稿已包含这段，后面还有正文。恢复这份备份会删去后文。';
+  return '恢复会替换当前稿，请先核对两份稿子中各自要留的文字。';
 }
 
 export function RecoveryDialog({
@@ -113,6 +123,11 @@ export function RecoveryDialog({
     [preview, blind]
   );
   const changes = pieces.filter((item) => item.changed);
+  const stale = preview?.baseline !== buffer || buffer.state !== 'saved';
+  const canCompareAgain = stale && preview && !locked && buffer.state === 'saved' &&
+    !buffer.composing && buffer.content === buffer.savedContent && !buffer.conflict &&
+    preview.entry.path === buffer.path && preview.baseline.path === buffer.path &&
+    sameDocumentScope(preview.baseline, buffer) && !preview.entry.detached && !preview.entry.legacy;
   const reading = useMemo(() => {
     if (!preview || blind) return;
     const info = trialReading(records, preview.entry, preview.baseline, preview.content,
@@ -122,14 +137,14 @@ export function RecoveryDialog({
   const mayPick = !!preview && preview.entry.reason === 'revision-candidate' &&
     !preview.entry.legacy && !preview.entry.detached && preview.entry.path === buffer.path &&
     buffer.path.startsWith('manuscript/') && changes.length > 1;
-  const canPick = mayPick && !busy && !locked && preview?.baseline === buffer && buffer.state === 'saved';
+  const canPick = mayPick && !busy && !locked && !stale;
   function startPicking(number: number) {
     if (!canPick) return;
     setPicking(number);
     setError('');
   }
   async function restore(selection?: string) {
-    if (!preview || preview.baseline !== buffer || busy || locked || buffer.state !== 'saved') return;
+    if (!preview || stale || busy || locked) return;
     if (selection !== undefined && (picking === undefined || !mayPick)) return;
     setBusy(true);
     setError('');
@@ -151,7 +166,7 @@ export function RecoveryDialog({
         </p>
       )}
       {blind && preview ? (
-        preview.baseline !== buffer || buffer.state !== 'saved' ? (
+        stale ? (
           <p role="alert">当前稿有变化，请关闭后重新选择盲读版本。</p>
         ) : (
           <HistoryReading
@@ -168,7 +183,7 @@ export function RecoveryDialog({
       ) : preview && picking !== undefined && mayPick ? (
         <TrialPassages key={preview.entry.id} original={preview.baseline.content} pieces={pieces} startAt={picking}
           candidate={preview.content} reading={reading}
-          stale={preview.baseline !== buffer || buffer.state !== 'saved'} locked={locked} busy={busy}
+          stale={stale} locked={locked} busy={busy}
           back={() => { setPicking(undefined); setError(''); }} save={text => void restore(text)} />
       ) : preview ? (
         <div className="round-comparison history-comparison">
@@ -198,19 +213,20 @@ export function RecoveryDialog({
             {mayPick && <button disabled={!canPick}
               onClick={() => startPicking(0)}>从试改里挑几处</button>}
           </div>
+          {stale && <div className="warning-copy">
+            <p role="alert">这里比较的是打开时的底稿。正文有变化或尚未保存，暂时无法恢复。
+              {!canCompareAgain && '请返回写作页确认。'}</p>
+            {canCompareAgain && <button disabled={busy} onClick={() => void inspect(preview.entry)}>
+              与最新稿重新比较
+            </button>}
+          </div>}
           <p role="status">
-            当前稿 {characters(preview.baseline.content).toLocaleString()} 字 · 备份{' '}
+            {stale ? '打开时的底稿' : '当前稿'} {characters(preview.baseline.content).toLocaleString()} 字 · 备份{' '}
             {characters(preview.content).toLocaleString()} 字 ·{' '}
-            {changes.length ? changes.length + ' 处变化' : '与当前内容相同'}
+            {changes.length ? changes.length + ' 处变化' : stale ? '与当时的内容相同' : '与当前内容相同'}
           </p>
-          {preview.entry.reason === 'writer-opening' && <p className="warning-copy">
-            这份备份只有前段。{locked ? '现在可以先读，查看不会打断写作。'
-              : preview.content === preview.baseline.content ? '和当前稿相同，无需恢复。'
-              : !manuscriptBody(preview.baseline.content)
-              ? '想从这里接下去，可以先恢复这份备份，再从正文里选“接着写”。'
-              : preview.content.startsWith(preview.baseline.content)
-              ? '这份备份包含当前原稿和接写的文字。请先读完新增部分，再决定是否恢复。'
-              : '恢复会替换当前稿，请先核对两份稿子中各自要留的文字。'}
+          {!stale && preview.entry.reason === 'writer-opening' && <p className="warning-copy">
+            这份备份只有前段。{openingHint(preview.baseline.content, preview.content, locked)}
           </p>}
           <TrialReadingNote reading={reading} original={preview.baseline.content} candidate={preview.content}
             pieces={pieces} locate={canPick ? startPicking : undefined} />
@@ -222,12 +238,12 @@ export function RecoveryDialog({
                 <label key={index}>
                   <div>
                     <section>
-                      <b>当前稿</b>
+                      <b>{stale ? '打开时的底稿' : '当前稿'}</b>
                       <p>{part.before || '此处没有文字'}</p>
                     </section>
                     <section>
-                      <b>恢复后</b>
-                      <p>{part.after || '此处文字将删除'}</p>
+                      <b>{stale ? '备份' : '恢复后'}</b>
+                      <p>{part.after || (stale ? '此处没有文字' : '此处文字将删除')}</p>
                     </section>
                   </div>
                 </label>
@@ -235,21 +251,17 @@ export function RecoveryDialog({
               {changes.length > 50 && <p>只展示前 50 处变化。可读备份全文，恢复将替换整个文件。</p>}
             </div>
           )}
-          {buffer !== preview.baseline || buffer.state !== 'saved' ? (
-            <p role="alert">底稿有变化或尚未保存，请返回写作页确认后再比较。</p>
-          ) : locked ? (
+          {!stale && (locked ? (
             <p>助手正在写这一章，交稿后再恢复。</p>
           ) : (
             changes.length > 0 && <p>恢复会替换并保存整个文件。当前稿将留在本地历史里，可以再次恢复。</p>
-          )}
+          ))}
           <div className="modal-actions">
             <button onClick={onClose} disabled={busy}>
               保留当前稿
             </button>
             <button
-              disabled={
-                busy || locked || !changes.length || preview.baseline !== buffer || buffer.state !== 'saved'
-              }
+              disabled={busy || locked || !changes.length || stale}
               className="primary"
               onClick={() => void restore()}
             >
