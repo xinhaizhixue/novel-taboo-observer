@@ -137,7 +137,7 @@ it('只给写手的前章默认不再送审，勾选后标出对照版本，换�
   expect(option()).toBeNull();
   expect(api.runAgent).not.toHaveBeenCalled();
 });
-it('写手指定多份前文后可以独立挑一章给第二遍，默认空，改动选择后不沿用旧授权', async () => {
+it('写手指定多份前文后可以独立挑一章给第二遍，默认空，换稿后不沿用旧授权', async () => {
   const {props,api,render}=await prepare();
   const paths=['一','二','三','四'].map(n=>'manuscript/第'+n+'章.md');
   const [first,second,neighbor,main]=paths;
@@ -163,6 +163,65 @@ it('写手指定多份前文后可以独立挑一章给第二遍，默认空，�
   expect(pick().textContent).toContain('不另选');
   await render({project,buffer,preset});
   expect(pick().textContent).toContain('不另选');
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
+it('只调整写手的其他参考章时保留已选的对照章，撤掉再选不恢复，单章和多章都只带授权那版', async () => {
+  const {props,api,render}=await prepare();
+  const paths=['一','二','三','四'].map(n=>'manuscript/第'+n+'章.md');
+  const [first,second,,main]=paths;
+  const project={...props.project,files:paths.map(path=>({path,hash:'同文',category:'manuscript',bodyCharacters:8}))};
+  const buffer={...props.buffer,path:main};
+  const preset={role:'writer',nonce:7,mode:'continue',writePaths:[main],checkAfter:'full'};
+  const pick=()=>host.querySelector<HTMLButtonElement>('button[aria-label="第二遍另对照一章"]');
+  const only=()=>host.querySelector<HTMLInputElement>('.review-choice input[type=checkbox]')!;
+  const toggle=async(file:string)=>act(async()=>host.querySelector<HTMLInputElement>(
+    '.reference-picker label[title="'+file+'"] input')!.click());
+  await render({project,buffer,preset});
+  await type('接着写。');
+  await act(async()=>button('指定参考章节')!.click());
+  await toggle(second);
+  expect(only().checked).toBe(false);
+  await act(async()=>only().click());
+  await toggle(first);
+  expect(pick()?.textContent).toContain('第二章');
+  await act(async()=>button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({
+    readPaths:expect.arrayContaining([first,second]),
+    intent:expect.objectContaining({reviewReferencePath:second,reviewReferenceHash:'同文'}),
+  }));
+  await toggle(first);
+  expect(only().checked).toBe(true);
+  await act(async()=>button('本轮材料')!.click());
+  const request=api.createContextPack.mock.calls.at(-1)?.[0];
+  expect(request.readPaths).toEqual([second]);
+  expect(request.intent.reviewReferenceHash).toBe('同文');
+  expect(request.intent.reviewReferencePath).toBeUndefined();
+  await toggle(first);
+  await toggle(second);
+  expect(only().checked).toBe(false);
+  await toggle(second);
+  expect(pick()?.textContent).toContain('不另选');
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
+it.each(['更换送读模型','换掉同名同文的文件','另起一轮'])('第二遍对照遇到%s，撤回授权，切回原设置也不重选', async (change) => {
+  const {props,api,render}=await prepare();
+  const paths=['一','二','三'].map(n=>'manuscript/第'+n+'章.md');
+  const [ref,,main]=paths;
+  const project={...props.project,files:paths.map(path=>({path,hash:'同文',category:'manuscript',bodyCharacters:8}))};
+  const buffer={...props.buffer,path:main};
+  const preset={role:'writer',nonce:8,mode:'continue',writePaths:[main],readPaths:[ref],checkAfter:'full'};
+  const original={project,buffer,preset};
+  const only=()=>host.querySelector<HTMLInputElement>('.review-choice input[type=checkbox]');
+  await render(original);
+  await act(async()=>only()!.click());
+  expect(only()?.checked).toBe(true);
+  const settings={...props.settings,agents:{...props.settings.agents,codexReviewModel:'another-model'}};
+  const update=change==='更换送读模型'?{settings}:change==='另起一轮'?{preset:{...preset,nonce:9}}:
+    {project:{...project,chapterKeys:{[ref]:'other-file'}}};
+  await render({...original,...update});
+  expect(only()?.checked).toBeFalsy();
+  await render(original);
+  expect(only()?.checked).toBe(false);
   expect(api.runAgent).not.toHaveBeenCalled();
 });
 it('通读只改当前整章。有稿必比较，单独取用当前版本的写作要求，停用过的讨论不重发', async () => {

@@ -440,11 +440,13 @@ export function AssistPanel(props: Props) {
         writes.length !== 1 || !primary || !reads.length) return [];
     return deliveryReferences(project.files, primary, reads);
   }, [writer, checkAfter, readPreceding, staleFiles, writes.length, primary, readKey, project.files]);
-  const pairKey = comparisons.length
-    ? JSON.stringify([viewScope(project), preset?.nonce, mode, primary, readKey, comparisons.map(row => row.hash), sourceKeys])
-    : '';
-  const pairId = (path: string) => JSON.stringify([pairKey, path]);
-  const selectedComparison = pairedReading ? comparisons.find(row => pairId(row.path) === pairedReading) : undefined;
+  // The single review grant belongs to these two files, not to every
+  // chapter the writer may read. Resolve eligibility again on each edit.
+  const pairId = (row: (typeof comparisons)[number]) => JSON.stringify([
+    viewScope(project), preset?.nonce, mode, reviewAdapter, reviewModel,
+    primary, primary && sourceKeys[primary], row.path, sourceKeys[row.path], row.hash,
+  ]);
+  const selectedComparison = pairedReading ? comparisons.find(row => pairId(row) === pairedReading) : undefined;
   const reviewReferenceHash = selectedComparison?.hash;
   const reviewReferencePath = reads.length > 1 ? selectedComparison?.path : undefined;
   useEffect(() => {
@@ -1419,14 +1421,17 @@ export function AssistPanel(props: Props) {
               {!!comparisons.length && (reads.length === 1 ? (
                 <label className="network-task-toggle">
                   <input type="checkbox" checked={!!reviewReferenceHash}
-                    onChange={e => setPairedReading(e.target.checked ? pairId(comparisons[0].path) : '')} />
+                    onChange={e => setPairedReading(e.target.checked ? pairId(comparisons[0]) : '')} />
                   第二遍也对照{chapterLabel(comparisons[0].path)}（只读）
                 </label>
               ) : (
                 <div>
                   <b>第二遍对照</b>
                   <Select aria-label="第二遍另对照一章" value={selectedComparison?.path ?? ''}
-                    onChange={e => setPairedReading(e.target.value ? pairId(e.target.value) : '')}>
+                    onChange={e => {
+                      const row = comparisons.find(file => file.path === e.target.value);
+                      setPairedReading(row ? pairId(row) : '');
+                    }}>
                     <option value="">不另选</option>
                     {comparisons.map(row => <option key={row.path} value={row.path}>{chapterLabel(row.path)}</option>)}
                   </Select>
