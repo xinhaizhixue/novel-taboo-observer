@@ -1383,6 +1383,80 @@ it('现场核对原稿，被外部修改时不发送旧版本', async () => {
 
 const pair = '\n【试写】X 甲\n【要求】开篇\n【试写】Y 乙\n【要求】接写';
 const start = { observer: true, model: 'mock', effort: 'medium' as const, numbers: ['X', 'Y'] };
+it('独立分段续写沿用收到的前段，只把合成稿交编辑，不能顶替同条件初稿', async()=>{
+  const lead = '雨丝落在茶桌上。';
+  const {service,id,calls,launch}=await fixture(n=>[lead,'',firstDraft,report()][n-1],nextDay);
+  const failed=await launch('splitEdit');
+  expect(failed.state).toBe('failed');
+  expect(failed.steps[0]).toMatchObject({stage:'初稿前段',answer:lead});
+  expect(failed.finalHash).toBeUndefined();
+  const done=await launch('splitEdit',true);
+  expect(done.state,done.problem).toBe('completed');
+  expect(done.splitDelivery).toBe(true);
+  expect(done.steps[0].inherited).toBe(failed.steps[0].task.id);
+  const saved=done.steps.find(s=>s.stage==='初稿');
+  expect(saved?.text).toContain(lead+'\n\n改句。');
+  expect(done.finalHash).toBe(saved?.hash);
+  expect(done.steps.at(-1)).toMatchObject({stage:'编辑与前文核对',reviewedHash:done.finalHash});
+  for(const n of [0,2]) {
+    expect(calls[n].prompt).toContain('最后一章。');
+    expect(calls[n].prompt).toContain('作者本轮来意。');
+  }
+  expect(calls[3].prompt).toContain(lead);
+  expect(calls[3].prompt).toContain('改句。');
+  const {sampleOf}=await import('../src/shared/study-reading');
+  const row=(await service.state()).book!.items[0];
+  expect(sampleOf(row,'splitEdit')?.text).toBe(lead+'\n\n改句。');
+  expect(sampleOf(row,'E')).toBeUndefined();
+  row.attempts[1].steps[0].explanation='不是原来的前段。';
+  expect(sampleOf(row,'splitEdit')).toBeUndefined();
+  await expect(launch('splitEdit',true)).rejects.toThrow('重抽');
+  await expect(launch('E')).rejects.toThrow('助手初稿');
+  await expect(service.start({...start,id,numbers:['X'],method:'D',splitDelivery:true})).rejects.toThrow('分段');
+  expect(calls).toHaveLength(4);
+});
+it('独立分段续写的整章已交付，复核中断时只补读，不另写任何一段',async()=>{
+  const {launch,calls,service}=await fixture(n=>['小屋里没人。',firstDraft,'',report()][n-1],nextDay);
+  const failed=await launch('splitEdit');
+  expect(failed.state).toBe('failed');
+  const retry=await launch('splitEdit',true);
+  expect(retry.state,retry.problem).toBe('completed');
+  expect(retry.steps[0].inherited).toBe(failed.steps[1].task.id);
+  expect(retry.finalHash).toBe(failed.steps[1].hash);
+  expect(calls).toHaveLength(4);
+  const {sampleOf}=await import('../src/shared/study-reading');
+  const row=(await service.state()).book!.items[0];
+  expect(sampleOf(row,'splitEdit')?.hash).toBe(retry.finalHash);
+  row.attempts[1].steps.at(-1)!.reviewedHash='别的版本';
+  expect(sampleOf(row,'splitEdit')).toBeUndefined();
+});
+it('独立分段续写试改后最多五次请求，保存采用稿和对应的真实复核',async()=>{
+  const {launch,calls,service}=await fixture((n,prompt)=>n<5
+    ? ['东门没人。',firstDraft,report([opinion]),'另文。'][n-1]
+    : prompt.indexOf('另文。') < prompt.indexOf('改句。') ? vote('另文。','改句。') : vote('改句。','另文。','right'),nextDay);
+  const result=await launch('splitEdit');
+  expect(result.state,result.problem).toBe('completed');
+  expect(calls).toHaveLength(5);
+  const {sampleOf}=await import('../src/shared/study-reading');
+  const row=(await service.state()).book!.items[0];
+  expect(result.steps.at(-1)?.reviewedHash).toBe(result.finalHash);
+  expect(sampleOf(row,'splitEdit')?.text).toBe('另文。');
+});
+it('空白开头、连载、改原稿、需补读及混合选题一律不能误发分段续章',async()=>{
+  for (const source of [opening,local,intent,'【连载】分线'+pair,nextDay+'\n【前文】'+'甲'.repeat(24001),
+    nextDay+'\n【前文】这是前文。'.repeat(6),
+    nextDay+'\n【试写】Y 不续写\n【要求】写开头']){
+    const {service,id,calls}=await fixture(()=>'不应调用',source);
+    await expect(service.start({...start,id,method:'splitEdit',
+      numbers:source.includes('【试写】Y')?['X','Y']:['X']})).rejects.toThrow('独立续章');
+    expect(calls).toHaveLength(0);
+  }
+});
+it('独立分段续写不接受两个彼此矛盾的交付选项',async()=>{
+  const {service,id,calls}=await fixture(()=>'不应调用',nextDay);
+  await expect(service.start({...start,id,numbers:['X'],method:'splitEdit',splitDelivery:false})).rejects.toThrow('分段交稿');
+  expect(calls).toHaveLength(0);
+});
 it.each(['B','E'] as const)('连载 %s 的前段只能合成一稿，后段中断保留原段，审读整章才可续写',async method=>{
   const studio = method==='E';
   const reviewOnly = studio ? report() : '{"revise":false,"reading":"保留"}';
@@ -1442,7 +1516,7 @@ it.each(['B','E'] as const)('连载 %s 后段夹带格式自检时只留前段�
   await expect(service.start({...order,numbers:['Y']})).rejects.toThrow('顺序');
   expect(calls).toHaveLength(2);
 });
-it('分段交稿只允许连载续写，不能让后段抄回前段或把试写片段当成初稿',async()=>{
+it('普通深写只能在分线连载中分段，不能让后段抄回前段或把试写片段当成初稿',async()=>{
   const lead='街尾的小卖部交了新的电费单。';
   const {service,id,calls}=await fixture(n=>[lead,lead+'它被吹跑了。'][n-1],'【连载】分线'+pair);
   const order = {...start,method:'B' as const,id,splitDelivery:true};

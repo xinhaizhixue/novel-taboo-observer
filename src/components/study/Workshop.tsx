@@ -10,7 +10,7 @@ import { openingBook } from '../../shared/opening-reading';
 import { makeBook,type ReadingBook } from '../../shared/blind-book';
 import { BatchPreview } from './BatchPreview';
 import { SerialRun } from './SerialRun';
-import { defaultSerialLength, draftMissing, maxSerialLength } from '../../shared/study-batches';
+import { defaultSerialLength, draftMissing, maxSerialLength, splitEditLimit } from '../../shared/study-batches';
 import { IdeaEntry } from './IdeaEntry';
 import { JudgeControls,ModelReadings,SingleReadings } from './ModelReadings';
 import { ReadingLedger } from './ReadingLedger';
@@ -109,7 +109,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const visible = [
     ...new Set([
       ...available.filter(m => (m !== 'mapDraft' || book?.items[0].conversation) &&
-        (m !== 'twoFutures' || book?.items.some(x=>seriesEligible(x.brief,m))) &&
+        ((m !== 'twoFutures' && m !== 'splitEdit') || book?.items.some(x=>seriesEligible(x.brief,m))) &&
         (m !== 'revisit' || book?.items[0].brief.series)),
       ...(book?.items.flatMap((row) => row.attempts.map((attempt) => attempt.method)) ?? []),
     ]),
@@ -124,7 +124,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
       ?.attempts.filter((attempt) => attempt.method === chosen) ?? [];
   const tried = item && has(item.brief.number);
   const retry = !!tried?.length && !tried.some((x) => x.state === 'completed');
-  const canSplit = !!item && maySplitDelivery(item.brief,chosen);
+  const canSplit = !!item && chosen !== 'splitEdit' && maySplitDelivery(item.brief,chosen);
   const previousTry = retry ? tried?.at(-1) : undefined;
   const splitKey = JSON.stringify([book?.id, chosen, item?.brief.number, previousTry?.id]);
   const held = retry && tried?.find(a => a.steps.some(s =>
@@ -134,7 +134,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   // this attempt's choice even before its first fragment has arrived.
   const split = canSplit && (held ? !!held.splitDelivery :
     deliveryChoice?.key === splitKey ? deliveryChoice.split : !!previousTry?.splitDelivery);
-  const retryLabel = held ? '沿用存稿继续本篇' : split ? '分段重试本篇' :
+  const retryLabel = held ? '沿用存稿继续本篇' : split || chosen === 'splitEdit' ? '分段重试本篇' :
     previousTry?.splitDelivery ? '改为一次交稿并重试' : '按原条件重试本篇';
   const remaining = book?.items.filter((x) => seriesEligible(x.brief,chosen) && !has(x.brief.number).length).slice(0,24).map((x) => x.brief.number) ?? [];
   const needsDraft = item && draftMissing(item, chosen, model, effort);
@@ -359,7 +359,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {chosen === 'traceLookup'
+                        {chosen === 'splitEdit'
+                          ? '独立续章。分两次写成一份初稿，再通读整章、按需试改与复核，每篇最多 ' + splitEditLimit + ' 次请求。前段留存，不能重抽。只选有 1 至 9 篇前文、连同资料不超过 2.4 万字符且没有待改原稿的接写题。'
+                          : chosen === 'traceLookup'
                           ? '先看前文线索再查找原句，每篇补读一次、写作一次。'
                           : chosen === 'mapDraft'
                           ? '只写首章一次。与讨论原话采用同一组作者输入和原始要求，搭档的回答只附摘记。'
@@ -400,7 +402,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                         随写提醒在本机执行，模型调用可能消耗额度。
                         {(chosen === 'traceLookup' || (!!item.brief.series && ['D','E'].includes(chosen))) &&
                           ' 追查变化时，补读会先从授权前文中浏览最多一千五百字符，再选最多六千字符原文。'}
-                        {!crossedRevision(chosen) && !isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'sketchEdit', 'revisit', 'mapDraft','traceLookup'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {!crossedRevision(chosen) && !isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'sketchEdit', 'revisit', 'mapDraft','traceLookup', 'splitEdit'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       {canSplit && <div className="study-row">
@@ -428,7 +430,9 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                           disabled={busy || !observer || !remaining.length || !!needed}
                           onClick={() => start(remaining)}
                         >
-                          {needed ? '整批还缺 ' + needed.brief.number + ' 的同条件初稿' : '依次试写未写的 ' + remaining.length + ' 篇'}
+                          {needed ? '整批还缺 ' + needed.brief.number + ' 的同条件初稿'
+                            : chosen === 'splitEdit' ? '只续写符合条件的 ' + remaining.length + ' 篇 · 最多 ' + remaining.length * splitEditLimit + ' 次请求'
+                            : '依次试写未写的 ' + remaining.length + ' 篇'}
                         </button>)}
                       </div>
                     </>

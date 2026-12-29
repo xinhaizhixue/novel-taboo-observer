@@ -312,12 +312,25 @@ export function sampleOf(item: StudyItem, source: Sample) {
     const review=attempt.steps[start+1];
     if (review?.stage!=='通读' || review.task.state!=='completed' || review.reviewedHash!==initial.hash) return;
   }
-  if (method === 'openSelf') {
+  if (method === 'openSelf' || method === 'splitEdit') {
     const copy = attempt.steps.find(s => s.stage === '审改副本');
     if (!seriesEligible(item.brief, method) || !initial?.hash || !initial.text || !initial.copy || !copy?.copy ||
         initial.copy === copy.copy || initial.copyFolder === copy.copyFolder || initial.hash !== copy.hash ||
         initial.text !== copy.text || copy.inherited !== initial.task.id ||
         !attempt.steps.some(s => s.reviewedHash === attempt.finalHash && s.task.state === 'completed')) return;
+  }
+  if (method === 'splitEdit') {
+    // When the review alone was interrupted the saved draft points to the
+    // earlier attempt. Its first part must still match the opening of that draft.
+    const original = initial?.inherited ? item.attempts.find(a => a.method === method &&
+      a.model === attempt.model && a.effort === attempt.effort && a.briefHash === item.hash &&
+      a.steps.some(s => s.stage === '初稿' && s.task.id === initial.inherited &&
+        s.task.state === 'completed' && s.hash === initial.hash && s.text === initial.text)) : attempt;
+    const prefix = original?.steps.find(s => s.stage === '初稿前段' && s.task.state === 'completed');
+    const lead = prefix?.explanation?.trim();
+    const body = initial?.text && manuscriptBody(initial.text);
+    if (!attempt.splitDelivery || !original?.splitDelivery || !body || !lead ||
+        !body.startsWith(lead + '\n\n') || !body.slice(lead.length).trim()) return;
   }
   if (method === 'sceneStart') {
     const part = attempt.steps.find(s => s.stage === '初稿前段' && s.task.state === 'completed');

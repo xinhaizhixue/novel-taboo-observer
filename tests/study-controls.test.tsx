@@ -97,6 +97,23 @@ it('同条件首稿未交时，单篇和整批均在发送前说明缺的稿件'
   ]));
   expect(start).not.toHaveBeenCalled();
 });
+it('分段续写与审改单列，按独立续章范围显示上限且不捎带别题',async()=>{
+  const book=single();
+  book.items=parseBriefs('【试写】X 续章\n【要求】再写一章\n【前文】开头几句。\n【试写】Y 新章\n【要求】写开头')
+    .map(brief=>({brief,hash:brief.number,attempts:[]}));
+  const s:StudyStatus={books:[book],book,available:['D','splitEdit']};
+  const start=vi.fn(async()=>s);
+  const api:StudyApi={state:async()=>s,start,register:vi.fn(),stop:vi.fn(),judge:vi.fn(),combine:vi.fn(),attach:vi.fn()};
+  await act(async()=>root.render(<Workshop api={api} workspace={null}/>));
+  await click('写作助手初稿');
+  await click('分段续写与审改');
+  expect(holder.textContent).toContain('每篇最多 5 次请求');
+  expect(holder.textContent).toContain('只续写符合条件的 1 篇');
+  expect(holder.querySelector('[aria-label="分两次交一份初稿"]')).toBeNull();
+  await act(async()=>holder.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+  await click('只续写符合条件的 1 篇');
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({method:'splitEdit',numbers:['X'],observer:true}));
+});
 it('连载作者指定本批收笔处后，只发到该章，先显示包含查书和复核的上限', async () => {
   const book = single();
   book.items = parseBriefs('【连载】分线' +

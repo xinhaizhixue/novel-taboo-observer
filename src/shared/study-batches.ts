@@ -150,8 +150,11 @@ export type BatchOrder = Pick<StudyOrder, 'id' | 'model' | 'effort' | 'observer'
   maximum: number;
 };
 
+// Opening, completion, full read, optional revision and comparison.
+export const splitEditLimit = 5;
 function writingCalls(row: StudyItem, m: Method) {
   const b = row.brief;
+  if (m === 'splitEdit') return splitEditLimit;
   if (m === 'A' || m === 'noLookup') return 1;
   if (m === 'freeEdit' || m === 'generalSelf') return 2;
   if (m === 'assistantEdited' || m === 'openSelf') return 3;

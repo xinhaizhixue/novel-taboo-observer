@@ -73,6 +73,7 @@ export const availableMethods: Method[] = [
   'A',
   'B',
   'twoFutures',
+  'splitEdit',
   'noSkills',
   'sceneOnly',
   'afterward',
@@ -98,6 +99,7 @@ async function perform(context: StudyContext) {
   if (selfRevision(context.attempt.method) || crossedRevision(context.attempt.method)) return editDraft(context);
   if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
+  if (context.attempt.method === 'splitEdit') return writeThenEdit(context);
   if (context.attempt.method === 'E')
     return reuseDraft(context.item.brief) ? editDraft(context) : writeThenEdit(context);
   if (['A', 'B', 'twoFutures'].includes(context.attempt.method)) return generalWriting(context);
@@ -185,13 +187,17 @@ export class WritingWorkshop implements StudyApi {
       if (!parsed.success || !availableMethods.includes(parsed.data.method))
         throw new Error('请重新核对助手、审阅开关与试写范围。');
       const order = parsed.data;
+      if (order.method === 'splitEdit') {
+        if (order.splitDelivery === false) throw Error('独立续章选的是分段交稿，请重新核对。');
+        order.splitDelivery = true;
+      }
       const book = await this.store.get(order.id);
       const rows = book.items.filter((row) => order.numbers.includes(row.brief.number));
       if (rows.length !== order.numbers.length) throw new Error('题目不在本批或重复选择。');
       checkOrder(book, rows, order);
       for (const row of rows) {
         if (order.splitDelivery && !maySplitDelivery(row.brief, order.method))
-          throw Error('分段交稿只适用于独立分线的连载写作与审改或通用深写。');
+          throw Error('分段交稿请选分线连载的写作与审改、通用深写，或选独立续章的分段续写与审改。');
         if (usesAssistantDraft(row.brief, order.method))
           sourceDraft(row, order.model, order.effort);
         if (crossedRevision(order.method) && !crossedSeeds(row,order.model,order.effort))
@@ -365,7 +371,7 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'revisit', 'twoFutures'].includes(method) || isOpeningExperiment(method)) &&
+          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'splitEdit', 'revisit', 'twoFutures'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )

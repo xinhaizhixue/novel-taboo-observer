@@ -193,7 +193,8 @@ export async function editDraft(ctx: StudyContext, ownDraft?: StudyStep,
       : attempt.method === 'assistantEdited' ? '只带写作助手最初交的稿，另存给通用写手审改。'
       : attempt.method === 'offstage' ? '另存本次初稿，通读时不再附上自行想象的往事。'
       : attempt.method === 'openSelf' ? '另存本次独立写成的初稿，只交给写手通读自修。'
-      : attempt.method === 'sceneStart' ? '两段合成一份初稿，另存一份从头通读，开头同样可以修改。' : ownDraft
+      : attempt.method === 'sceneStart' || attempt.method === 'splitEdit'
+      ? '两段合成一份初稿，另存一份从头通读，开头同样可以修改。' : ownDraft
       ? '逐字沿用本条连载的首次交稿。'
       : '逐字沿用本题写作助手的首次交稿。写作费用计在初稿。',
   };

@@ -159,6 +159,7 @@ export const studyMethods = [
   'sceneStart',
   'openSelf',
   'twoFutures',
+  'splitEdit',
   'legacyOutput',
   'routes',
   'noLookup',
@@ -193,6 +194,7 @@ export const methodLabels: Record<Method, string> = {
   sceneStart: '试验 · 从第一场接着写',
   openSelf: '试验 · 放开写再自修',
   twoFutures: '试验 · 从早晚两处想以后',
+  splitEdit: '试验 · 分段续写与审改',
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
   noLookup: '试验 · 不另查前文',
@@ -397,6 +399,9 @@ export function usesAssistantDraft(brief: WritingBrief, method: Method) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  // This is a separate continuation, never the shared D draft in a D/E comparison.
+  if (method === 'splitEdit') return !brief.series && brief.mode === 'continue' &&
+    !brief.manuscript && !brief.selection && brief.history.length > 0 && !studyReading(brief).ask;
   if (method === 'twoFutures') return !brief.series && !brief.manuscript && !brief.selection &&
     brief.mode === 'continue' && brief.history.length >= 3;
   if (crossedRevision(method)) return !brief.series && brief.mode === 'continue' && !brief.manuscript &&
@@ -446,8 +451,9 @@ export function isOpeningExperiment(method: Method): method is (typeof openingEx
 export function reuseDraft(brief: WritingBrief) {
   return !brief.series || (brief.series.common > 0 && brief.series.chapter === brief.series.common + 1);
 }
-/** No common source draft, passage or independent evaluation can gain an extra writing turn. */
+/** Shared drafts, passages and existing independent comparisons keep their original budgets. */
 export function maySplitDelivery(brief: WritingBrief, method: Method) {
+  if (method === 'splitEdit') return seriesEligible(brief, method);
   return !!brief.series && brief.mode === 'continue' && !brief.manuscript && !brief.selection &&
     !brief.series.common && (method === 'B' || method === 'E');
 }

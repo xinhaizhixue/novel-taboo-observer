@@ -30,6 +30,8 @@ export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyO
   const queued = new Set(rows);
   for (const row of rows) {
     const series = row.brief.series;
+    if (order.method === 'splitEdit' && !seriesEligible(row.brief, order.method))
+      throw Error('独立续章需提供可整篇读入的前文，不能有待改原稿或连载。');
     if (order.method === 'revisit' && (rows.length !== 1 || !openReading(row, order.model, order.effort)))
       throw Error('请只选一章已有同条件审改存稿、且现稿仍有待核对处的连载。');
     if (order.method === 'traceLookup' && !seriesEligible(row.brief, order.method))
