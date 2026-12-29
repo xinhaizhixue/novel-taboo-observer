@@ -27,6 +27,7 @@ export interface RunCardOptions {
   onSettings(): void;
   onCompare(record: AgentTaskRecord): void;
   onCompareTrial?(ref: DraftRef): void;
+  onViewOpening?(ref: Extract<DraftRef, { openingHash: string }>): void;
   onReview(): void;
   onRoutes(): void;
   onStory(runId: string): void;
@@ -97,6 +98,12 @@ export function RunCard({
   const trial = record.revisionVerdict;
   const trialPath = record.writePaths?.length === 1 && record.writePaths[0];
   const opening = writer && record.openingSaved;
+  const viewOpening = trialPath && trialPath.startsWith('manuscript/') && !record.retiredScope &&
+    !record.removedFiles?.length && !options.buffer?.conflict && (
+      (trialPath === options.buffer?.path && options.onCompareTrial) ||
+      (!record.deliveryHashes && ['cancelled','failed','interrupted'].includes(record.state) &&
+        index.files.has(trialPath) && options.onViewOpening)
+    );
   const writingFirst = writer && active && record.calls?.at(-1)?.phase === '写作前段';
   const split = writer && record.promptVersion?.split('/').includes('opening-1');
   const preference = record.role === 'memory-curator' && record.state === 'completed';
@@ -272,10 +279,8 @@ export function RunCard({
                   对照另存的试改
                 </button>
               )}
-            {opening && !record.retiredScope && !record.removedFiles?.length && trialPath &&
-              trialPath.startsWith('manuscript/') && trialPath === options.buffer?.path &&
-              !options.buffer.conflict && options.onCompareTrial && (
-                <button onClick={() => options.onCompareTrial?.({path: trialPath, openingHash: opening.hash})}>
+            {opening && trialPath && viewOpening && (
+                <button onClick={() => viewOpening({path: trialPath, openingHash: opening.hash})}>
                   查看另存的前段
                 </button>
               )}

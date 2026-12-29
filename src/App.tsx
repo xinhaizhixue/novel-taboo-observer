@@ -333,7 +333,7 @@ export default function App() {
       .catch(()=>{ if(documents.current?.editorId===opened.editorId)setNotice({kind:'error',text:'磁盘稿无法读取，本机备份也未成功。请先复制当前文字到安全位置。'}); });
   },[api,documents,inaccessible,buffer?.editorId,buffer?.composing]);
 
-  const openHistory=async (ref:BackupRef)=>{
+  const openHistory=async (ref:BackupRef | Extract<DraftRef,{openingHash:string}>)=>{
     const opened=await openFile(ref.path);
     if(opened && documents.current?.path===ref.path)setRecoveryOpen(ref);
   };
@@ -1038,6 +1038,7 @@ export default function App() {
             onTryReading={lens=>void analyze('selection',undefined,undefined,lens)}
             onCancel={()=>void cancelObserver()} onBoundary={()=>void toggleBoundary()} onReview={()=>selectNavigation('review')}/>),
           agents: (<AssistPanel onOpenThreads={through => selectNavigation('story',true,undefined,through)} onCompareHistory={buffer && view==='editor' ? ()=>setRecoveryOpen(true) : undefined}
+            onViewOpening={view==='continue' ? openHistory : undefined}
             onCompareTrial={buffer && view==='editor' && !buffer.conflict ? ref => {
               if (documents.current === buffer && buffer.path === ref.path) setRecoveryOpen(ref);
             } : undefined}

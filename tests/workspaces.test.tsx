@@ -483,6 +483,33 @@ it('接写卡片在等待及中断时显示前段并只打开本章对应的本�
   expect(link()).toBeUndefined();
 });
 
+it.each(['cancelled','failed','interrupted'] as const)('首页停止后可以先查看原章前段，不重新起笔 · %s', async state => {
+  const book = project(), run = book.agentTasks[1];
+  run.state=state;
+  run.changedFiles=[];
+  run.writePaths=[filePath];
+  run.openingSaved={hash:'opening',han:711,promptHash:'prompt'};
+  const onViewOpening=vi.fn(),onContinue=vi.fn();
+  const render=async()=>act(async()=>root.render(createElement(AssistPanel,{
+    project:{...book,agentTasks:[{...run}]},settings:DEFAULT_SETTINGS,agents:[],events:[],
+    preset:null,buffer:null,contextPack:null,onViewOpening,onContinue
+  } as never)));
+  const link=()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('查看另存的前段'));
+  await render();
+  expect(host.textContent).toContain('重试会重新起笔');
+  expect(link()).toBeTruthy();
+  await act(async()=>link()!.click());
+  expect(onViewOpening).toHaveBeenCalledExactlyOnceWith({path:filePath,openingHash:'opening'});
+  expect(onContinue).not.toHaveBeenCalled();
+  run.writePaths=['manuscript/missing.md'];
+  await render();
+  expect(link()).toBeUndefined();
+  run.writePaths=[filePath];
+  run.deliveryHashes={[filePath]:'written'};
+  await render();
+  expect(link()).toBeUndefined();
+});
+
 it.each([true,false])('前段入口不匹配相同内容的试改、别章或过期备份，查看不会恢复 · %s',async(available)=>{
   const preselect={path:filePath,openingHash:'target'};
   const buffer={projectRoot:'root',path:filePath,version:1,content:'现在',savedContent:'现在',diskHash:'new',state:'saved' as const};
