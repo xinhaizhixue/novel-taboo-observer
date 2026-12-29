@@ -583,6 +583,43 @@ it('按同章同句对看初读和复核，保留正文、复核和旁证的原�
   expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({ filePath: second, point: 'friction-1-0', quote }));
 });
 
+it.each(['failed', 'cancelled', 'running', 'incomplete', 'clear'] as const)(
+  '初读留下了疑问，%s 报告没有复核记录时不说引句对不上',
+  async (status) => {
+    const report = readingFixture([first]);
+    report.status = status;
+    report.coldReading!.readings[0].frictions = [
+      { quote: '雨停了。', difficulty: '谁在等雨停', suggestion: '多等片刻' },
+      { quote: '去吧。', difficulty: '说给谁听', suggestion: '' },
+    ];
+    if (status === 'failed') delete report.coldResolutions;
+    else report.coldResolutions = [];
+    await act(async () => root.render(<ReviewEvidence report={report} onOpen={vi.fn()} />));
+    const list = container.querySelector('.review-questions')!;
+    expect(list.textContent).toContain('初读的 2 处疑问');
+    expect(list.textContent).toContain('谁在等雨停');
+    expect(list.textContent).toContain('说给谁听');
+    expect(list.textContent?.match(/本次没有记录这些疑问的复核结果/g)).toHaveLength(1);
+    expect(list.textContent).not.toMatch(/无法单独对应|已排除|保留意见/);
+  }
+);
+
+it('只答了其中一处时，其余疑问不冒用已配对的结论', async () => {
+  const report = readingFixture([first]);
+  report.status = 'incomplete';
+  report.coldReading!.readings[0].frictions = ['回家。', '下车。'].map(quote => ({
+    quote, difficulty: '说给谁听', suggestion: '',
+  }));
+  report.coldResolutions = [{ filePath: first, quote: '下车。', decision: 'retain', reason: '需交代' }];
+  await act(async () => root.render(<ReviewEvidence report={report} onOpen={vi.fn()} />));
+  const list = container.querySelector('.review-questions')!;
+  const cards = list.querySelectorAll('article');
+  expect(cards[0].textContent).toContain('这处疑问没有对应的复核记录');
+  expect(cards[0].textContent).not.toContain('需交代');
+  expect(cards[1].textContent).toContain('需交代');
+  expect(list.textContent).not.toMatch(/无法单独对应|本次没有记录这些疑问的复核结果/);
+});
+
 it('同章同句多处、只重合部分和缺复核的疑点不配对，原记录各出现一次', async () => {
   const report = readingFixture([first]);
   const page = report.coldReading!.readings[0];

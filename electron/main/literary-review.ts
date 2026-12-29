@@ -40,8 +40,16 @@ export function coldReadingGaps(
     const visible = readingText(source.content);
     const matches = reading.readings?.filter((row) => row.filePath === source.filePath) ?? [];
     const row = matches[0];
-    if (matches.length !== 1 || !row?.quote?.trim() || !visible.includes(row.quote)) {
-      gaps.push(`${source.filePath}缺少逐字匹配的初读记录。`);
+    if (matches.length !== 1) {
+      gaps.push(matches.length
+        ? `${source.filePath}有 ${matches.length} 份初读记录，无法确定用哪一份。`
+        : `${source.filePath}没有初读记录。`);
+      continue;
+    }
+    if (!row?.quote?.trim() || !visible.includes(row.quote)) {
+      gaps.push(row?.quote?.trim()
+        ? `${source.filePath}的初读记录所引的句子与本次正文不符。`
+        : `${source.filePath}的初读记录没有附上引句。`);
       continue;
     }
     const previous = previousReading(sources, source.filePath);

@@ -65,6 +65,7 @@ export function ReviewEvidence({
     </Reference>
   );
   const { pairs, separate } = readingQuestions(report);
+  const hasResolutions = !!report.coldResolutions?.length;
   const finished = report.status === 'findings' || report.status === 'clear';
   const conclusion = (row: (typeof separate)[number]) => {
     const decided = finished && row.decision === 'author-choice' && row.choice;
@@ -155,7 +156,8 @@ export function ReviewEvidence({
       )}
       {(pairs.length > 0 || separate.length > 0) && (
         <Disclosure keepMounted className="review-questions"
-          label={pairs.length ? '初读的 ' + pairs.length + ' 处疑问' + (report.coldResolutions?.length ? '与复核' : '') : '复核时引用的原句'}>
+          label={pairs.length ? '初读的 ' + pairs.length + ' 处疑问' + (hasResolutions ? '与复核' : '') : '复核时引用的原句'}>
+          {!hasResolutions && <p>本次没有记录这些疑问的复核结果。</p>}
           {pairs.map(({ question, decision }) => {
             const point = 'friction-' + question.chapter + '-' + question.index;
             return (
@@ -166,8 +168,10 @@ export function ReviewEvidence({
                     <div tabIndex={-1} data-evidence={'decision-' + decision.index}>
                       {conclusion(decision)}
                     </div>
-                  ) : (
-                    <small>这处引句无法单独对应复核结果{separate.length ? '，可看下方单列的原句' : ''}。</small>
+                  ) : hasResolutions && (
+                    <small>{separate.length
+                      ? '这处引句无法单独对应复核结果，可看下方单列的原句。'
+                      : '这处疑问没有对应的复核记录。'}</small>
                   )}
                 </>)}
                 {decision && basis(decision)}

@@ -47,6 +47,18 @@ it('两遍阅读都不把隐藏的作者备忘当成读者所见，注释里的�
   reading.readings[0].quote = '走吧。';
   expect(coldReadingGaps(reading, [snapshot]).join('')).toContain('初读记录');
 });
+it('缺章、重复、空引句和引错原文都不通过，作者能看出是哪种情况', () => {
+  const text = '她打开门，收了伞。';
+  const snapshot = source(text);
+  const page = readingFixture([file], 'h', text).coldReading!.readings[0];
+  const check = (...readings: (typeof page)[]) => coldReadingGaps({ readings }, [snapshot]);
+  expect(check()).toEqual([file + '没有初读记录。']);
+  expect(check(page, page)).toEqual([file + '有 2 份初读记录，无法确定用哪一份。']);
+  expect(check({ ...page, quote: ' ' })).toEqual([file + '的初读记录没有附上引句。']);
+  expect(check({ ...page, quote: '不要公开的文字' })).toEqual([file + '的初读记录所引的句子与本次正文不符。']);
+  expect(check(page)).toEqual([]);
+});
+
 it('旧版初读报告按原切分方式校验，不能用新版分段把有效报告降级', () => {
   const text = '天'.repeat(566) + '。\n\n' + '改前第二段标记' + '海'.repeat(600);
   const report = readingFixture([file], 'h', '改前第二段标记');
