@@ -392,7 +392,7 @@ export function IdeaRoom(props: Props) {
               const [page,...rest]=pages.map(({path,hash})=>({path,hash}));
               void submit({type:'listen',page,...(rest.length ? {rest} : {}),model,effort});
             }}>只读{pages.length===1 ? '这一章' : '这 '+pages.length+' 章'}，听听感受</button>
-            <small>用一次 Codex 请求。{pages.length>1 && '按选入顺序连读。'}只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
+            <small>用一次 Codex 请求。{pages.length>1 && '按当前预览顺序连读。'}只给正文，不发讨论、标记或输入框里的话。来信可以接着聊，标记后才交给写作。</small>
           </div>}
           {fromEditor && !putAside && <div className="idea-return">
             {practiceInput ? <>
