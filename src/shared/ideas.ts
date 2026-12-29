@@ -46,10 +46,15 @@ export const fromAuthorVersion = 'story-from-author-1';
 export const freeReplyVersion = 'story-free-reply-1';
 export const fromReplyVersion = 'story-from-reply-1';
 export type PriorReply = { revision:string; reply:string };
+export type ReplyPoint = { revision:string; turn:string; start:number; end:number };
+export type SentPoint = Omit<ReplyPoint,'revision'> & {round:number};
+export const pointLimit = 800;
+export const pointVersion = 'story-point-1';
+export const freePointVersion = 'story-free-point-1';
 export type FreshDiscussion = true | 'author' | PriorReply;
 export function isFreeTalk(t: IdeaTurn) {
   const version=t.receipt?.promptVersion;
-  return version===freeTalkVersion || version===freePagesVersion || version===freeAuthorVersion || version===freeReplyVersion;
+  return version===freeTalkVersion || version===freePagesVersion || version===freeAuthorVersion || version===freeReplyVersion || version===freePointVersion;
 }
 export type Trace = { kind: keyof typeof threads; text: string };
 export interface IdeaReply {
@@ -71,7 +76,7 @@ export interface IdeaTurn {
   hidden?: boolean;
   problem?: string;
   receipt?: Pick<AgentTaskRecord, 'id' | 'state' | 'model' | 'reasoningEffort' | 'startedAt' | 'endedAt' |
-    'promptVersion' | 'inputHash' | 'calls' | 'usage' | 'promptCharacters'> & { recalledRound?:number };
+    'promptVersion' | 'inputHash' | 'calls' | 'usage' | 'promptCharacters'> & { recalledRound?:number; point?:SentPoint };
 }
 export interface Bookmark {
   id: string;
@@ -100,7 +105,7 @@ export type IdeaAction =
   | { type: 'probe'; turn: string; basis?: 'path'; reread?: true; model: string; effort: 'medium' | 'high' }
   | { type: 'listen'; page: IdeaReference; rest?: IdeaReference[]; model: string; effort: 'medium' | 'high' }
   | { type: 'crossread'; excerpts: LineRef[]; author: string; model: string; effort: 'medium' | 'high' }
-  | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:FreshDiscussion }
+  | { type: 'ask'; author: string; angle: Approach; model: string; effort: 'medium' | 'high'; pages?: IdeaReference[]; direction?:DirectionExcerpt; tryPin?: string; fromPages?:FreshDiscussion; point?:ReplyPoint }
   | { type: 'mark'; pin: Bookmark }
   | { type: 'remove'; id: string }
   | { type: 'mute'; turn: string; hidden: boolean }
@@ -186,7 +191,7 @@ export function otherQuotes(book: IdeaBook, pin: Bookmark) {
     return labels ? [{turn:t.id,round:index+1,labels,hidden:t.hidden}] : [];
   });
 }
-export function visibleParts(book: IdeaBook, turn: string, writing: boolean) {
+function withheld(book: IdeaBook, turn: string, writing: boolean) {
   const excluded = new Set(book.pins.filter(p=>p.quote && (
     (p.turn===turn && (p.paused || (p.scope==='once' && !writing))) ||
     (p.paused && p.alsoPaused?.includes(turn))
@@ -198,6 +203,14 @@ export function visibleParts(book: IdeaBook, turn: string, writing: boolean) {
     for (const quote of excluded)
       for (let i=text.indexOf(quote); i>=0; i=text.indexOf(quote,i+1))
         spans.push([i,i+quote.length]);
+    return spans;
+  };
+}
+
+export function visibleParts(book: IdeaBook, turn: string, writing: boolean) {
+  const blocked = withheld(book,turn,writing);
+  return (text:string) => {
+    const spans = blocked(text);
     const parts: string[] = [];
     let cursor = 0;
     for (const [start,end] of spans.sort((a,b)=>a[0]-b[0])) {
@@ -207,6 +220,26 @@ export function visibleParts(book: IdeaBook, turn: string, writing: boolean) {
     parts.push(text.slice(cursor));
     return parts;
   };
+}
+
+/** Resolve only against the unchanged reply. Never turn a position in
+ * one answer into a quote from another, even if the words are identical. */
+export function pointedWords(book: IdeaBook, which: ReplyPoint | SentPoint) {
+  const {turn,start,end} = which;
+  const round = book.turns.findIndex(t=>t.id===turn)+1;
+  const t = book.turns[round-1];
+  if (!t?.answer || t.hidden || t.problem || pinsForWriting(t) ||
+      ('revision' in which ? which.revision!==book.revision : which.round!==round))
+    throw Error('这句所在的讨论有变化或不能带出，请重新选择。');
+  const raw = t.answer.reply;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || end<=start ||
+      end>raw.length || end-start>pointLimit)
+    throw Error('请从回答里选一小段原话，最多 '+pointLimit+' 字符。');
+  const quote = raw.slice(start,end);
+  if (!quote.trim() || /[\ud800-\udfff]/u.test(quote) ||
+      withheld(book,turn,false)(raw).some(([a,b])=>a<end && b>start))
+    throw Error('请避开暂停或只给写手的原话，重新选一段。');
+  return { quote, position:{turn,start,end,round} };
 }
 
 export function availablePins(book: IdeaBook, writing: boolean) {

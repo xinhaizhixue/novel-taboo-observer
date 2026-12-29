@@ -1081,3 +1081,66 @@ it('正在讨论时拒绝并发，停止需要同一本书同一轮，持久保�
   expect(store.busy).toBe(false);
   expect((await store.read(one)).working).toBeUndefined();
 });
+
+it('只指明这一回说的是哪句。问题原样存，回执可定位，不给它记成偏好',async()=>{
+  const {store,calls,base,adapter}=await fixture(async()=>json);
+  const first=await store.change(one,'',ask);
+  const start=content.reply.indexOf('有人'),end=start+4;
+  const point={revision:first.revision,turn:first.turns[0].id,start,end};
+  const author='这个我特别喜欢。';
+  const done=await store.change(one,first.revision,{...ask,author,point});
+  expect(done.turns[1].author).toBe(author);
+  expect(done.pins).toEqual([]);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain('第1轮搭档的回答');
+  expect(calls[1].prompt).toMatch(/\n有人在等\n\n作者这一回说\n这个我特别喜欢。$/);
+  const reopened=await new IdeaStore(base,adapter).read(one);
+  expect(reopened.turns[1].receipt).toMatchObject({point:{turn:point.turn,start,end,round:1},promptVersion:'story-point-1'});
+  expect(reopened.turns[1].receipt?.point).not.toHaveProperty('revision');
+  await store.change(one,done.revision,{...ask,author:'下一回呢？'});
+  expect(calls[2].prompt).not.toContain('第1轮搭档的回答');
+});
+
+it('指一句不能越过略去原话、停用、已变化的讨论或另起的独立推演',async()=>{
+  const {store,calls}=await fixture(async()=>json);
+  const book=await store.change(one,'',ask);
+  const turn=book.turns[0].id,revision=book.revision;
+  const point={revision,turn,start:0,end:5};
+  for(const extra of [{fromPages:true,pages:[{path:'manuscript/旧.md',hash:one}]},{angle:'learn'},
+    {point:{...point,revision:two}},{point:{...point,end:0}},{point:{...point,end:500}},
+    {point:{...point,text:'另一段话'}},{point:{...point,start:4,end:3}}])
+    await expect(store.change(one,revision,{...ask,point,...extra})).rejects.toThrow();
+  const marked=await store.change(one,revision,{type:'mark',pin:{
+    id:'',turn,kind:'love',person:'',source:'reply',scope:'once',quote:'那把伞',reason:'',paused:false,
+  }});
+  const rejected=async(b:IdeaState)=>expect(store.change(one,b.revision,{...ask,point:{...point,revision:b.revision}}))
+    .rejects.toThrow(/原话|这句/);
+  await rejected(marked);
+  const paused=await store.change(one,marked.revision,{type:'mark',pin:{...marked.pins[0],scope:'book',paused:true}});
+  await rejected(paused);
+  const hidden=await store.change(one,paused.revision,{type:'mute',turn,hidden:true});
+  await rejected(hidden);
+  expect(calls).toHaveLength(1);
+  expect((await store.read(one)).revision).toBe(hidden.revision);
+});
+
+it('照常选读同版正文和放开想。单次原话不借跨轮同句带回，也不按半个字符取话',async()=>{
+  let output=JSON.stringify({...content,reply:'灯灭了。🌛还有明天。'});
+  const {store,calls}=await fixture(async()=>output);
+  const a=await store.change(one,'',ask);
+  const point={revision:a.revision,turn:a.turns[0].id,start:4,end:5};
+  await expect(store.change(one,a.revision,{...ask,point})).rejects.toThrow(/原话/);
+  const path='manuscript/晴.md',value='出门就刮风。',hash=hashText(value);
+  output='灯灭了。门还开着。';
+  const b=await store.change(one,a.revision,{...ask,angle:'free',point:{...point,start:0,end:4},pages:[{path,hash}]},
+    async()=>({path,hash,content:value}));
+  expect(calls[1].prompt).toContain(value);
+  expect(calls[1].prompt).toContain('第1轮搭档的回答');
+  expect(isFreeTalk(b.turns[1])).toBe(true);
+  const c=await store.change(one,b.revision,{type:'mark',pin:{
+    id:'',source:'reply',turn:a.turns[0].id,kind:'love',quote:'灯灭了',reason:'',scope:'book',person:'',paused:false,
+  }});
+  const d=await store.change(one,c.revision,{type:'mark',pin:{...c.pins[0],paused:true,alsoPaused:[b.turns[1].id]}});
+  await expect(store.change(one,d.revision,{...ask,point:{turn:b.turns[1].id,start:1,end:4,revision:d.revision}})).rejects.toThrow(/原话/);
+  expect(calls).toHaveLength(2);
+});

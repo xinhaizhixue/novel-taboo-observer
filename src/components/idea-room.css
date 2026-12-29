@@ -69,6 +69,14 @@
 .idea-line.reply > div { font-size:16px; }
 .idea-line.clue { margin-top:11px; }
 .idea-room .idea-subtle { background:transparent; border:0; font-size:13px; padding:5px 0; color:var(--muted); }
+.idea-room .idea-line .idea-subtle + .idea-subtle { margin-inline-start:16px; }
+.idea-point, .idea-line.reply > .idea-point-paste { font-size:14px; margin:6px 0; overflow-wrap:anywhere; }
+.idea-room .idea-point blockquote {
+  border-inline-start:2px solid var(--accent); padding:1px 12px; max-height:6.5em;
+  line-height:1.6; overflow:auto; margin:6px 0; white-space:pre-wrap;
+}
+.idea-point > .idea-row { justify-content:space-between; }
+.idea-point-paste textarea { display:block; width:100%; margin:6px 0; resize:vertical; }
 .idea-room summary { padding:6px 0; color:var(--accent-2); font-size:13px; }
 .idea-room .idea-muted .idea-line { color:var(--muted); }
 .idea-room .idea-write { padding-top:5px; }

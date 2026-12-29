@@ -15,6 +15,7 @@ import { ReadBesideIdea } from './ReadBesideIdea';
 import { PracticeInChapter } from './PracticeInChapter';
 import { practiceInBook, practiceTradeoff, type PracticePair } from '../shared/try-in-chapter';
 import { IdeaPreview, ReadableWords } from './IdeaPreview';
+import { showPoint } from './PointToReply';
 import { SelectTalk } from './SelectTalk';
 import { pickedReadings, selectedTalk, startChoice, type TalkChoice, type TalkReading } from '../shared/selected-talk';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
@@ -82,6 +83,7 @@ export function IdeaRoom(props: Props) {
   const [home,leave] = useState(()=>homeIdea(scope));
   const [question,setQuestion] = useState(()=>openQuestion(savedText(key), study ? undefined : props.direction, tryMiddle));
   const {input, angle, direction, pages, resume, checkRoute, broken, fromPages} = question;
+  const composer = useRef<HTMLTextAreaElement>(null);
   const canStartFresh = !study && !!props.shelf && !!pages.length && !direction && angle!=='learn';
   const [putAside, dismissPractice] = useState(false);
   const fromEditor = !study && props.practice !== undefined;
@@ -229,7 +231,7 @@ export function IdeaRoom(props: Props) {
       } else if(action.type==='listen'){
         if(next.turns.at(-1)?.answer)selectPages([]);
       } else if(action.type==='ask' && !action.tryPin && next.turns.at(-1)?.answer){
-        edit({input:'', pages:[], resume:[], fromPages:undefined, direction:undefined, checkRoute:false, angle:direction ? 'talk' : angle});
+        edit({input:'', pages:[], resume:[], fromPages:undefined, direction:undefined, point:undefined, checkRoute:false, angle:direction ? 'talk' : angle});
       }
       return true;
     } catch(e){
@@ -281,6 +283,9 @@ export function IdeaRoom(props: Props) {
   const priorReply = typeof fromPages==='object';
   const listening = fromPages==='author' || priorReply;
   const outgoing = book && page==='talk' ? previewDiscussion(book,input.trim(),fromPages) : undefined;
+  const pointing = book && page==='talk' && question.point ? showPoint(book,question.point) : undefined;
+  const canPoint = !study && !direction && !fromPages && angle!=='learn' && !broken;
+  const pointProblem = pointing && (pointing.error || (!canPoint && '想就这句聊，请先回到普通讨论，不带走法或练笔。'));
   return <Modal title={'聊个想法 · '+props.name} locked={active || !!pin || !!branch || !!beside || !!practice} onClose={onClose}>
     <section className="idea-room">
       <nav className="idea-row" aria-label="这本书的讨论">
@@ -317,6 +322,11 @@ export function IdeaRoom(props: Props) {
             {entries.length>show && <button onClick={()=>showMore(n=>n+10)}>往前看 · 还有 {entries.length-show} 轮</button>}
             {entries.slice(-show).map(t=><div key={t.id} data-turn={t.id} ref={t===entries.at(-1)?latest:undefined}>
               <Talk turn={t} submit={submit} mark={mark} restore={input?undefined:draft}
+                logBook={book}
+                pointer={canPoint && !pointing ? {book,pick:point=>{
+                  edit({point});
+                  composer.current?.focus();
+                }} : undefined}
                 revisitPages={!study && props.shelf && !resume.length && !pages.length ? recoverPages : undefined}
                 lookup={!study && props.shelf ? {shelf:props.shelf, wait:load} : undefined}
                 revisitLines={!study && props.shelf ? refs=>{
@@ -415,14 +425,24 @@ export function IdeaRoom(props: Props) {
             </> : <p role="alert">选段所在的稿件有变化，请回到正文重新选择。</p>}
           </div>}
           {angle==='learn' && <small>贴几句自己写的，或选读正文。搭档可以拿一处试笔说说得失，不动原稿。{!study && props.shelf && '选读正文后，原句能定位时还可以把试笔放回原章读。'}这轮问答可以接着聊，通常只带你标记的字句去写作和推演。</small>}
-          <textarea aria-label="这次我想聊" maxLength={6000} rows={3} placeholder={angle==='learn' ? '我写到这儿总想快点跳过去，这一段要多留一会儿吗？' : '我有个想法，还不知道能不能写成长篇……'}
+          {pointing && <div className="idea-point" role="group" aria-label="这次指的原话">
+            <div className="idea-row">
+              <strong>{pointing.position ? '指给搭档看 · 第'+pointing.position.round+'轮' : '上回选的原话'}</strong>
+              <button type="button" onClick={()=>edit({point:undefined})}>不带这句</button>
+            </div>
+            {pointing.quote && <blockquote><ReadableWords text={pointing.quote}/></blockquote>}
+            {pointProblem ? <small role="alert">{pointProblem}</small> :
+              <small>只在这次提问里指明，不会替你标记。问答仍会留在讨论里。</small>}
+          </div>}
+          <textarea ref={composer} aria-label="这次我想聊" maxLength={6000} rows={3} placeholder={angle==='learn' ? '我写到这儿总想快点跳过去，这一段要多留一会儿吗？' : '我有个想法，还不知道能不能写成长篇……'}
             value={input} onChange={e=>draft(e.target.value)}/>
           <div className="idea-row">
             <Choose<Approach> title="这次怎么聊" options={approaches} value={angle} set={angle=>edit({angle})}/>
             {!fromEditor && props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
-            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || (fromPages && !canStartFresh) || !!outgoing?.problem || !input.trim() || input.length>6000} onClick={()=>void submit({
+            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || !!pointProblem || (fromPages && !canStartFresh) || !!outgoing?.problem || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
+              ...(question.point && {point:question.point}),
               ...(fromPages && {fromPages}),
               ...(direction ? {direction} : {}),
               ...(pages.length ? {pages:pages.map(({path,hash})=>({path,hash}))} : {}),

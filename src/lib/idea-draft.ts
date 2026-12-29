@@ -1,5 +1,5 @@
 import type { DirectionExcerpt } from '../shared/direction-notes';
-import { approaches, type Approach, type FreshDiscussion, type IdeaScope } from '../shared/ideas';
+import { approaches, pointLimit, type Approach, type FreshDiscussion, type IdeaScope, type ReplyPoint } from '../shared/ideas';
 import { manuscriptPath, pageCount, type IdeaPage, type IdeaReference } from '../shared/idea-pages';
 
 export function pendingKey(scope: IdeaScope) {
@@ -16,6 +16,7 @@ export interface QuestionDraft {
   // Restored references are unavailable to the sender until checked and chosen.
   resume: IdeaReference[];
   fromPages?: FreshDiscussion;
+  point?: ReplyPoint;
   direction?: DirectionExcerpt;
   checkRoute: boolean;
   broken?: boolean;
@@ -24,14 +25,15 @@ export interface QuestionDraft {
 const prefix = '\0idea-question-1\n';
 
 export function storeQuestion(draft: QuestionDraft) {
-  if (!draft.input && !draft.pages.length && !draft.resume.length) return '';
-  if (!draft.input.startsWith(prefix) && !draft.direction && !draft.checkRoute && !draft.fromPages && draft.angle === 'talk' && !draft.pages.length && !draft.resume.length)
+  if (!draft.input && !draft.pages.length && !draft.resume.length && !draft.point) return '';
+  if (!draft.input.startsWith(prefix) && !draft.direction && !draft.checkRoute && !draft.fromPages && !draft.point && draft.angle === 'talk' && !draft.pages.length && !draft.resume.length)
     return draft.input;
   // One write keeps the author's words and chapter versions together. Neither
   // the manuscript nor the text of the proposed route belongs in this cache.
   return prefix + JSON.stringify({
     input: draft.input, angle: draft.angle,
     ...(draft.fromPages && {fromPages:draft.fromPages}),
+    ...(draft.point && {point:draft.point}),
     pages: (draft.resume.length ? draft.resume : draft.pages).map(({path, hash}) => ({path, hash})),
     route: !!draft.direction || draft.checkRoute,
   });
@@ -47,6 +49,11 @@ export function openQuestion(raw: string, direction: DirectionExcerpt | undefine
   try {
     const saved = JSON.parse(raw.slice(prefix.length));
     const from=saved?.fromPages;
+    const p=saved?.point;
+    if(p!==undefined && (!p || typeof p.turn!=='string' || !/^talk-[a-f0-9-]{36}$/.test(p.turn) ||
+      typeof p.revision!=='string' || !/^[a-f0-9]{64}$/.test(p.revision) ||
+      !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) || p.start<0 ||
+      p.end<=p.start || p.end-p.start>pointLimit || Object.keys(p).length!==4)) return broken;
     const specific=from && typeof from==='object' && Object.keys(from).length===2 &&
       typeof from.revision==='string' && /^[a-f0-9]{64}$/.test(from.revision) &&
       typeof from.reply==='string' && /^talk-[a-f0-9-]{36}$/.test(from.reply);
@@ -59,6 +66,7 @@ export function openQuestion(raw: string, direction: DirectionExcerpt | undefine
       ...fresh, input: saved.input, angle: typeof saved.angle === 'string' && Object.hasOwn(approaches, saved.angle) ? saved.angle : 'talk',
       resume: valid ? saved.pages.map(({path,hash}: IdeaReference) => ({path,hash})) : [],
       ...(saved.fromPages && {fromPages:saved.fromPages}),
+      ...(p && {point:p}),
       checkRoute: !!direction || !!saved.route, broken: !valid,
     };
   } catch {

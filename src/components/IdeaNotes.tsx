@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { pinsForWriting } from '../shared/ideas';
+import { localSelection, PointToReply, PreviousPoint, type AnswerPointer } from './PointToReply';
 import { chapterLabel } from '../shared/work-scope';
 import { BookmarkPlus, Pencil, Pause, Play, Trash2 } from 'lucide-react';
 import { isLetter, isSeriesLetter, isPractice, isProbe, isFreeTalk, isPathCheck, fromPagesVersion, freePagesVersion, freeAuthorVersion, freeReplyVersion, fromReplyVersion,
@@ -54,11 +56,13 @@ export function QuoteEditor({ source, turn, submit, close, problem, pending }: {
   </Modal>;
 }
 
-function Passage({ turn, source, text, mark, label }: {
+function Passage({ turn, source, text, mark, label, pointer }: {
   turn: IdeaTurn; source: Bookmark['source']; text: string; mark(v:Bookmark):void; label: string;
+  pointer?:AnswerPointer;
 }) {
+  const node=useRef<HTMLDivElement>(null);
   function quote() {
-    const slice = window.getSelection()?.toString().trim();
+    const slice = localSelection(node.current,text)?.quote;
     mark({
       id: '', turn: turn.id, source, quote: slice && text.includes(slice) ? slice : text,
       reason: '', person: '', scope: 'book', kind: 'love', paused: false,
@@ -66,14 +70,17 @@ function Passage({ turn, source, text, mark, label }: {
   }
   return <div className={'idea-line ' + source}>
     <span className="idea-who">{label}</span>
-    <div><ReadableWords text={text}/></div>
+    <div ref={node}><ReadableWords text={text}/></div>
+    {pointer && turn.answer && !turn.hidden && !turn.problem && !pinsForWriting(turn) &&
+      <PointToReply turn={turn.id} text={text} node={node} pointer={pointer}/>}
     {!!turn.answer && !turn.hidden && <button className="idea-subtle" onMouseDown={e=>e.preventDefault()} onClick={quote}>
       <BookmarkPlus size={14}/> 标记{label}原话
     </button>}
   </div>;
 }
 
-export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages, lookup }: {
+export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages, lookup, logBook, pointer }: {
+  logBook?: IdeaState; pointer?:AnswerPointer;
   turn: IdeaTurn; mark(v:Bookmark):void; submit: Dispatch; restore?(v:string):void;
   lookup?:{shelf:DiscussionShelf; wait(busy:boolean):void};
   revisitLines?(refs:LineRef[]):void;
@@ -82,6 +89,7 @@ export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages, 
   const r = turn.receipt;
   const letter = isLetter(turn);
   return <article className={turn.hidden?'idea-muted':''}>
+    {logBook && !turn.hidden && r?.point && <PreviousPoint book={logBook} point={r.point}/>}
     {isFreeTalk(turn) && <small>放开想 · 只留原话，没有搭档摘记</small>}
     {(r?.promptVersion===fromPagesVersion || r?.promptVersion===freePagesVersion) && <small>从正文重新想 · 这轮没带旧讨论，只沿用可用的“已定”和“这条不走”标记</small>}
     {(r?.promptVersion===fromAuthorVersion || r?.promptVersion===freeAuthorVersion) &&
@@ -109,7 +117,7 @@ export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages, 
       {turn.pages.map(p=><div key={p.path}><small>{chapterLabel(p.path)} · {p.characters} 字符 · 当时的版本 {p.hash.slice(0,12)}</small></div>)}
     </details>}
     {turn.answer && <>
-      <Passage turn={turn} source="reply" label={letter?'读者来信':'搭档'} text={turn.answer.reply} mark={mark}/>
+      <Passage turn={turn} source="reply" label={letter?'读者来信':'搭档'} text={turn.answer.reply} mark={mark} pointer={pointer}/>
       {lookup && turn.pages?.length && !turn.hidden && !turn.problem ?
         <ReplySources {...lookup} pages={turn.pages} reply={turn.answer.reply} choose={revisitPages}/> : null}
       {!!turn.answer.clues.length && <details>

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   angles, approaches, freeTalkVersion, freePagesVersion, fromPagesVersion, freeAuthorVersion, fromAuthorVersion,
   freeReplyVersion, fromReplyVersion,
+  pointLimit, pointVersion, freePointVersion, pointedWords,
   letterVersion, seriesLetterVersion, practiceVersion, latestDoubt, probeRequest, probeVersion, pathCheckRequest, pathCheckVersion,
   probePagesVersion, pathCheckPagesVersion,
   marks, ranges, otherQuotes, sourceOf, tryOneIdea, type Bookmark, type IdeaBook, type IdeaState, type IdeaTurn,
@@ -26,6 +27,7 @@ const key = z.string().regex(/^[0-9a-f]{64}$/);
 const id = z.string().regex(/^(?:talk|pin)-[a-f0-9-]{36}$/);
 const markId = z.string().regex(/^pin-[a-f0-9-]{36}$/);
 const turnId = z.string().regex(/^talk-[a-f0-9-]{36}$/);
+const point = z.object({turn:turnId,start:z.number().int().nonnegative().safe(),end:z.number().int().positive().safe()}).strict();
 const author = z.string().trim().min(1).max(6000);
 const page = z.object({ path: z.string().refine(manuscriptPath), hash: key }).strict();
 const excerpts = z.array(page.extend({
@@ -50,6 +52,7 @@ const action = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ask'), author, angle: z.enum(keys(approaches)),
     tryPin: markId.optional(),
+    point: point.extend({revision:key}).refine(p=>p.end>p.start && p.end-p.start<=pointLimit).optional(),
     fromPages: z.union([z.literal(true),z.literal('author'),z.object({revision:key,reply:turnId}).strict()]).optional(),
     pages: z.array(page).min(1).max(pageCount).optional(),
     direction:direction.optional(),
@@ -72,6 +75,7 @@ const turn = z.object({
   hidden: z.boolean().optional(), problem: z.string().optional(),
   receipt: z.object({
     recalledRound: z.number().int().positive().safe().optional(),
+    point: point.extend({round:z.number().int().positive().safe()}).optional(),
     id: z.string(), state: z.enum(['running', 'failed', 'completed', 'interrupted', 'cancelled']),
     startedAt: z.string(), inputHash: key,
   }).passthrough().optional(),
@@ -193,6 +197,9 @@ export class IdeaStore {
           const fresh = a.type==='ask' && a.fromPages;
           const free = a.type==='ask' && a.angle==='free';
           const recalled = typeof fresh==='object' ? fresh : undefined;
+          if (a.type==='ask' && a.point && (fresh || a.tryPin || a.angle==='learn' || a.direction))
+            throw Error('这句只随普通讨论发出，请先取消单独推演、另选的走法、练笔或从正文重新想。');
+          const pointed = a.type==='ask' && a.point ? pointedWords(book,a.point) : undefined;
           if (a.type==='ask' && free && a.tryPin)
             throw Error('单独推演标记时，请选用这条推演的聊法。');
           if (a.type==='ask' && fresh && (!a.pages?.length || a.tryPin || a.direction || a.angle==='learn'))
@@ -230,6 +237,7 @@ export class IdeaStore {
           const prompt = doubt ? probePrompt(book, doubt.text, doubt.basis, pages) : lines ? crossReadPrompt(lines,t.author) :
             letter?.prompt ?? practice?.prompt ?? ideaPrompt(book, t.author, t.angle, {
               pages, direction:route?.text, aside:aside?.text, fromPages:fresh, free,
+              pointed,
             });
           if (aside) t.aside = {pinId:aside.source.id, turnId:aside.source.turn, hash:hashText(aside.text)};
           if (route) {
@@ -246,7 +254,8 @@ export class IdeaStore {
                 adapter: this.adapter, base: this.base, projectId: 'talk-' + owner,
                 signal: controller.signal, role: letter || lines ? 'editor' : 'architect', model: a.model, effort: a.effort,
                 stage: doubt ? '再想一步' : lines ? '原句对读' : series ? '连读来信' : letter ? '单章试读' : free ? approaches.free : angles[t.angle],
-                version: recalled ? (free ? freeReplyVersion : fromReplyVersion) :
+                version: pointed ? (free ? freePointVersion : pointVersion) :
+                  recalled ? (free ? freeReplyVersion : fromReplyVersion) :
                   fresh==='author' ? (free ? freeAuthorVersion : fromAuthorVersion) :
                   free ? (fresh ? freePagesVersion : freeTalkVersion) :
                   doubt?.basis === 'path' ? (reread ? pathCheckPagesVersion : pathCheckVersion) :
@@ -262,6 +271,7 @@ export class IdeaStore {
               },
               async r => {
                 t.receipt = receiptOf(r);
+                if (pointed && t.receipt) t.receipt.point=pointed.position;
                 if (recalled && t.receipt) t.receipt.recalledRound=book.turns.findIndex(turn=>turn.id===recalled.reply)+1;
                 if (r.state === 'running') await this.save(owner, book);
               }

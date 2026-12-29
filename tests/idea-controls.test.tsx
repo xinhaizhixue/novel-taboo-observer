@@ -1936,3 +1936,101 @@ it('引句不越过未存稿，全部缺席不说没找到。原稿不符也不�
   }
   expect(api.change).not.toHaveBeenCalled();
 });
+
+const pointingTurn={id:'talk-'+'b'.repeat(36),author:'我在犹豫。',at:'x',angle:'talk' as const,
+  answer:{reply:'那扇门。有人在等。没人叫他。',clues:[]}};
+function pointingRoom(){
+  const {props}=fixture();
+  const book:IdeaState={...empty(),turns:[pointingTurn],revision:'a'.repeat(64)};
+  const api={read:vi.fn(async()=>book),change:vi.fn(async()=>({...book,turns:[pointingTurn,{...pointingTurn,id:'t2'}]})),stop:vi.fn()};
+  const open=()=>act(async()=>root.render(<IdeaRoom {...props} api={api} scope={homeScope}/>));
+  return {book,api,open};
+}
+function highlightReply(where:Element,start:number,end:number){
+  const text=where.querySelector('div')!.firstChild!;
+  const selection=window.getSelection()!;
+  const range=document.createRange();
+  range.setStart(text,start);range.setEnd(text,end);
+  selection.removeAllRanges();selection.addRange(range);
+}
+it('用手指明一行，先看那句，提问仍是原来的。我不点发送就不问，暂存只留位置',async()=>{
+  const {api,book,open}=pointingRoom();
+  await open();
+  await put(room,'这个好。');
+  highlightReply(document.querySelector('.idea-line.reply')!,4,8);
+  await click('就这句聊');
+  expect(document.querySelector('[aria-label="这次指的原话"]')?.textContent).toContain('有人在等');
+  expect(value()).toBe('这个好。');
+  expect(document.activeElement).toBe(document.querySelector(room));
+  const saved=localStorage.getItem(pendingKey(homeScope))!;
+  expect(saved).not.toContain('有人');
+  expect(saved).toContain(pointingTurn.id);
+  expect(api.change).not.toHaveBeenCalled();
+  await act(async()=>root.render(null));await open();
+  expect(document.querySelector('[aria-label="这次指的原话"]')?.textContent).toContain('有人在等');
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(homeScope,book.revision,expect.objectContaining({
+    author:'这个好。',point:{revision:book.revision,turn:pointingTurn.id,start:4,end:8}
+  }));
+  expect(document.querySelector('[aria-label="这次指的原话"]')).toBeNull();
+  expect(value()).toBe('');
+});
+it('从另一处选了相同字句，不能替我标在这一轮里。键盘仍可以自己填，选错可以拿掉',async()=>{
+  const {open,api}=pointingRoom();
+  await open();
+  await put(room,'我说的这段呢？');
+  const other=document.createElement('div');
+  other.innerHTML='<div>有人在等</div>';
+  node.append(other);
+  highlightReply(other,0,4);
+  await click('标记搭档原话');
+  expect(document.querySelector<HTMLTextAreaElement>('.idea-quote textarea')!.value).toBe(pointingTurn.answer.reply);
+  await click('取消');
+  highlightReply(other,0,4);
+  await click('就这句聊');
+  expect(document.querySelector('[aria-label="这次指的原话"]')).toBeNull();
+  await put('textarea[aria-label="填入这份回答里的原话"]','在等。');
+  await click('带上这句');
+  expect(document.querySelector('[aria-label="这次指的原话"]')?.textContent).toContain('在等。');
+  await click('不带这句');
+  expect(value()).toBe('我说的这段呢？');
+  expect(api.change).not.toHaveBeenCalled();
+});
+
+it('旧草稿指了另一版。给出原问题，停在发送之前，移除后由作者另发',async()=>{
+  const {book,open,api}=pointingRoom();
+  const key=pendingKey(homeScope);
+  localStorage.setItem(key,storeQuestion({...openQuestion('问的就是这个。',undefined,''),
+    point:{revision:'c'.repeat(64),turn:book.turns[0].id,start:4,end:8}}));
+  await open();
+  expect(value()).toBe('问的就是这个。');
+  const warning=document.querySelector('[aria-label="这次指的原话"]');
+  expect(warning?.textContent).toContain('有变化');
+  expect(warning?.textContent).not.toContain('有人在等');
+  expect(document.querySelector<HTMLButtonElement>('.idea-compose button.primary')?.disabled).toBe(true);
+  await click('不带这句');
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledTimes(1);
+  expect(api.change.mock.calls[0]).not.toContainEqual(expect.objectContaining({point:expect.anything()}));
+});
+it('选在旧回答后半段，能跨过为朗读切开的两段。试写、停用的谈话和另起的试笔都不提供入口',async()=>{
+  const {api,book,open}=pointingRoom();
+  book.turns=[{...pointingTurn,answer:{reply:'鱼'.repeat(237)+'一二三四五六七八'+'风'.repeat(185),clues:[]}}];
+  await open();
+  const parts=document.querySelectorAll('.idea-line.reply > div > span');
+  const selection=window.getSelection()!,range=document.createRange();
+  range.setStart(parts[0].firstChild!,237);
+  range.setEnd(parts[1].firstChild!,4);
+  selection.removeAllRanges();selection.addRange(range);
+  await click('就这句聊');
+  expect(document.querySelector('[aria-label="这次指的原话"] blockquote')?.textContent).toBe('一二三四五六七');
+  await click('不带这句');
+  await act(async()=>root.render(null));
+  book.turns=[{...pointingTurn,hidden:true},{...pointingTurn,id:'skip',aside:{pinId:'id',turnId:'t',hash:'h'}}];
+  await open();
+  expect(document.body.textContent).not.toContain('就这句聊');
+  await act(async()=>root.render(null));
+  book.turns=[pointingTurn];
+  await act(async()=>root.render(<IdeaRoom {...fixture().props} api={api}/>));
+  expect(document.body.textContent).not.toContain('就这句聊');
+});
