@@ -53,8 +53,15 @@ export function rawMaterials(brief: WritingBrief, full = true) {
   return materialsFor(brief, full, studyChapter(brief).text);
 }
 
-function materialsFor(brief: WritingBrief, full: boolean, current: string) {
-  const start = full ? firstIncludedPage(brief) : 0;
+export function wholeMaterials(brief: WritingBrief) {
+  const materials = materialsFor(brief, true, studyChapter(brief).text, true);
+  if (materials.length > 220_000)
+    throw Error('本章原材料超过 22 万字符，无法通读全稿。未删节或发送。');
+  return materials;
+}
+
+function materialsFor(brief: WritingBrief, full: boolean, current: string, complete = false) {
+  const start = full && !complete ? firstIncludedPage(brief) : 0;
   const prior = full ? brief.history.slice(start).map((page, i) => numbered(page, start + i)) : [];
   if (start) prior.unshift('前 ' + start + ' 篇未整篇附上。未读到的事情保持未知。');
   return [

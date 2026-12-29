@@ -302,7 +302,9 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   // A lookup can precede the first text, and a later decision can retain
   // either draft. Follow the saved version until the reader opens a page.
   const [opened, setOpened] = useState<number>();
-  const saved = attempt.steps.findIndex((s) => s.text && s.hash && s.hash === attempt.finalHash);
+  const saved = attempt.method === 'wholeSelf'
+    ? attempt.steps.findIndex(s => s.stage === '自行定稿' && s.hash && s.hash === attempt.finalHash)
+    : attempt.steps.findIndex(s => s.text && s.hash && s.hash === attempt.finalHash);
   const which = opened ?? Math.max(0, saved);
   const show = opened !== undefined;
   const chosen = attempt.steps[which];
@@ -394,7 +396,9 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
               onClick={() => setOpened(i)}
             >
               {step.stage}
-              {step.hash && step.hash === attempt.finalHash ? ' · 存稿' : ''}
+              {step.hash && step.hash === attempt.finalHash
+                ? attempt.method === 'wholeSelf' && i !== saved ? ' · 与定稿相同' : ' · 存稿'
+                : ''}
             </button>
           ))}
         </div>

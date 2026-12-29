@@ -83,6 +83,8 @@ interface Page {
   reference?: string;
   /** A fresh, complete chapter. Never use for comparing candidates or reconsidering a prior finding. */
   wholeChapter?: boolean;
+  /** No further writing turn is authorized. Show all notes to the author instead. */
+  finalOnly?: boolean;
   /** Only the ranges actually included, with their original chapter for verification. */
   chapters?: { number: number; original: string; start: number; end: number }[];
 }
@@ -258,6 +260,7 @@ export function quickRead(page: Page) {
         else if (!support.length && (evidence || kind === 'continuity'))
           status = '缺少可核对的旁证';
         else if (kind === 'uncertain') status = '有待确认';
+        if (!status && page.finalOnly) status = '定稿试读，仅记录意见';
         if (!status) accepted.push(detail);
         return (status ? '留给作者 · ' + status : '送一次试改') + '\n' + detail;
       });

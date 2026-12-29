@@ -20,6 +20,7 @@ import type { AgentAdapter } from '../agents/adapter.js';
 import { type StudyContext, runStudioWriter } from './copies.js';
 import { editDraft, sourceDraft, revisitDraft } from './edited.js';
 import { generalWriting } from './general.js';
+import { wholeSelf } from './whole-self.js';
 import { openingExperiment } from './openings.js';
 import { attachConversation } from './conversation-source.js';
 import { isOpeningExperiment, openingExperiments } from '../../../src/shared/writing-study.js';
@@ -74,6 +75,7 @@ export const availableMethods: Method[] = [
   'B',
   'twoFutures',
   'splitEdit',
+  'wholeSelf',
   'noSkills',
   'sceneOnly',
   'afterward',
@@ -100,6 +102,7 @@ async function perform(context: StudyContext) {
   if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'splitEdit') return writeThenEdit(context);
+  if (context.attempt.method === 'wholeSelf') return wholeSelf(context);
   if (context.attempt.method === 'E')
     return reuseDraft(context.item.brief) ? editDraft(context) : writeThenEdit(context);
   if (['A', 'B', 'twoFutures'].includes(context.attempt.method)) return generalWriting(context);
@@ -371,7 +374,7 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'splitEdit', 'revisit', 'twoFutures'].includes(method) || isOpeningExperiment(method)) &&
+          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'splitEdit', 'revisit', 'twoFutures', 'wholeSelf'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )

@@ -30,6 +30,8 @@ export function checkOrder(book: StudyNotebook, rows: StudyItem[], order: StudyO
   const queued = new Set(rows);
   for (const row of rows) {
     const series = row.brief.series;
+    if (order.method === 'wholeSelf' && !seriesEligible(row.brief, order.method))
+      throw Error('通读全稿自行定稿只用于分线连载。');
     if (order.method === 'splitEdit' && !seriesEligible(row.brief, order.method))
       throw Error('独立续章需提供可整篇读入的前文，不能有待改原稿或连载。');
     if (order.method === 'revisit' && (rows.length !== 1 || !openReading(row, order.model, order.effort)))
@@ -76,7 +78,7 @@ export async function withHistory(
       !step ||
       !step.hash ||
       JSON.stringify(a.priorChapters) !== JSON.stringify(prior) ||
-      (['B', 'E'].includes(a.method) &&
+      (['B', 'E', 'wholeSelf'].includes(a.method) &&
         !a.steps.some((s) => s.reviewedHash === a.finalHash && s.task.state === 'completed'))
     )
       throw Error('无法核实本组前文的版本与来源，未继续创作。');

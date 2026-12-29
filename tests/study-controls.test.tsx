@@ -42,6 +42,25 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
+it('写手沿用整章时只有一份标作存稿，能定位独立读者留给作者的意见', async () => {
+  const task = { id:'draft', role:'writer' as const, startedAt:'x', state:'completed' as const };
+  const attempt: StudyAttempt = {
+    id:'whole', method:'wholeSelf', model:'mock', effort:'high', state:'completed',
+    briefHash:'source', started:'x', stage:'定稿试读', finalHash:'stamp',
+    steps:[
+      { stage:'初稿', task, text:'同一页。', hash:'stamp' },
+      { stage:'自行定稿', task:{...task,id:'final'}, text:'同一页。', hash:'stamp' },
+      { stage:'定稿试读', task:{...task,id:'look',role:'observer'}, reviewedHash:'stamp',
+        explanation:'定稿试读，仅记录意见', issues:{total:1,accepted:0} },
+    ],
+  };
+  await act(async()=>root.render(<AttemptView attempt={attempt} brief={single().items[0].brief}/>));
+  expect(holder.querySelector('[aria-pressed=true]')?.textContent).toBe('自行定稿 · 存稿');
+  expect(holder.textContent).toContain('初稿 · 与定稿相同');
+  expect(holder.textContent).toContain('现稿有 1 处意见未送改');
+  await click('查看定稿试读的依据');
+  expect(holder.textContent).toContain('仅记录意见');
+});
 it('单章来信单列正文版本，展开前不展示判断，失败不计入核对份数', async()=>{
   const row=single().items[0];
   const task={id:'read-one',role:'editor' as const,startedAt:'x',state:'completed' as const};

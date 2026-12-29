@@ -841,6 +841,96 @@ const opinion = {
 const report = (issues: unknown[] = [], keep = '改句。') =>
   JSON.stringify({ reading: '阅读体验', keep, why: '原因', issues });
 
+const serialSelf = ['【连载】分线', opening, '【试写】Y 续章', '【要求】写第二章。', '【资料】背景甲'].join('\n');
+it('沿用说明不能误作小说定稿，重试仍是同一初稿', async () => {
+  const { launch, calls } = await fixture(n => ['旧句。', '沿用这章。\n我认为应该保留。', '沿用这章。', report([], '旧句。')][n-1], serialSelf);
+  const a = await launch('wholeSelf');
+  expect(a.state).toBe('failed');
+  expect(a.finalHash).toBeUndefined();
+  const b = await launch('wholeSelf',true);
+  expect(b.state,b.problem).toBe('completed');
+  expect(b.finalHash).toBe(a.steps[0].hash);
+  expect(calls).toHaveLength(4);
+});
+it('分线通读只沿用核实过的同组定稿，试读不改写，保留两份原件', async () => {
+  const { serialRun } = await import('../src/shared/study-batches');
+  const { service, calls, id, base } = await fixture(n => [
+    '旧句。', '改句。', report([opinion]), '再来。', '沿用这章', report([], '再来。'),
+  ][n - 1], serialSelf);
+  const order = { id, method: 'wholeSelf', observer: true, model: 'mock', effort: 'medium', numbers: ['X','Y'] } as const;
+  expect(serialRun((await service.state()).book!, 'wholeSelf','mock','medium').choices.map(x=>x.maximum)).toEqual([3,6]);
+  await service.start({ ...order, numbers: [...order.numbers] });
+  await service.idle();
+  const [x,y] = (await service.state()).book!.items.map(i => i.attempts[0]);
+  expect(x.state, x.problem).toBe('completed');
+  expect(y.state, y.problem).toBe('completed');
+  expect(calls).toHaveLength(6);
+  expect(x.steps[2]).toMatchObject({ reviewedHash: x.finalHash, issues: { accepted: 0, total: 1 } });
+  expect(x.steps[2].explanation).toContain('仅记录意见');
+  expect(x.steps[2].explanation).not.toContain('送一次试改');
+  expect(x.steps[0].hash).not.toBe(x.finalHash);
+  expect(x.steps[1].hash).toBe(x.finalHash);
+  expect(y.steps[0].hash).toBe(y.finalHash);
+  expect(y.steps[1].hash).toBe(y.finalHash);
+  expect(y.steps[1].copy).not.toBe(y.steps[0].copy);
+  expect(y.priorChapters).toEqual([{ number:'X',method:'wholeSelf',attempt:x.id,hash:x.finalHash }]);
+  expect(calls[1].prompt).toContain('旧句。');
+  expect(calls[2].prompt).not.toContain('旧句。');
+  for (const call of calls.slice(3)) {
+    expect(call.prompt).toContain('改句。');
+    expect(call.prompt).toContain('背景甲');
+    expect(call.prompt).not.toMatch(/旧句|用词不当|阅读体验/);
+  }
+  for (const step of x.steps.slice(0,2))
+    expect(await readFile(path.join(base,'copies',step.copyFolder!,'manuscript/第一章.md'),'utf8')).toBe(step.text);
+});
+
+it('分线通读重试只读缺失的定稿试读，已交付的初稿和定稿都不得重写', async () => {
+  const { launch, calls } = await fixture(n => ['旧句。', '改句。', report([], '旧句。'), report()][n-1], serialSelf);
+  const x = await launch('wholeSelf');
+  expect(x.state).toBe('failed');
+  expect(x.problem).toContain('试读摘句');
+  expect(x.steps[2].reviewedHash).toBeUndefined();
+  const y = await launch('wholeSelf', true);
+  expect(y.state, y.problem).toBe('completed');
+  expect(y.finalHash).toBe(x.finalHash);
+  expect(y.steps[2].reviewedHash).toBe(x.finalHash);
+  expect(y.steps.slice(0,2).map(s=>s.inherited)).toEqual(x.steps.slice(0,2).map(s=>s.task.id));
+  expect(calls).toHaveLength(4);
+  expect(calls[3].prompt).toEqual(calls[2].prompt);
+  await expect(launch('wholeSelf', true)).rejects.toThrow();
+});
+
+it.each([0,1])('分线通读发现第 %i 份稿被替换，保留失败且不重试', async index => {
+  const { launch, base, calls } = await fixture(n => ['旧句。','改句。','?'][n-1], serialSelf);
+  const x = await launch('wholeSelf');
+  await writeFile(path.join(base,'copies',x.steps[index].copyFolder!,'manuscript/第一章.md'),'换过的稿件。');
+  const y = await launch('wholeSelf',true);
+  expect(y.state).toBe('failed');
+  expect(y.problem).toContain('副本');
+  expect(calls).toHaveLength(3);
+});
+
+it('整读保留八万字符以前的原文，超过明示上限时不裁切', async () => {
+  const { wholeMaterials, rawMaterials } = await import('../electron/main/study/manuscript');
+  const { parseBriefs } = await import('../src/shared/writing-study');
+  const b = parseBriefs(serialSelf)[1];
+  b.history = ['第一天。', '旧事'.repeat(40200)];
+  expect(rawMaterials(b)).not.toContain('第一天。');
+  expect(wholeMaterials(b)).toContain('前文 1\n第一天。');
+  b.history.push('其余'.repeat(71000));
+  expect(()=>wholeMaterials(b)).toThrow('22 万');
+});
+
+it('独立题、共同前史和分段不能混入整读', async () => {
+  for (const input of [opening, serialSelf.replace('分线','共同前史 1'), serialSelf]) {
+    const { service, calls, id } = await fixture(()=>'',input);
+    await expect(service.start({ id, method:'wholeSelf', observer:true, model:'mock', effort:'medium',
+      numbers:['X'], splitDelivery: input === serialSelf })).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  }
+});
+
 it('界面明确确认后整组保留两版，核对原件与同一初稿，保留失败，原版只读且不能再次封存', async () => {
   const { baselineManifest } = await import('../src/shared/writing-study');
   const { pairOf, readingPasses } = await import('../src/shared/study-reading');

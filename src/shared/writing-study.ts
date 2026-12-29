@@ -160,6 +160,7 @@ export const studyMethods = [
   'openSelf',
   'twoFutures',
   'splitEdit',
+  'wholeSelf',
   'legacyOutput',
   'routes',
   'noLookup',
@@ -195,6 +196,7 @@ export const methodLabels: Record<Method, string> = {
   openSelf: '试验 · 放开写再自修',
   twoFutures: '试验 · 从早晚两处想以后',
   splitEdit: '试验 · 分段续写与审改',
+  wholeSelf: '试验 · 通读全稿自行定稿',
   legacyOutput: '试验 · 原交付格式',
   routes: '试验 · 先比较走法',
   noLookup: '试验 · 不另查前文',
@@ -399,6 +401,8 @@ export function usesAssistantDraft(brief: WritingBrief, method: Method) {
 }
 
 export function seriesEligible(brief: WritingBrief, method: Method) {
+  if (method === 'wholeSelf') return !!brief.series && brief.series.common === 0 &&
+    brief.mode === 'continue' && !brief.manuscript && !brief.selection;
   // This is a separate continuation, never the shared D draft in a D/E comparison.
   if (method === 'splitEdit') return !brief.series && brief.mode === 'continue' &&
     !brief.manuscript && !brief.selection && brief.history.length > 0 && !studyReading(brief).ask;
