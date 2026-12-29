@@ -134,19 +134,20 @@ export function IdeaRoom(props: Props) {
   }
   const draft = (input:string)=>edit({input});
   const selectPages = (pages:IdeaPage[])=>edit({pages, resume:[]});
-  async function recoverPages() {
-    if (active || !resume.length || !props.shelf || study || operation.current) return;
+  async function recoverPages(refs = resume) {
+    if (active || !refs.length || pages.length || !props.shelf || study || operation.current) return;
+    if (resume.length && refs!==resume) return;
     operation.current=true;load(true);fail('');
-    const available = () => resume.every(({path}) => currentShelf.current?.chapters.includes(path)
+    const available = () => refs.every(({path}) => currentShelf.current?.chapters.includes(path)
       && currentShelf.current.unsaved !== path);
     try {
       if (!available()) throw Error('上次选读的章节已移走或尚未保存，请先核对。');
-      const checked = await resolvePages(resume, path=>{
+      const checked = await resolvePages(refs, path=>{
         if (!currentShelf.current || !available() || visibleQuestion.current!==question)
           throw Error('讨论或作品已切换，请重新核对。');
         return currentShelf.current.read(path);
       });
-      if (!available()) throw Error('选读已变化，请先核对。');
+      if (!available() || visibleQuestion.current!==question) throw Error('选读已变化，请重新核对。');
       selectPages(checked);
     } catch(e) {
       fail(errorMessage(e));
@@ -314,6 +315,7 @@ export function IdeaRoom(props: Props) {
             {entries.length>show && <button onClick={()=>showMore(n=>n+10)}>往前看 · 还有 {entries.length-show} 轮</button>}
             {entries.slice(-show).map(t=><div key={t.id} data-turn={t.id} ref={t===entries.at(-1)?latest:undefined}>
               <Talk turn={t} submit={submit} mark={mark} restore={input?undefined:draft}
+                revisitPages={!study && props.shelf && !resume.length && !pages.length ? recoverPages : undefined}
                 revisitLines={!study && props.shelf ? refs=>{
                   if (t.problem) {
                     const which = JSON.stringify(refs.map(locationOf));

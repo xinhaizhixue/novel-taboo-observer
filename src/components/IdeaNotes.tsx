@@ -71,9 +71,10 @@ function Passage({ turn, source, text, mark, label }: {
   </div>;
 }
 
-export function Talk({ turn, mark, submit, restore, revisitLines }: {
+export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages }: {
   turn: IdeaTurn; mark(v:Bookmark):void; submit: Dispatch; restore?(v:string):void;
   revisitLines?(refs:LineRef[]):void;
+  revisitPages?(refs:NonNullable<IdeaTurn['pages']>):void;
 }) {
   const r = turn.receipt;
   const letter = isLetter(turn);
@@ -98,6 +99,10 @@ export function Talk({ turn, mark, submit, restore, revisitLines }: {
     {turn.direction && <small>当时另看过 {turn.direction.title} · 本轮以后不重发</small>}
     {!!turn.pages?.length && <details>
       <summary>本轮选读 {turn.pages.length} 章 · 下次不重发</summary>
+      {revisitPages && !turn.hidden && <div className="idea-row">
+        <button type="button" onClick={()=>revisitPages(turn.pages!)}>核对版本，再选这 {turn.pages.length} 章</button>
+        <small>共 {turn.pages.reduce((n,p)=>n+p.characters,0)} 字符。只在本机放进本次选读，发问前还可以移除。</small>
+      </div>}
       {turn.pages.map(p=><div key={p.path}><small>{chapterLabel(p.path)} · {p.characters} 字符 · 当时的版本 {p.hash.slice(0,12)}</small></div>)}
     </details>}
     {turn.answer && <>

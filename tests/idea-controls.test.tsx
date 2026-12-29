@@ -1312,6 +1312,106 @@ async function chooseForQuestion(label:string, text:string) {
 }
 const blockedAsk=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==='发给搭档')?.disabled;
 const draftChapters=['manuscript/旧址.md','manuscript/新家.md'];
+function earlierPages() {
+  const {api,props}=fixture();
+  const pages=draftChapters.map((path,i)=>({path,characters:4,hash:String(i+1).repeat(64)})).reverse();
+  const earlier:IdeaState['turns'][number]={id:'a',at:'',author:'他要去哪儿？',angle:'people',
+    pages,answer:{reply:'新家。',clues:[]}};
+  const read=vi.fn(async(path:string)=>({path,hash:pages.find(p=>p.path===path)!.hash,content:'旧书原文'}));
+  function render({hidden=false,study=false,unsaved='',chapters=draftChapters}={}) {
+    vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{...earlier,hidden},
+      {id:'b',at:'',author:'再说说。',angle:'talk',answer:{reply:'再想想。',clues:[]}}]});
+    return act(async()=>root.render(<IdeaRoom {...props} scope={study?props.scope:homeScope} shelf={{chapters,read,unsaved}}/>));
+  }
+  return {render,api,read,pages};
+}
+const reread='核对版本，再选这 2 章';
+it('再选旧讨论的正文保留手选顺序，含三十余章。发问前可收起讨论，重开须再核对',async()=>{
+  const {api,props}=fixture();
+  const chapters=Array.from({length:31},(_,i)=>'manuscript/稿件'+(i+1)+'.md');
+  const pages=chapters.map((path,i)=>({path,characters:2,hash:i.toString(16).padStart(64,'0')})).reverse();
+  const refs=pages.map(({path,hash})=>({path,hash}));
+  const read=vi.fn(async(path:string)=>({path,hash:pages.find(p=>p.path===path)!.hash,content:'短篇'}));
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{id:'a',at:'',author:'往哪儿去',angle:'talk',
+    pages,answer:{reply:'走到码头。',clues:[]}}]});
+  const render=()=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters,read}}/>));
+  await render();
+  await click('核对版本，再选这 31 章');
+  expect(read.mock.calls.map(x=>x[0])).toEqual([...chapters].reverse());
+  expect(document.body.textContent).toContain('仅这轮选读 · 31 章 · 共 62 字符');
+  await act(async()=>root.render(null));
+  await render();
+  expect(read).toHaveBeenCalledTimes(31);
+  expect(api.change).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain('核对版本，再选这 31 章');
+  await click('核对版本并放回选读');
+  await put(room,'要是没去呢？');
+  await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[0][2]).toMatchObject({type:'ask',author:'要是没去呢？',pages:refs});
+  expect(document.body.textContent).not.toContain('仅这轮选读 · 31 章');
+  expect(read).toHaveBeenCalledTimes(62);
+});
+it('再选旧讨论的正文只在本地逐份核对，保留这次的问话和当时的阅读顺序，可逐章取消',async()=>{
+  const {api,render,read,pages}=earlierPages();
+  await render();
+  await put(room,'那时候他知道吗？');
+  expect(read).not.toHaveBeenCalled();
+  await click(reread);
+  expect(read.mock.calls.map(x=>x[0])).toEqual(pages.map(p=>p.path));
+  expect(value()).toBe('那时候他知道吗？');
+  expect(api.change).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain(reread);
+  expect(document.body.textContent).toContain('仅这轮选读 · 2 章');
+  const saved=localStorage.getItem(pendingKey(homeScope))!;
+  expect(saved).not.toContain('旧书原文');
+  expect(openQuestion(saved,undefined,'').resume).toEqual(pages.map(({path,hash})=>({path,hash})));
+  await click('移除');
+  await click('发给搭档');
+  const action=vi.mocked(api.change).mock.calls[0][2];
+  expect(action).toMatchObject({type:'ask',angle:'talk',author:'那时候他知道吗？',pages:[{path:pages[1].path,hash:pages[1].hash}]});
+  expect(action).not.toHaveProperty('fromPages');
+});
+it('再选旧讨论的正文若第二章已换稿则全部留空，可以单独改选新稿',async()=>{
+  const {api,render,read,pages}=earlierPages();
+  await render();
+  read.mockResolvedValueOnce({...pages[0],content:'旧书原文'})
+    .mockResolvedValueOnce({...pages[1],hash:'f'.repeat(64),content:'重写一章'});
+  await put(room,'再读一遍好吗？');
+  await click(reread);
+  expect(document.body.textContent).toContain('旧址已变化');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  expect(value()).toBe('再读一遍好吗？');
+  expect(api.change).not.toHaveBeenCalled();
+  await chooseForQuestion('给搭档读本部正文','新家');
+  expect(document.body.textContent).toContain('仅这轮选读 · 1 章');
+});
+it('再选旧讨论的正文不能碰未存稿，核对途中有修改也不收进来',async()=>{
+  const {render,read,pages}=earlierPages();
+  await render({unsaved:pages[1].path});
+  await click(reread);
+  expect(read).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain('尚未保存');
+  await render();
+  let finish!:()=>void;
+  read.mockImplementationOnce(async()=>{await new Promise<void>(resolve=>{finish=resolve;});return {...pages[0],content:'旧书原文'};});
+  await click(reread);
+  await render({unsaved:pages[1].path});
+  await act(async()=>finish());
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  expect(document.body.textContent).toContain('请重新核对');
+});
+it('再选旧讨论的正文不碰已停用的讨论、试写集和等待恢复的选章',async()=>{
+  const {render,read,pages}=earlierPages();
+  for (const argument of [{hidden:true},{study:true},{}]) {
+    if(!('hidden' in argument || 'study' in argument))
+      localStorage.setItem(pendingKey(homeScope),storeQuestion({...openQuestion('刚才呢？',undefined,''),resume:[pages[1]]}));
+    await render(argument);
+    expect(document.body.textContent).not.toContain(reread);
+    await act(async()=>root.render(null));
+  }
+  expect(read).not.toHaveBeenCalled();
+});
 it('放开想不改变默认聊法，跨窗口保留待发选择，可切回一起想想',async()=>{
   const {api,props}=fixture();
   const render=()=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
