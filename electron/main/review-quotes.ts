@@ -6,12 +6,12 @@ import { visibleQuote } from '../../src/shared/manuscript.js';
 export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapshot, 'filePath' | 'content' | 'referenceOnly'>[], phase: ReviewQuoteNormalization['phase']) {
   const normalizations: ReviewQuoteNormalization[] = [];
   const pairs = [['“', '”'], ['‘', '’'], ['"', '"'], ["'", "'"]];
-  const walk = (node: unknown, inheritedPath?: string): unknown => {
-    if (Array.isArray(node)) return node.map((item) => walk(item, inheritedPath));
+  const walk = (node: unknown, inheritedPath?: string, fieldName?: string): unknown => {
+    if (Array.isArray(node)) return node.map((item) => walk(item, inheritedPath, fieldName));
     if (!node || typeof node !== 'object') return node;
     const row = node as Record<string, unknown>;
     const filePath = typeof row.filePath === 'string' ? row.filePath : inheritedPath;
-    const result = Object.fromEntries(Object.entries(row).map(([key, item]) => [key, walk(item, filePath)]));
+    const result = Object.fromEntries(Object.entries(row).map(([key, item]) => [key, walk(item, filePath, key)]));
     const source = sources.find((item) => item.filePath === filePath);
     if (!source || typeof row.quote !== 'string') return result;
     const fields = new Map([['quote', source]]);
@@ -30,6 +30,19 @@ export function normalizeReviewQuotes<T>(value: T, sources: Pick<AnalysisSnapsho
         if (visibleQuote(chapter.content, bare) && chapter.content.indexOf(bare) === chapter.content.lastIndexOf(bare)) {
           result[field] = bare;
           normalizations.push({ filePath: chapter.filePath, originalQuote: original, quote: bare, phase });
+        }
+        continue;
+      }
+      // A structured reply can include the separator between two objects
+      // inside its last citation. Never move a comment or question anchor.
+      if (phase === 'context' && fieldName === 'evidence' && typeof row.filePath === 'string' &&
+          chapter.filePath.startsWith('manuscript/') && original.endsWith('},{')) {
+        const sentence = original.slice(0, -3);
+        if (sentence.trim() === sentence && /[。！？!?][”’」』]?$/u.test(sentence) &&
+            /[\p{L}\p{N}]/u.test(sentence) && !/[{}\r\n]/u.test(sentence) &&
+            visibleQuote(chapter.content, sentence) && chapter.content.indexOf(sentence) === chapter.content.lastIndexOf(sentence)) {
+          result[field] = sentence;
+          normalizations.push({filePath:chapter.filePath, originalQuote:original, quote:sentence, phase});
         }
         continue;
       }

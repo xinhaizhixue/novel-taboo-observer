@@ -9,6 +9,44 @@ const sources = [
 ];
 
 describe('审阅引用的格式核对', () => {
+  it('复核旁证夹带表项分隔符时，原文整句唯一才可还原，保留初始引文', () => {
+    const { filePath, content } = sources[0];
+    const quote = '“请把水杯放在桌上，等风停了再走。”';
+    const question = { filePath, quote: '他推开了门。' };
+    const reading = { readings: [{ ...question, understanding: '送客',
+      frictions: [{ quote: question.quote, difficulty: '风停了吗', suggestion: '前面有说吗' }] }] };
+    const prompt = { ...question, decision: 'dismiss', reason: '客人没有答应。', evidence: [
+      { filePath, quote: '她说' }, { filePath, quote: quote + '},{' }
+    ] };
+    const pages = new Map([[filePath, content]]);
+    expect(resolutionGaps(reading, [prompt], pages, [], false).join('')).toContain('第 2 处旁证');
+    const input = { coldResolutions: [prompt] };
+    const { value, normalizations } = normalizeReviewQuotes(input, sources, 'context');
+    expect(value.coldResolutions[0].evidence[1].quote).toBe(quote);
+    expect(resolutionGaps(reading, value.coldResolutions, pages, [], false)).toEqual([]);
+    expect(prompt.evidence[1].quote).toBe(quote + '},{');
+    expect(normalizations).toEqual([{ filePath, phase:'context', quote, originalQuote: quote + '},{' }]);
+    expect(normalizeReviewQuotes(value, sources, 'context').normalizations).toEqual([]);
+  });
+
+  it('正文自带符号、重复、仅在批注、错章、错字、截句或复合损坏都不能猜修，绝不移动意见锚点', () => {
+    const { filePath, content } = sources[0];
+    const good = '他推开了门。';
+    const bad = good + '},{';
+    const note = { filePath, quote: bad };
+    const check = (body: string, quote = bad) =>
+      normalizeReviewQuotes({ evidence: [{ filePath, quote }] }, [{ filePath, content:body }], 'context');
+    for (const body of [bad, content + good, '<!--' + good + '-->', '他推开了窗。', '他推开了门。},{另一处']) {
+      expect(check(body).normalizations).toEqual([]);
+    }
+    for (const quote of ['院里的灯灭了。},{', '他推开了},{', good + '},{另有两个人', bad + '},{', '他推开门。},{', ' ' + bad]) {
+      expect(check(content,quote).normalizations).toEqual([]);
+    }
+    expect(normalizeReviewQuotes({comments:[note],rechecks:[note],coldResolutions:[note]},sources,'context').normalizations).toEqual([]);
+    expect(normalizeReviewQuotes({evidence:[note]},sources,'reading').normalizations).toEqual([]);
+    expect(normalizeReviewQuotes({evidence:[{ ...note, filePath:sources[1].filePath }]},sources,'context').normalizations).toEqual([]);
+    expect(check(content).value.evidence).toEqual([{ filePath, quote:good }]);
+  });
   it('前文已交代的疑点不能被一条旁证末尾多出的展示空格挡住，留原句和版次', () => {
     const quote = '院里的灯灭了。';
     const filePath = sources[1].filePath;

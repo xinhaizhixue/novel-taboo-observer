@@ -154,6 +154,21 @@ it('第一遍不收到写作意图、在独立目录运行，第二遍收到已�
   expect(second.properties.coldResolutions.items.properties.decision.enum).toEqual(['retain', 'dismiss']);
   expect((await project.state()).reviews?.[0].coldReading?.readings).toHaveLength(1);
 });
+it('第二遍证据误带分隔符，只核对旁证，原引和校正记录随同稿两遍结果保存', async () => {
+  const { hub, task, project, calls, response } = await setup(false, false, false, false, true);
+  const filePath = 'manuscript/第三章.md';
+  const quote = '他把信塞进门缝。';
+  const fixture = readingFixture([filePath], 'current', quote + '},{');
+  response.assessments = fixture.assessments;
+  await hub.waitForTask(task.id);
+  const report = (await project.state()).reviews?.[0];
+  expect(calls).toHaveLength(2);
+  expect(report?.status).toBe('clear');
+  expect(report?.quoteNormalizations).toHaveLength(6);
+  expect(report?.quoteNormalizations?.[0]).toEqual({filePath,quote,originalQuote:quote+'},{',phase:'context'});
+  expect(report?.assessments.every(row => row.evidence[0]?.quote === quote)).toBe(true);
+  expect((await project.readFile(filePath)).content).toBe('门没开。他把信塞进门缝。');
+});
 it('第一遍伪造引文时失败，不能继续第二遍或宣称通过', async () => {
   const { hub, task, calls } = await setup(true);
   await hub.waitForTask(task.id);

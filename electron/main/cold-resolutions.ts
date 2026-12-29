@@ -131,10 +131,11 @@ export function resolutionGaps(
     const answer = hits[0]?.row;
     const evidence = answer?.evidence ?? [];
     const trace = question.window !== undefined;
+    const invalidCue = evidence.findIndex((cue) => !visibleQuote(texts.get(cue.filePath), cue.quote));
     const valid =
       hits.length === 1 &&
       answer?.reason?.trim() &&
-      evidence.every((cue) => visibleQuote(texts.get(cue.filePath), cue.quote));
+      invalidCue === -1;
     const retained =
       valid &&
       answer.decision === 'retain' &&
@@ -158,7 +159,10 @@ export function resolutionGaps(
       text.indexOf(chosen.quote) === text.lastIndexOf(chosen.quote) &&
       samePassage(texts, question, chosen);
     if (!retained && !dismissed && !respected) {
-      gaps.push(question.filePath + '的首次阅读疑点尚未逐条处理：' + question.quote);
+      const why = hits.length === 1 && invalidCue !== -1
+        ? '（复核的第 ' + (invalidCue + 1) + ' 处旁证在对应原文中找不到，暂不能据此判断）'
+        : '';
+      gaps.push(question.filePath + '的首次阅读疑点尚未逐条处理：' + question.quote + why);
       if (trace)
         gaps.push(question.filePath + '第' + question.window + '段读不清的位置或因果没有形成可处理意见。');
     }

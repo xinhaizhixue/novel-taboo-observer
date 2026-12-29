@@ -292,7 +292,7 @@ export function ReviewEvidence({
       )}
       {!!report.quoteNormalizations?.length && (
         <Disclosure keepMounted label={<>引用格式核对（{report.quoteNormalizations.length}处）</>}>
-          <p>已核对外层引号或首尾空格，保留的文字与送审时的原稿逐字匹配。</p>
+          <p>已核对外层引号、首尾空格或引句后多出的分隔符。下方保留原始引句，可与送审时的原文逐字比对。</p>
           {report.quoteNormalizations.map((item, i) => (
             <article key={i}>
               <b>
