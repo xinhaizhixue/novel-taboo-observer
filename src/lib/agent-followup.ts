@@ -162,7 +162,8 @@ export function followupPlan(project: ProjectState, record: AgentTaskRecord, ret
       throw new Error('原意见已变化，请在审改区重新选择要修改的原句。');
     const plan = revisionPlan(
       chosen.filter((note) => !!note),
-      project.reviews ?? []
+      project.reviews ?? [],
+      project.agentTasks
     );
     if (plan.writePaths.length !== targets.length) throw new Error('修订范围有变化，请重新选择。');
     preset.commentIds = plan.commentIds;

@@ -1011,6 +1011,7 @@ export function AssistPanel(props: Props) {
           publicLookup ? (
             <div className="linked-request">
               {chapterFollowup && <span>本章追问</span>}
+              {revision && !taskId && !preset?.parentRunId && <span>发送后另建改稿任务</span>}
               <button
                 className="text-action"
                 onClick={() => {
@@ -1019,7 +1020,7 @@ export function AssistPanel(props: Props) {
                   setStarted('');
                 }}
               >
-                另起一项任务
+                {revision && !taskId && !preset?.parentRunId ? '不带意见另写' : '另起一项任务'}
               </button>
             </div>
           ) : null}

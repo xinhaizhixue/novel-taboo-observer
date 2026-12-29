@@ -860,8 +860,10 @@ export default function App() {
       return receipt;
     },
     onRevise: async chosen => {
-      const plan = revisionPlan(chosen,project.reviews ?? []);
+      const epoch = projectSession.epoch;
+      const plan = revisionPlan(chosen, project.reviews ?? [], project.agentTasks);
       if (!await openFile(plan.writePaths[0])) return;
+      if (epoch !== projectSession.epoch || projectSession.switching || documents.current?.path !== plan.writePaths[0]) return;
       const source = project.agentTasks.find(run=>run.id===plan.parentRunId && run.role==='writer');
       const linked = project.tasks.find(task=>task.id===source?.creativeTaskId && task.latestRunId===source?.id && !['completed','cancelled'].includes(task.status));
       openAgent('writer','',undefined,{...plan,revisionBasis:plan.objective,mode:'revise',creativeTaskId:linked?.id});

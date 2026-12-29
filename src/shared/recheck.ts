@@ -1,6 +1,7 @@
 import { visibleQuote } from './manuscript.js';
 import { authorDecision, commentVersion, decisionQuote, revisionReason } from './comment-decisions.js';
 import type {
+  AgentTaskRecord,
   AnalysisSnapshot,
   ObserverComment,
   RecheckPin,
@@ -316,7 +317,11 @@ export function projectComments(
   });
 }
 
-export function revisionPlan(comments: ObserverComment[], reports: ReviewReport[]) {
+export function revisionPlan(
+  comments: ObserverComment[],
+  reports: ReviewReport[],
+  writers: readonly Pick<AgentTaskRecord, 'id' | 'role' | 'writePaths'>[]
+) {
   const unique = [...new Map(comments.map((comment) => [comment.id, comment])).values()];
   if (
     !unique.length ||
@@ -340,6 +345,14 @@ export function revisionPlan(comments: ObserverComment[], reports: ReviewReport[
         )?.sourceWriterTaskId
     )
   );
+  // A scheduled reading can include chapters outside its writer's grant.
+  // Keep the selected opinions (including their material exclusions), but
+  // only continue a single source run that covered the entire edit.
+  const writePaths = [...new Set(unique.map((comment) => comment.anchor.filePath))];
+  const origin = parents.size === 1 ? [...parents][0] : undefined;
+  const source = origin && writers.find(run => run.id === origin && run.role === 'writer');
+  const parentRunId = source && writePaths.every(path => source.writePaths?.includes(path))
+    ? source.id : undefined;
   const reasonFor = (comment: ObserverComment) => {
     const text = revisionReason(comment);
     if (!text) return [];
@@ -367,9 +380,9 @@ export function revisionPlan(comments: ObserverComment[], reports: ReviewReport[
   ].join('\n\n');
   return {
     objective,
-    writePaths: [...new Set(unique.map((comment) => comment.anchor.filePath))],
+    writePaths,
     commentVersions: Object.fromEntries(unique.map((comment) => [comment.id, commentVersion(comment)])),
     commentIds: unique.map((comment) => comment.id),
-    parentRunId: parents.size === 1 ? [...parents][0] : undefined,
+    parentRunId,
   };
 }

@@ -179,6 +179,22 @@ it('审阅结束后不必离开页面，键盘可以直接跳到当前稿的报�
   expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 });
 
+it('独立改稿告诉作者将新建任务，仍能核对和放下意见',async()=>{
+  const props={project:project(),settings:DEFAULT_SETTINGS,agents:[],buffer:{path:filePath},
+    events:[],contextPack:null,preset:{nonce:1,role:'writer',mode:'revise',objective:'',
+      revisionBasis:'此处只改伞的动作。',commentIds:['one'],writePaths:[filePath]}};
+  const show=async(preset:object)=>act(async()=>root.render(createElement(AssistPanel,{...props,preset} as never)));
+  await show(props.preset);
+  expect(host.textContent).toContain('发送后另建改稿任务');
+  expect(host.textContent).toContain('已带入 1 处意见和原句');
+  const reset=Array.from(host.querySelectorAll('button')).find(el=>el.textContent==='不带意见另写')!;
+  await act(async()=>reset.click());
+  expect(host.textContent).not.toMatch(/另建改稿任务|已带入 1 处/);
+  await show({...props.preset,nonce:2,parentRunId:'b',creativeTaskId:'i'});
+  expect(host.textContent).toContain('已带入 1 处意见和原句');
+  expect(host.textContent).not.toContain('另建改稿任务');
+});
+
 it('活动任务和单独停止在写作表单之前，片段模式明确区别于整章', async () => {
   const state = project();
   state.agentTasks[1].state = 'running';

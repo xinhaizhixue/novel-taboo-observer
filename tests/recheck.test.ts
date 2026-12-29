@@ -2,7 +2,9 @@ import {readingFixture} from './reading-fixture';
 import { describe, it, expect } from 'vitest';
 import { verifyRechecks, projectComments, reviewTargets, revisionPlan } from '../src/shared/recheck.js';
 import { partitionObserverComments } from '../src/shared/comments.js';
-import type { AnalysisSnapshot, ObserverComment, ReviewReport } from '../src/shared/types.js';
+import { checkIntent } from '../electron/main/agents/intent.js';
+import { linkedExclusions } from '../src/shared/linked-materials.js';
+import type { AgentRunRequest, AgentTaskRecord, AnalysisSnapshot, ObserverComment, ProjectState, ReviewReport } from '../src/shared/types.js';
 
 const chapter = 'manuscript/第一章.md';
 const source: AnalysisSnapshot = { filePath:chapter, hash:'new', content:'灯亮了。他把伞收好。', editorVersion:0, createdAt:'2',id:'snapshot' };
@@ -13,6 +15,37 @@ const original: ObserverComment = {
 const other: ObserverComment = {...original,id:'two',summary:'动作关系'};
 const report: ReviewReport = {...readingFixture([chapter],'new',source.content),id:'r',taskId:'new',summary:'无新问题'};
 const recheck = {commentId:'one',filePath:chapter,result:'resolved',reason:'收伞的动作已经补上。',quote:'他把伞收好。'};
+describe('联读时只改作者勾选的章节',()=>{
+  const later='manuscript/第二章.md';
+  const review={...readingFixture([chapter,later]),taskId:'old',sourceWriterTaskId:'writer',commentIds:['one','two']};
+  const first={...original,version:'current' as const};
+  const last={...first,id:'two',anchor:{...first.anchor,filePath:later}};
+  const writer={id:'writer',role:'writer',state:'completed',workId:'work',writePaths:[later],
+    materialChoices:[{kind:'planning',source:'旧提纲',included:false}]} as AgentTaskRecord;
+  const runs=[writer,{...writer,id:'different',writePaths:[chapter]}];
+  const project={manifest:{activeWorkId:'work'},tasks:[],comments:[first,last],agentTasks:runs,reviews:[review]} as unknown as ProjectState;
+  it.each([
+    {selected:[first],paths:[chapter]},
+    {selected:[first,last],paths:[chapter,later]},
+    {selected:[last,first],paths:[later,chapter]},
+  ])('另开范围 $paths，沿用排除与原句版本，不冒用触发联读的写作任务',({selected,paths})=>{
+    const plan=revisionPlan(selected,[review],runs);
+    const request={...plan,role:'writer',mode:'revise'} as AgentRunRequest;
+    expect(plan.writePaths).toEqual(paths);
+    expect(plan.commentIds).toEqual(selected.map(c=>c.id));
+    expect(plan.commentVersions.one).toBe('msg');
+    expect(plan.parentRunId).toBeUndefined();
+    expect(linkedExclusions(project,plan)?.choices).toEqual(writer.materialChoices);
+    expect(checkIntent(project,request,paths).selected).toHaveLength(selected.length);
+    expect(()=>checkIntent(project,{...request,parentRunId:writer.id},paths)).toThrow('不能扩大');
+    expect(()=>checkIntent(project,{...request,commentVersions:{one:'旧决定'}},paths)).toThrow('已变化');
+  });
+  it('原范围内的单章和原本就授权多章的修改继续原轮，缺写作记录不猜',()=>{
+    expect(revisionPlan([last],[review],runs).parentRunId).toBe(writer.id);
+    expect(revisionPlan([first,last],[review],[{...writer,writePaths:[chapter,later]}]).parentRunId).toBe(writer.id);
+    expect(revisionPlan([last],[review],[]).parentRunId).toBeUndefined();
+  });
+});
 describe('复查边界',()=>{
   it('整章重读不会因原句仍在把旧意见变成当前待办，也不自动判定解决',()=>{
     const [old] = projectComments([original],[report],{[chapter]:'new'});
@@ -54,13 +87,14 @@ describe('复查边界',()=>{
   });
   it('合并修订只接续有明确交付来源的任务，不能挑最近运行过的其他作者会话',()=>{
     const old = {...report,taskId:'old',sourceWriterTaskId:'writer-a',commentIds:['one','two']};
-    const plan = revisionPlan([original,other],[old,{...report,sourceWriterTaskId:'writer-b'}]);
+    const plan = revisionPlan([original,other],[old,{...report,sourceWriterTaskId:'writer-b'}],
+      [{id:'writer-a',role:'writer',writePaths:[chapter]}]);
     expect(plan.parentRunId).toBe('writer-a');
     expect(plan.commentIds).toEqual(['one','two']);
     expect(plan.writePaths).toEqual([chapter]);
     expect(plan.objective).toContain(other.summary);
-    expect(revisionPlan([original],[]).parentRunId).toBeUndefined();
-    expect(()=>revisionPlan([{...original,version:'needs-review'}],[old])).toThrow();
+    expect(revisionPlan([original],[],[]).parentRunId).toBeUndefined();
+    expect(()=>revisionPlan([{...original,version:'needs-review'}],[old],[])).toThrow();
   });
 });
 
@@ -69,7 +103,7 @@ it('四条以上意见各自携带作者理由。发回和请求复查能更新�
     {source:'author',id:'decide-'+i,body:'接受建议：限定改动-'+i,intent:'decision',hasReason:true,createdAt:'1'},
     {source:'author',id:'forward-'+i,body:'已交给助手修订：本轮合并修订',intent:'workflow',createdAt:'2'}
   ]}));
-  const plan=revisionPlan(notes,[]);
+  const plan=revisionPlan(notes,[],[]);
   const targets=reviewTargets(notes,[source],plan.commentIds);
   for(const [i,note] of notes.entries()){
     expect(plan.objective).toContain('限定改动-'+i);
