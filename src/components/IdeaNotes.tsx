@@ -7,6 +7,8 @@ import { Select } from './Select';
 import { Modal } from './Modal';
 import { ReadableWords } from './IdeaPreview';
 import type { LineRef } from '../shared/idea-lines';
+import type { DiscussionShelf } from './IdeaPages';
+import { ReplySources } from './ReplySources';
 
 export type Dispatch = (action: IdeaAction) => Promise<boolean>;
 
@@ -71,8 +73,9 @@ function Passage({ turn, source, text, mark, label }: {
   </div>;
 }
 
-export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages }: {
+export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages, lookup }: {
   turn: IdeaTurn; mark(v:Bookmark):void; submit: Dispatch; restore?(v:string):void;
+  lookup?:{shelf:DiscussionShelf; wait(busy:boolean):void};
   revisitLines?(refs:LineRef[]):void;
   revisitPages?(refs:NonNullable<IdeaTurn['pages']>):void;
 }) {
@@ -107,6 +110,8 @@ export function Talk({ turn, mark, submit, restore, revisitLines, revisitPages }
     </details>}
     {turn.answer && <>
       <Passage turn={turn} source="reply" label={letter?'读者来信':'搭档'} text={turn.answer.reply} mark={mark}/>
+      {lookup && turn.pages?.length && !turn.hidden && !turn.problem ?
+        <ReplySources {...lookup} pages={turn.pages} reply={turn.answer.reply} choose={revisitPages}/> : null}
       {!!turn.answer.clues.length && <details>
         <summary>这次留下的 {turn.answer.clues.length} 条线索 · 都是备选</summary>
         {turn.answer.clues.map((t,i)=><Passage key={i} turn={turn} label={threads[t.kind]} source="clue" text={t.text} mark={mark}/>)}

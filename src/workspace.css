@@ -930,3 +930,7 @@ input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 
 .sidebar-search .replacement-start { flex:none; padding:3px 2px 3px 7px; border-left:1px solid var(--line); font-size:12px; color:var(--detail) }
 .sidebar-search .replacement-start:hover,.sidebar-search .replacement-start:focus-visible {color:var(--accent-2)}
+
+.reply-sources section { padding: 0.55rem 0.75rem; border-inline-start: 2px solid currentColor; overflow-wrap: anywhere; }
+.reply-sources blockquote { margin: 0.25rem 0 0.7rem; white-space: pre-wrap; line-height: 1.75; }
+.reply-sources .idea-row { margin-top: 0.55rem; }

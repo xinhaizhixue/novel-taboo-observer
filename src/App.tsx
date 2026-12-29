@@ -1106,6 +1106,7 @@ export default function App() {
           chapters:project.files.filter(f=>f.category==='manuscript' && !f.unreadable && f.bodyCharacters!==0 &&
             editableFile(project.manifest,f.path)).map(f=>f.path),
           unsaved:buffer && (buffer.state!=='saved'||buffer.conflict||buffer.composing) ? buffer.path : undefined,
+          version:path=>project.files.find(file=>file.path===path)?.hash,
           find:async query=>{
             if(!projectSession.owns(project))throw Error('作品已切换，请重新查找。');
             const result=await api.findDiscussionPages(query,viewScope(project));

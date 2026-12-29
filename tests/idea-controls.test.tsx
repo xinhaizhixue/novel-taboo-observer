@@ -1869,3 +1869,70 @@ it('确认前不发提纲的后续轮次，手动逐轮选择，不把提纲暴�
   expect(items[1].references).toContain('尚未知晓的要求');
   expect(desk.start).not.toHaveBeenCalled();
 });
+
+it('从回答里的引号对旧章，先看原句，再单独选一章，原问题不动，绝不直接发问',async()=>{
+  const {api,props}=fixture();
+  const pages=draftChapters.map((path,i)=>({path,characters:5,hash:String(i+1).repeat(64)}));
+  const line='哪天再来一趟？';
+  const read=vi.fn(async(path:string)=>path===pages[0].path
+    ? {...pages[0],content:'小声问：“'+line+'”\n姑娘摇一摇头。'}
+    : {...pages[1],content:'再想想。',hash:'a'.repeat(64)});
+  const turn={id:'past',at:'',author:'谁说的？',angle:'talk' as const,pages,
+    answer:{reply:'他说“'+line+'”后来呢？试一句“太晚不来了。”',clues:[]}};
+  vi.mocked(api.read).mockResolvedValue({...empty(),turns:[turn]});
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters:draftChapters,read}}/>));
+  await put(room,'不是另一个人问的吗？');
+  expect(read).not.toHaveBeenCalled();
+  await click('核对引号里的话');
+  expect(read.mock.calls.map(c=>c[0])).toEqual(draftChapters);
+  expect(document.body.textContent).toContain('姑娘摇一摇头');
+  expect(document.body.textContent).toContain('版本不符');
+  expect(document.body.textContent).toContain('没在已核对的稿里找到');
+  expect(document.querySelector('.reply-sources mark')?.textContent).toBe(line);
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  await click('选这章追问');
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(value()).toBe('不是另一个人问的吗？');
+  expect(api.change).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain('仅这轮选读 · 1 章');
+  expect(document.body.textContent).not.toContain('选这章追问');
+  await click('发给搭档');
+  expect(vi.mocked(api.change).mock.calls[0][2]).toMatchObject({
+    type:'ask',author:'不是另一个人问的吗？',pages:[{path:pages[0].path,hash:pages[0].hash}]
+  });
+});
+
+it('引句不越过未存稿，全部缺席不说没找到。原稿不符也不能沿用，停用后不再核对',async()=>{
+  const {api,props}=fixture();
+  const path=draftChapters[0],hash='e'.repeat(64),line='借我一把尺。';
+  const old={path,hash,content:line};
+  const read=vi.fn(async()=>old);
+  const turn={id:'last',at:'',author:'谁说的？',angle:'talk' as const,pages:[{path,hash,characters:6}],
+    answer:{reply:'他说“'+line+'”',clues:[]}};
+  const render=async(unsaved='',latest=hash,hidden=false,study=false)=>{
+    vi.mocked(api.read).mockResolvedValue({...empty(),turns:[{...turn,hidden}]});
+    await act(async()=>root.render(<IdeaRoom {...props} scope={study?props.scope:homeScope}
+      shelf={{chapters:draftChapters,read,unsaved,version:()=>latest}}/>));
+  };
+  await render(path);
+  await click('核对引号里的话');
+  expect(read).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain('本机核对了 0 章');
+  expect(document.body.textContent).not.toContain('没在已核对的稿里找到');
+  await render();
+  await click('重新核对引句');
+  expect(document.querySelector('.reply-sources mark')?.textContent).toBe(line);
+  read.mockResolvedValueOnce({...old,hash:'c'.repeat(64)});
+  await click('选这章追问');
+  expect(document.body.textContent).toContain('已变化，请移除再选');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  await render('','c'.repeat(64));
+  expect(document.querySelector('.reply-sources mark')).toBeNull();
+  expect(document.body.textContent).toContain('选读稿有变化');
+  for (const mode of ['hidden','study']){
+    await act(async()=>root.render(null));
+    await render('',hash,mode==='hidden',mode==='study');
+    expect(document.body.textContent).not.toContain('核对引号里的话');
+  }
+  expect(api.change).not.toHaveBeenCalled();
+});

@@ -12,6 +12,7 @@ export interface DiscussionShelf {
   current?: string;
   read: IdeaFileReader;
   unsaved?: string;
+  version?(path:string):string|undefined;
   find?(query:DiscussionQuery):Promise<DiscussionMatches>;
 }
 

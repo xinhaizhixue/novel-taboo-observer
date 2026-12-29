@@ -318,6 +318,7 @@ export function IdeaRoom(props: Props) {
             {entries.slice(-show).map(t=><div key={t.id} data-turn={t.id} ref={t===entries.at(-1)?latest:undefined}>
               <Talk turn={t} submit={submit} mark={mark} restore={input?undefined:draft}
                 revisitPages={!study && props.shelf && !resume.length && !pages.length ? recoverPages : undefined}
+                lookup={!study && props.shelf ? {shelf:props.shelf, wait:load} : undefined}
                 revisitLines={!study && props.shelf ? refs=>{
                   if (t.problem) {
                     const which = JSON.stringify(refs.map(locationOf));
