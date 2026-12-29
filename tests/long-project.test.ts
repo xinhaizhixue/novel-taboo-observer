@@ -49,6 +49,16 @@ it('连续刷新和检索共用章节快照，等长原位写入即使时间改�
   expect(reopened.files.map(row=>[row.path,row.hash])).toEqual(beforeReopen.files.map(row=>[row.path,row.hash]));
 });
 
+it('讨论选章的长度按可读正文计算，保存后更新，保留换行和原有计数口径',async()=>{
+  const saved='# 标题\n\n春<!--留给作者-->雨\n\n𠮷';
+  await atomicWrite(path.join(root,file),saved);
+  const read=async()=> (await service.state()).files.find(row=>row.path===file);
+  expect(await read()).toMatchObject({bodyCharacters:3,readingLength:6,textLength:saved.length});
+  await atomicWrite(path.join(root,file),'# 新的标题\n\n春天。');
+  expect(await read()).toMatchObject({bodyCharacters:3,readingLength:3});
+  expect(await read()).toMatchObject({bodyCharacters:3,readingLength:3});
+});
+
 it('原子替换、删除、同名新建、切换作品都使索引失效',async()=>{
   const absolute=path.join(root,file);
   await atomicWrite(absolute,'改稿。');

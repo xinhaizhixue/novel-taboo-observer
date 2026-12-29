@@ -11,6 +11,38 @@ export const pageCount = 60;
 export const pageRoom = 12000;
 export const discussionRoom = 160000;
 
+/** Plan a continuous range using the local index only. Already chosen pages
+ * keep their own versions and occupy their existing place and space. */
+export function fitIdeaRange(extra: readonly string[], chosen: readonly IdeaPage[],
+  lengths?: ReadonlyMap<string, number>) {
+  const count = pageCount - chosen.length;
+  const room = discussionRoom - chosen.reduce((n,p)=>n+p.text.length,0);
+  let problem = extra.length > count ? '这次最多选 60 章，请缩短范围。' : '';
+  const sizes: number[] = [];
+  for (const path of extra) {
+    const length = lengths?.get(path);
+    // No estimate from raw file size or non-space count. A normal selection
+    // can still read and validate these pages when the index is incomplete.
+    if (length === undefined || !Number.isSafeInteger(length) || length <= 0) return {problem};
+    sizes.push(length);
+  }
+  const overlong = sizes.findIndex(n=>n>pageRoom);
+  if (overlong!==-1) problem = chapterLabel(extra[overlong])+'超过单章 1.2 万字符，请换个范围。';
+  else if (!problem && sizes.reduce((n,v)=>n+v,0)>room) problem = '超过本轮 16 万字符，请缩短范围。';
+  if (!problem) return {problem};
+  function edge(start: number, direction: 1 | -1) {
+    let left = room;
+    let last: string | undefined;
+    for (let i=0, j=start; i<Math.min(count,extra.length); i++, j+=direction) {
+      if (sizes[j]>pageRoom || sizes[j]>left) break;
+      left -= sizes[j];
+      last = extra[j];
+    }
+    return last;
+  }
+  return {problem, last: edge(0,1), first: edge(extra.length-1,-1)};
+}
+
 export function manuscriptPath(path: string) {
   return validRelativeFile(path) && path.startsWith('manuscript/');
 }

@@ -4,7 +4,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { scanTextTree } from './text-tree.js';
-import { manuscriptCharacters } from '../../src/shared/manuscript.js';
+import { manuscriptLengths } from '../../src/shared/manuscript.js';
 import { compareNaturalPath } from '../../src/shared/natural-sort.js';
 import type { ProjectFile, ProjectManifest } from '../../src/shared/types.js';
 import { editableFile } from '../../src/shared/work-scope.js';
@@ -36,6 +36,7 @@ interface Text {
   content: string;
   hash: string;
   bodyCharacters?: number;
+  readingLength?: number;
   chapterSubtitle?: string;
   revision: string;
 }
@@ -159,7 +160,7 @@ export class TextIndex {
       content,
       hash: hashText(bytes),
       revision: revisionOf(info),
-      bodyCharacters: file.category === 'manuscript' ? manuscriptCharacters(content) : undefined,
+      ...(file.category === 'manuscript' ? manuscriptLengths(content) : {}),
       chapterSubtitle: chapterSubtitle(name, content),
     };
     this.forget(name);
@@ -187,6 +188,7 @@ export class TextIndex {
       file.hash = doc.hash;
       if (file.category === 'manuscript') {
         file.bodyCharacters = doc.bodyCharacters;
+        file.readingLength = doc.readingLength;
         if (doc.chapterSubtitle) file.chapterSubtitle = doc.chapterSubtitle;
         file.textLength = doc.content.length;
       }

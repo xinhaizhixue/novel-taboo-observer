@@ -79,6 +79,13 @@ export function manuscriptCharacters(value: string) {
   return nonSpaceCharacters(manuscriptBody(value));
 }
 
+// The progress counter omits whitespace and counts code points. Selection
+// limits use the exact UTF-16 length that the reader will receive.
+export function manuscriptLengths(value: string) {
+  const body = manuscriptBody(value);
+  return { bodyCharacters: nonSpaceCharacters(body), readingLength: body.length };
+}
+
 // A selection may start in a heading, a note or a sentence beginning with
 // a chapter number. Count its literal text instead of parsing it as a chapter.
 export function nonSpaceCharacters(value: string) {

@@ -1040,6 +1040,49 @@ it('补选中段读到空章时整段不加入，留下原选择和问题',async
   expect(value()).toBe('她说完了吗？');
   expect(api.change).not.toHaveBeenCalled();
 });
+it('连选超过容量，在读入前就能调整为尽量多带末尾或开头，不替作者去选',async()=>{
+  const {api,props}=fixture();
+  const chapters=Array.from({length:16},(_,i)=>'manuscript/第'+(i+1)+'章.md');
+  const lengths=new Map(chapters.map((p,i)=>[p,i===15?12000:10600]));
+  const read=vi.fn(async(path:string)=>({path,hash:'a'.repeat(64),content:'题'.repeat(lengths.get(path)!)}));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters,read,lengths}}/>));
+  await put(room,'最后他说什么了？');
+  await click('连选几章');
+  expect(document.body.textContent).toContain('超过本轮 16 万字符');
+  await click('改到第15章为止');
+  expect(document.body.textContent).toContain('选入 15 章');
+  await chooseForQuestion('读到哪章','第16章');
+  await click('改从第3章开始');
+  expect(document.body.textContent).toContain('选入 14 章');
+  expect(read).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  await click('选入 14 章');
+  expect(read.mock.calls.map(c=>c[0])).toEqual(chapters.slice(2));
+  expect(document.body.textContent).toContain('第3章 至 第16章');
+  expect(value()).toBe('最后他说什么了？');
+  expect(api.change).not.toHaveBeenCalled();
+});
+
+it('估算只改范围，已选不重算，不能越过过长的一章或在读取出错后加上半份',async()=>{
+  const {api,props}=fixture();
+  const chapters=[1,2,3,4,5,6].map(i=>'manuscript/第'+i+'章.md');
+  const lengths=new Map(chapters.map((p,i)=>[p,i===2||i===4 ? 12001 : 60]));
+  const read=vi.fn(async(path:string)=>({path,hash:'b'.repeat(64),content:path===chapters[5]?'文'.repeat(12001):'旧稿。'}));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters,read,lengths}}/>));
+  await chooseForQuestion('给搭档读本部正文','第5章');
+  await click('再连选几章');
+  expect(document.body.textContent).toContain('第3章超过单章');
+  expect(document.body.textContent).toContain('改到第2章为止');
+  await click('改从第4章开始');
+  expect(read).toHaveBeenCalledTimes(1);
+  await click('加上 2 章');
+  expect(read.mock.calls.map(c=>c[0])).toEqual([chapters[4],chapters[3],chapters[5]]);
+  expect(document.body.textContent).toContain('这一章太长');
+  expect(document.querySelectorAll('[aria-label^="移除选读 "]')).toHaveLength(1);
+  expect(document.querySelector('[aria-label="移除选读 第5章"]')).not.toBeNull();
+  expect(api.change).not.toHaveBeenCalled();
+});
+
 it('在空章连选不默认加进后文，也不留下读取失败前的半份预览',async()=>{
   const {api,props}=fixture();
   const chapters=[1,2,4].map(n=>'manuscript/第'+n+'章.md');

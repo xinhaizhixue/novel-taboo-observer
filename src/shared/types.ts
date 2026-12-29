@@ -40,6 +40,8 @@ export interface ProjectFile {
   /** Optional saved heading for navigation only. Never part of a file grant. */
   chapterSubtitle?: string;
   bodyCharacters?: number;
+  /** UTF-16 length after removing headings and author notes for discussion. */
+  readingLength?: number;
   hash?: string;
   path: string;
   name: string;

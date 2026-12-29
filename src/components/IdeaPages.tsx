@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Select } from './Select';
-import { checkPages, ideaPage, manuscriptPath, pageCount, pageRoom, type IdeaFileReader, type IdeaPage } from '../shared/idea-pages';
+import { checkPages, fitIdeaRange, ideaPage, manuscriptPath, pageCount, pageRoom, type IdeaFileReader, type IdeaPage } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
 import { compareNaturalPath } from '../shared/natural-sort';
 import { errorMessage } from '../lib/format';
@@ -9,6 +9,7 @@ import type { DiscussionMatches, DiscussionQuery } from '../shared/prior-phrases
 
 export interface DiscussionShelf {
   chapters: string[];
+  lengths?: ReadonlyMap<string, number>;
   current?: string;
   read: IdeaFileReader;
   unsaved?: string;
@@ -42,10 +43,14 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
   const span = start < 0 || end < start ? [] : paths.slice(start,end+1);
   const extra = span.filter(path=>!chosen.has(path));
   const overlap = span.length - extra.length;
+  const fit = fitIdeaRange(extra,pages,shelf.lengths);
   const reason = !span.length ? '请重新核对起止章节。' :
     !extra.length ? '这些章节已经选入。' :
-    pages.length+extra.length>pageCount ? '这次最多选 60 章，请缩短范围。' :
-    shelf.unsaved && span.includes(shelf.unsaved) ? chapterLabel(shelf.unsaved)+'还没保存，请先保存或换个范围。' : '';
+    shelf.unsaved && span.includes(shelf.unsaved) ? chapterLabel(shelf.unsaved)+'还没保存，请先保存或换个范围。' : fit.problem;
+  function adjust(start: string, end: string) {
+    warn('');
+    setRange({start,end});
+  }
   function update(next: IdeaPage[]) {
     setUndo(undefined);
     setRange(undefined);
@@ -114,17 +119,24 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
     </div>
     {range && <div className="idea-return">
       <div className="idea-row">
-        <Select aria-label="从哪章开始" collection="章节" entries={options} value={range.start}
-          onChange={e=>{warn('');setRange({...range,start:e.target.value});}}/>
+        <Select aria-label="从哪章开始" disabled={loading} collection="章节" entries={options} value={range.start}
+          onChange={e=>adjust(e.target.value,range.end)}/>
         到
-        <Select aria-label="读到哪章" collection="章节" entries={end<0 ? [{value:'',label:'请选择末章',disabled:true},...options] : options} value={end<0?'':range.end}
-          onChange={e=>{warn('');setRange({...range,end:e.target.value});}}/>
+        <Select aria-label="读到哪章" disabled={loading} collection="章节" entries={end<0 ? [{value:'',label:'请选择末章',disabled:true},...options] : options} value={end<0?'':range.end}
+          onChange={e=>adjust(range.start,e.target.value)}/>
         <button type="button" disabled={!!reason || loading} onClick={()=>void include(extra)}>
           {pages.length?'加上':'选入'} {extra.length} 章</button>
       </div>
       {!!overlap && <small>已选的 {overlap} 章留在原位，只在末尾加上新选的章节。</small>}
       <small>只选目录中可读的已保存正文，空章跳过。先在本机预览，发问才交给搭档。共限 16 万字符，每章最多 1.2 万。</small>
       {reason && <div role="status">{reason}</div>}
+      {reason===fit.problem && (fit.first || fit.last) && <div className="idea-row">
+        <small>按已保存的正文估算。只调整起止，已选章节不动。</small>
+        {fit.last && <button type="button" disabled={loading} onClick={()=>adjust(range.start,fit.last!)}>
+          改到{chapterLabel(fit.last)}为止</button>}
+        {fit.first && <button type="button" disabled={loading} onClick={()=>adjust(fit.first!,range.end)}>
+          改从{chapterLabel(fit.first)}开始</button>}
+      </div>}
     </div>}
     {shelf.find && <FindChapters key={JSON.stringify([shelf.unsaved, !!question])}
       question={question} find={shelf.find} pages={pages} chapters={shelf.chapters} omit={shelf.unsaved}

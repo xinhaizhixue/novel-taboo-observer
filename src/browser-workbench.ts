@@ -6,7 +6,7 @@ import {discussionMatches} from './shared/prior-phrases';
 import {trashSummary} from './shared/trash-summary';
 import { cleanChapter, checkSequence, submissionText } from './shared/submission';
 import { volumeOf } from './shared/review-plan';
-import { manuscriptCharacters } from './shared/manuscript';
+import { manuscriptCharacters, manuscriptLengths } from './shared/manuscript';
 import { DEFAULT_SETTINGS } from './shared/constants';
 import { auditPlanning, hasDraftedChapter, STORY_PLAN_TEMPLATE, storyPlanPath } from './shared/planning-audit';
 import type { AgentAdapterInfo, AgentTaskRecord, AuthorProfile, CreativeTask, FileReadResult, Goal, NavigationProposal, ObserverComment, ProjectFile, ProjectState, Settings, StoryFact, TrashEntry, WorkbenchApi } from './shared/types';
@@ -33,7 +33,7 @@ function id(prefix: string) { return `${prefix}-${crypto.randomUUID()}`; }
 function hash(content: string) { return `browser-${content.length}-${[...content].reduce((sum, item) => (sum + item.codePointAt(0)!) % 65_535, 0)}`; }
 function file(path: string, category: ProjectFile['category'], content: string): ProjectFile {
   return { path, name: path.split('/').at(-1)!, extension: path.split('.').at(-1) === 'txt' ? '.txt' : '.md', category, size: content.length, modifiedAt: timestamp,
-    hash:hash(content), ...(category === 'manuscript' ? {bodyCharacters:manuscriptCharacters(content)} : {}) };
+    hash:hash(content), ...(category === 'manuscript' ? manuscriptLengths(content) : {}) };
 }
 
 function categoryForPath(filePath: string): ProjectFile['category'] {
