@@ -7,6 +7,40 @@ const chapters = Array.from({length: 16}, (_, i) => ({
   path: 'manuscript/卷一/第' + (i+1) + '章.md', category: 'manuscript', hash: 'v'+i,
 })) as ProjectFile[];
 const path = chapters[13].path;
+it('从一个叫法逐字找章，跳过分散命中和批注，先后两种次序分别显示最早和最后一处',async()=>{
+  const quote='𠮷师姐';
+  const twice='## '+quote+'\r\n<!--'+quote+'-->\r\n今儿'+quote+'先来。\r\n过后'+quote+'再来。';
+  const read=vi.fn(async(f:ProjectFile)=>({
+    content:f===chapters[0]?'师姐在这，𠮷师没来。\n𠮷<!--别带-->师姐。':
+      f===chapters[1]?'# '+quote+'\n上回的事。':twice,
+    hash:f.hash+'-saved'
+  }));
+  const q={text:quote,order:'oldest' as const,exact:true as const,omit:chapters[2].path};
+  const result=await discussionMatches(q,chapters,read);
+  expect(result).toMatchObject({total:13,skipped:1});
+  expect(result.hits).toHaveLength(6);
+  expect(result.hits[0]).toMatchObject({path:chapters[3].path,hash:'v3-saved',quote,start:twice.indexOf('今儿')+2});
+  expect(result.hits[0].before).not.toContain(quote);
+  const last=await discussionMatches({...q,order:'latest'},chapters,read);
+  expect(last.hits[0]).toMatchObject({path:chapters.at(-1)!.path,start:twice.lastIndexOf(quote),quote});
+  const rest=await discussionMatches({...q,offset:12},chapters,read);
+  expect(rest.hits.map(h=>h.path)).toEqual([chapters[15].path]);
+  expect(read.mock.calls.some(([f])=>f.path===q.omit)).toBe(false);
+  expect((await discussionMatches({text:quote,order:'closest'},chapters.slice(0,1),read)).total).toBe(1);
+});
+
+it('原话逐字匹配全句与标点，不因长句截断或模式值不对降级为相似查找',async()=>{
+  const text='“一条长街，只有面馆还开着门。”门口有人问，“这会儿还做面不做？”';
+  const read=vi.fn(async()=>({content:text,hash:'x'}));
+  const q={text,order:'oldest' as const,exact:true as const};
+  const {hits}=await discussionMatches(q,[chapters[0]],read);
+  expect(hits[0]).toMatchObject({start:0,end:text.length,quote:text});
+  expect((await discussionMatches({...q,text:text.replace('，',',')},[chapters[0]],read)).hits).toEqual([]);
+  read.mockClear();
+  for (const bad of [{exact:'true'},{text:'试\0试'},{text:'门'.repeat(181)}])
+    await expect(discussionMatches({...q,...bad} as typeof q,chapters,read)).rejects.toThrow();
+  expect(read).not.toHaveBeenCalled();
+});
 it('同一番话说过多次，找章时先看说法有变化的地方，同句和原序都还能查到',async()=>{
   const read=async(file:ProjectFile)=>{
     const i=chapters.indexOf(file);

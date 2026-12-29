@@ -1452,6 +1452,75 @@ it('按问题找章只在本机预览，不能替作者选中、提交或沿用�
   await click('发给搭档');
   expect(api.change).toHaveBeenCalledWith(homeScope,expect.any(String),expect.objectContaining({pages:[{path,hash}]}));
 });
+it('圈住找章预览中的原话往下查，再回原问题的那一页，不会移动或追加选读',async()=>{
+  const {props,api}=fixture();
+  const [a,b]=draftChapters;
+  const hit=(path:string,quote:string)=>({path,hash:'a'.repeat(64),quote,start:2,end:2+quote.length,before:'看见',after:'裁缝进来了。'});
+  const read=vi.fn(async(path:string)=>({path,hash:'a'.repeat(64),content:'# 一\n\n看见老师傅进来了。'}));
+  const find=vi.fn()
+    .mockResolvedValueOnce({hits:[hit(a,'师傅')],total:9,skipped:0})
+    .mockResolvedValueOnce({hits:[hit(b,'老')],total:9,skipped:0})
+    .mockResolvedValueOnce({hits:[hit(a,'老裁缝')],total:1,skipped:1})
+    .mockResolvedValueOnce({hits:[hit(b,'新写法')],total:9,skipped:0});
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters:draftChapters,read,find}}/>));
+  await put(room,'这位师傅是谁？');
+  await click('按问题找章');
+  await click('下一组');
+  const p=document.querySelector('.idea-find article p')!;
+  const range=document.createRange();
+  // 可跨行内的高亮，不能跨到别章或命中位置之外的界面文字。
+  range.setStart(p.querySelector('mark')!.firstChild!,0);
+  range.setEnd(p.lastChild!,2);
+  await act(async()=>{
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    p.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+  });
+  expect(find).toHaveBeenCalledTimes(2);
+  await click('用所选原话再找');
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({text:'老裁缝',exact:true,order:'oldest',offset:0}));
+  expect(read).not.toHaveBeenCalled();
+  await click('选读旧址');
+  await click('返回上次查找');
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({text:'这位师傅是谁？',order:'closest',offset:6}));
+  expect(document.querySelector('.idea-find mark')?.textContent).toBe('新写法');
+  expect(document.body.textContent).toContain('仅这轮选读');
+  expect(value()).toBe('这位师傅是谁？');
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(api.change).not.toHaveBeenCalled();
+  await click('发给搭档');
+  expect(api.change).toHaveBeenLastCalledWith(homeScope,expect.any(String),expect.objectContaining({pages:[{path:a,hash:'a'.repeat(64)}]}));
+});
+
+it('查原话可手输，翻页和改次序保留逐字要求。跨两条结果拖选不生成新搜索',async()=>{
+  const {props,api}=fixture();
+  const read=vi.fn(),find=vi.fn(async()=>({hits:draftChapters.slice(0,2).map(path=>({
+    path,hash:'a'.repeat(64),quote:'唱片',start:0,end:2,before:'找人',after:'店。'
+  })),total:8,skipped:0}));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters:draftChapters,read,find}}/>));
+  await put(room,'唱片');
+  await click('按问题找章');
+  const [one,two]=document.querySelectorAll('.idea-find article p');
+  const range=document.createRange();
+  range.setStart(one.firstChild!,0);
+  range.setEnd(two.lastChild!,1);
+  await act(async()=>{
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    two.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+  });
+  expect(document.body.textContent).not.toContain('用所选原话再找');
+  await click('逐字找章');
+  await click('先看近章');
+  await click('下一组');
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({text:'唱片',exact:true,order:'latest',offset:6}));
+  await click('重新找章');
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({text:'唱片',order:'closest',offset:0}));
+  await click('收起查找');
+  expect(document.body.textContent).not.toContain('返回上次查找');
+  expect(read).not.toHaveBeenCalled();
+  expect(api.change).not.toHaveBeenCalled();
+});
 function preparedQuestion(){
   const {props,api}=fixture();
   const read=vi.fn(async(path:string)=>({path,hash:(path===draftChapters[0]?'a':'b').repeat(64),

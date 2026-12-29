@@ -42,7 +42,7 @@ function pairsIn(selection: string) {
 // Only literal adjacent characters. Each different pair votes once per
 // window, so a repeated speaker's name cannot drown out a less common phrase.
 function bestWindow(page: Page, pairs: Map<string, Pair>, selection: string) {
-  const { text, path, hash } = page;
+  const { text } = page;
   const active = new Map<Pair, number>();
   const queue: Point[] = [];
   let first = 0, score = 0, best = 0, winner: Point[] = [];
@@ -90,14 +90,17 @@ function bestWindow(page: Page, pairs: Map<string, Pair>, selection: string) {
       quote = text.slice(start, end);
     }
   }
+  return { hit: passageAt(page, start, quote), weight: best + strength };
+}
+
+function passageAt({ text, path, hash }: Page, start: number, quote: string): Mention {
   const end = start + quote.length;
   const excerpt = (s: string) => s.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/gu, '').replace(/\0+/g, ' … ');
-  const hit: Mention = {
+  return {
     path, hash, start, end, quote,
     before: excerpt(text.slice(Math.max(0, start - 112), start)),
     after: excerpt(text.slice(end, end + 112))
   };
-  return { hit, weight: best + strength };
 }
 
 type ReadPage = (file: ProjectFile) => Promise<{ content: string; hash: string } | undefined>;
@@ -105,19 +108,28 @@ type ReadPage = (file: ProjectFile) => Promise<{ content: string; hash: string }
 async function matchingWindows(
   selection: string,
   chapters: ProjectFile[],
-  read: ReadPage
+  read: ReadPage,
+  literal?: 'first' | 'last'
 ) {
   const invalid = '请选一两句话，最多 ' + phraseLimit + ' 个字符。';
   if (typeof selection !== 'string' || selection.includes('\0') || selection.length > phraseLimit)
     throw new Error(invalid);
   const pairs = pairsIn(selection);
-  if (!pairs.size) throw new Error(invalid);
+  if (literal ? !/[\p{L}\p{N}]/u.test(selection) : !pairs.size) throw new Error(invalid);
   const pages: Page[] = [];
+  const matches: { hit: Mention; weight: number }[] = [];
   let skipped = 0;
   for (const file of chapters) {
     const source = file.unreadable ? undefined : await read(file);
     if (!source) { skipped++; continue; }
     const text = searchableBody(source.content);
+    if (literal) {
+      const start = literal === 'first' ? text.indexOf(selection) : text.lastIndexOf(selection);
+      if (start >= 0) matches.push({
+        hit: passageAt({path:file.path, hash:source.hash, text},start,selection), weight: 1
+      });
+      continue;
+    }
     let matched = false;
     for (const pair of pairs.values()) {
       if (!text.includes(pair.word)) continue;
@@ -126,6 +138,7 @@ async function matchingWindows(
     }
     if (matched) pages.push({ path: file.path, hash: source.hash, text });
   }
+  if (literal) return { windows: matches, skipped };
   for (const pair of pairs.values()) pair.weight = 1 / Math.max(1, pair.count);
   return { windows: pages.flatMap(page => bestWindow(page, pairs, selection) ?? []), skipped };
 }
@@ -140,6 +153,7 @@ export async function earlierPhrases(selection: string, chapters: ProjectFile[],
 export interface DiscussionQuery {
   text: string;
   order: 'closest' | 'oldest' | 'latest';
+  exact?: true;
   offset?: number;
   omit?: string;
 }
@@ -182,12 +196,14 @@ function varyTies(rows: {hit: Mention; weight: number}[]) {
 export async function discussionMatches(query: DiscussionQuery, files: ProjectFile[], read: ReadPage): Promise<DiscussionMatches> {
   const offset = query?.offset ?? 0;
   if (typeof query?.text !== 'string' || !['closest', 'oldest', 'latest'].includes(query.order) ||
+      (query.exact !== undefined && (query.exact !== true || query.order === 'closest')) ||
       !Number.isSafeInteger(offset) || offset < 0 || (query.omit !== undefined && typeof query.omit !== 'string'))
     throw Error('请重新输入要找的线索。');
   const { chapters } = storyOrder(files.filter(f => f.bodyCharacters !== 0 &&
     f.path.startsWith('manuscript/') && validRelativeFile(f.path)));
   const { windows, skipped } = await matchingWindows(query.text, chapters,
-    async file => query.omit === file.path ? undefined : read(file));
+    async file => query.omit === file.path ? undefined : read(file),
+    query.exact ? (query.order === 'latest' ? 'last' : 'first') : undefined);
   if (query.order === 'latest') windows.reverse();
   if (query.order === 'closest') varyTies(windows);
   return {
