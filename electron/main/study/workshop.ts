@@ -109,6 +109,7 @@ export class WritingWorkshop implements StudyApi {
   private readonly actions = new SerialQueue();
   private active?: Batch;
   private finished?: { batchId: string; book: string };
+  private stoppedWriting?: { book: string; number: string; method: Method };
   private warning?: string;
   private pending?: Promise<void>;
   private catalog?: Pick<StudyStatus, 'books'> & { invalid: number };
@@ -126,6 +127,7 @@ export class WritingWorkshop implements StudyApi {
     const { books, invalid } = (this.catalog ??= await this.store.list());
     const batch = this.active;
     const chosen = id ?? batch?.book.id ?? books[0]?.id;
+    const stopped = this.stoppedWriting;
     const book = chosen ? (batch?.book.id === chosen ? batch.book : await this.store.get(chosen)) : undefined;
     return structuredClone({
       books,
@@ -140,6 +142,8 @@ export class WritingWorkshop implements StudyApi {
         method: batch.method,
       },
       finishedBatch: !batch && book && this.finished?.book === book.id ? this.finished.batchId : undefined,
+      stoppedWriting: !batch && stopped && stopped.book === book?.id
+        ? { number: stopped.number, method: stopped.method } : undefined,
       warning: this.warning || (invalid ? invalid + ' 份记录无法核实，已保留原件。' : undefined),
     });
   }
@@ -260,6 +264,7 @@ export class WritingWorkshop implements StudyApi {
     const batch: Batch = { batchId: uid('batch'), book, abort: new AbortController(), queue: rows, stopping: false };
     this.active = batch;
     this.finished = undefined;
+    this.stoppedWriting = undefined;
     this.warning = undefined;
     this.pending = this.run(batch, order)
       .then(() => {
@@ -373,12 +378,15 @@ export class WritingWorkshop implements StudyApi {
           : error instanceof Error
             ? error.message.slice(0, 400)
             : '试写中断。';
-        this.warning = item.brief.number + ' · ' + methodLabels[method] + ' · ' + attempt.problem;
+        this.warning = '《' + batch.book.title + '》' + item.brief.number + ' · ' + methodLabels[method] + ' · ' + attempt.problem;
         // A failing adapter, limited quota or broken receipt must not waste the rest of the batch.
         batch.stopping = true;
       }
       attempt.ended = now();
       await update(attempt.stage);
+      if (attempt.state === 'failed' || attempt.state === 'cancelled') {
+        this.stoppedWriting = { book: batch.book.id, number: item.brief.number, method };
+      }
     }
   }
 

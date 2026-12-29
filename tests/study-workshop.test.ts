@@ -55,6 +55,22 @@ it('关闭、重复点击与额度不足不会继续发出请求', async () => {
   await expect(service.start({ ...order, retry: true, numbers: ['01'], model: 'another' })).rejects.toThrow();
   expect(run).toHaveBeenCalledTimes(1);
 });
+it('中断位置跟随落盘的那篇，只给原试写集，下一批清除', async () => {
+  const { service, order } = await setup(async (ctx) => {
+    if (ctx.item.brief.number === '02' && ctx.item.attempts.length === 1) throw Error('等待超时');
+    deliver(ctx);
+  });
+  await service.start(order);
+  await service.idle();
+  const state = await service.state(order.id);
+  expect(state.stoppedWriting).toEqual({ number: '02', method: order.method });
+  const other = await service.register('别篇', '【试写】02 同编号\n【要求】核对');
+  expect(other.stoppedWriting).toBeUndefined();
+  expect((await service.state(order.id)).stoppedWriting).toEqual(state.stoppedWriting);
+  await service.start({ ...order, numbers: ['02'], retry: true });
+  await service.idle();
+  expect((await service.state(order.id)).stoppedWriting).toBeUndefined();
+});
 it('本篇后停，完成稿不可重抽，未开始的题可继续', async () => {
   let proceed!: () => void;
   const wait = new Promise<void>((resolve) => {

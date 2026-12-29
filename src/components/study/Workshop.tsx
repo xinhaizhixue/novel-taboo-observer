@@ -117,6 +117,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const chosen = method && visible.includes(method) ? method : available[0];
   const archived = !available.includes(chosen);
   const item = book?.items.find((row) => row.brief.number === number) ?? book?.items[0];
+  const stopped = data?.stoppedWriting;
   const has = (no: string) =>
     book?.items
       .find((row) => row.brief.number === no)
@@ -266,6 +267,13 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
           {(problem || data?.warning) && (
             <div role="alert" className="study-bad">
               {problem || data?.warning}
+              {!problem && !editing && !work && stopped &&
+                (item?.brief.number !== stopped.number || chosen !== stopped.method) && (
+                <button disabled={busy} onClick={() => {
+                  setNumber(stopped.number);
+                  setMethod(stopped.method);
+                }}>查看中断的 {stopped.number} · {methodLabels[stopped.method]}</button>
+              )}
               <button onClick={() => void receive(() => api.state(book?.id), true)}>重读记录</button>
             </div>
           )}
@@ -411,7 +419,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                         >
                           {needsDraft ? (crossedRevision(chosen)?'请先核对两份同条件的独立开篇':'请先用相同条件完成本篇助手初稿') : retry ?
                             retryLabel : chosen === 'revisit' ?
-                            openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'}
+                            openReading(item,model,effort) ? '另存并复查本章' : '请选同条件下有待核对处的存稿' : '试写本篇'} · {item.brief.number}
                         </button>
                         {chosen !== 'revisit' && (item.brief.series ? (
                           <SerialRun key={book.id + '/' + chosen} book={book} method={chosen} splitDelivery={split}

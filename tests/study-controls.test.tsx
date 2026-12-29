@@ -93,7 +93,7 @@ it('同条件首稿未交时，单篇和整批均在发送前说明缺的稿件'
   await act(async () => holder.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   const blocked = [...holder.querySelectorAll('button')].filter(b => b.textContent?.includes('初稿') && b.disabled);
   expect(blocked.map(b => b.textContent)).toEqual(expect.arrayContaining([
-    '请先用相同条件完成本篇助手初稿', '整批还缺 01 的同条件初稿',
+    '请先用相同条件完成本篇助手初稿 · 01', '整批还缺 01 的同条件初稿',
   ]));
   expect(start).not.toHaveBeenCalled();
 });
@@ -162,7 +162,7 @@ it.each(['B','E'] as const)('分线 %s 打开未收到前段的失败章默认�
   await click('旧章');
   expect(check().checked).toBe(true);
   expect(check().disabled).toBe(true);
-  expect(holder.textContent).toContain('沿用存稿继续本篇');
+  expect(holder.textContent).toContain('沿用存稿继续本篇 · t1');
 });
 it.each(['完成', '未选择', '取消勾选', '换批', '警告', '暂停', '停止', '读取失败'])(
   '退出试写版只认勾选的这一批全部存妥 · %s', async mode => {
@@ -502,6 +502,30 @@ it('等正文时可看已经发出的两次请求，旧批中断后不再说等�
   expect(holder.textContent).toContain('最后记录 · 已查前文');
   expect(holder.textContent).toContain('无结束记录');
   expect(holder.textContent).not.toMatch(/等待中|进行中|已交付/);
+});
+
+it('浏览旧失败稿时上方可切到刚中断的一篇，按钮点名且切篇不重试', async () => {
+  const book = single();
+  book.items = parseBriefs('【试写】03 夏天\n【要求】甲\n【试写】06 夏天\n【要求】乙')
+    .map((brief, i) => ({ brief, hash: brief.number, attempts: [{
+      id: brief.number, method: 'D', briefHash: brief.number, model: 'test', effort: 'high',
+      state: 'failed', stage: '初稿', steps: [], started: `2026-01-0${i + 1}T11:00:00Z`,
+    }] }));
+  const state: StudyStatus = { books: [book], book, available: ['D','A'],
+    warning: '06 · 写作助手初稿 · 已停止', stoppedWriting: {number:'06', method:'D'} };
+  const start = vi.fn(async () => state);
+  const api = { state: async () => state, start } as unknown as StudyApi;
+  await act(async () => root.render(<Workshop api={api} workspace={null} />));
+  const singleAction = () => holder.querySelector('.study-settings .study-main')?.textContent;
+  await click('03　夏天');
+  expect(singleAction()).toBe('按原条件重试本篇 · 03');
+  await act(async () => holder.querySelector<HTMLInputElement>('.study-settings input[type=checkbox]')!.click());
+  await click('查看中断的 06');
+  expect(singleAction()).toBe('按原条件重试本篇 · 06');
+  expect(holder.querySelector('[role=alert]')?.textContent).not.toContain('查看中断的');
+  expect(start).not.toHaveBeenCalled();
+  await click('按原条件重试本篇 · 06');
+  expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ numbers: ['06'], method: 'D', retry: true }));
 });
 
 it('交错写作时标出另一组正在写的篇号，计时不跟随查阅的旧稿', async () => {

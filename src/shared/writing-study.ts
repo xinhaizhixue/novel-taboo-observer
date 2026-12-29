@@ -318,6 +318,8 @@ export interface StudyStatus {
   work?: { id: string; batchId?: string; remaining: number; stopping: boolean; judging?: string; method?: Method };
   /** Session-only receipt, issued after the last successful notebook write. */
   finishedBatch?: string;
+  /** The interrupted writing attempt in this notebook, once saved. Never starts a retry. */
+  stoppedWriting?: { number: string; method: Method };
   warning?: string;
 }
 export interface StudyOrder {
