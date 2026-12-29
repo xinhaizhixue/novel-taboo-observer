@@ -2374,6 +2374,53 @@ it('只在当前稿已保存时允许分段接写，换版清空，发出带上�
   expect(split()?.checked).toBe(false);
 });
 
+function trimmedWriterPreview() {
+  const book=project();
+  const path='manuscript/三.md', other='manuscript/二.md';
+  book.files.push({...book.files[0],path:other,hash:'second'}, {...book.files[0],path,hash:'third'});
+  const row={kind:'manuscript',source:filePath,hash:'current',manual:true,included:false,truncated:false,content:'我放下了这一段'};
+  const plan={version:'1',effort:'medium',intent:{adapterId:'codex',checkAfter:'manual'}};
+  const pack={id:'short',inputHash:'trimmed',previewed:true,projectId:'a',workId:'one',filePath:path,task:'续写',role:'writer',
+    mode:'continue',writePaths:[path],characters:20,items:[row],plan};
+  const runAgent=vi.fn().mockResolvedValue({id:'written',state:'running'});
+  const createContextPack=vi.fn().mockResolvedValue({...pack,id:'long',characters:801});
+  window.workbench={runAgent,createContextPack} as unknown as WorkbenchApi;
+  const props={project:book,settings:DEFAULT_SETTINGS,agents:[{id:'codex',available:true,name:'测试'}],
+    buffer:{path,content:'样本',savedContent:'样本',version:2},events:[],contextPack:pack,
+    preset:{nonce:77,role:'writer',objective:'续写',checkAfter:'manual'},onSave:vi.fn(async()=>true),
+    onRefresh:vi.fn(),onContext:vi.fn(),onShowContext:vi.fn(),onSending:vi.fn(),onSent:vi.fn()};
+  const render=(options={})=>act(async()=>root.render(createElement(AssistPanel,{...props,...options} as never)));
+  const inspect=()=>act(async()=>host.querySelector<HTMLButtonElement>('.prepare-context')!.click());
+  return {render,inspect,props,pack,runAgent,createContextPack,other};
+}
+it('回看本轮材料不重排已经删减的写手预览，另选补读也不更换预览，交给写手的仍是这一份',async()=>{
+  const {render,inspect,props,pack,runAgent,createContextPack,other}=trimmedWriterPreview();
+  await render();
+  expect(host.textContent).toContain('将按预览发送 · 20 字符');
+  await inspect();
+  const checkbox=[...host.querySelectorAll('label')].find(l=>l.textContent?.includes('按需补读'))!.querySelector('input')!;
+  await act(async()=>checkbox.click());
+  await inspect();
+  expect(props.onShowContext).toHaveBeenCalledTimes(2);
+  expect(createContextPack).not.toHaveBeenCalled();
+  expect(props.onContext).not.toHaveBeenCalled();
+  expect(runAgent).not.toHaveBeenCalled();
+  await act(async()=>host.querySelector<HTMLButtonElement>('.run-agent')!.click());
+  expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({contextPack:pack,historyGrant:[{filePath:other,hash:'second'}]}));
+  expect(createContextPack).not.toHaveBeenCalled();
+});
+it('回看本轮材料遇到已改稿、不同委托或尚未核对的写手选择时仍重新准备',async()=>{
+  const {render,inspect,props,pack,createContextPack}=trimmedWriterPreview();
+  for(const options of [{changedSource:filePath},{contextPack:{...pack,task:'上一件事'}},{contextPack:{...pack,previewed:false}}]){
+    await render(options);
+    expect(host.textContent).not.toContain('将按预览发送');
+    await inspect();
+  }
+  expect(createContextPack).toHaveBeenCalledTimes(3);
+  expect(props.onContext).toHaveBeenCalledTimes(3);
+  expect(props.onShowContext).toHaveBeenCalledTimes(3);
+});
+
 it('按当次预览提示全量章节，短句提示另选，材料变更即撤销', async () => {
   const book=project();
   const path='manuscript/二.md';
@@ -2396,8 +2443,8 @@ it('按当次预览提示全量章节，短句提示另选，材料变更即撤�
   await act(async()=>checkbox('按需补读').click());
   expect(checkbox('只用短句').checked).toBe(false);
   await act(async()=>checkbox('只用短句').click());
-  // Opening the same preview again allocates a fresh UI id, even on the
-  // same document with the same material and exact prior editions.
+  // Explicitly refreshing a preview can allocate a fresh UI id, even on
+  // the same document with the same material and exact prior editions.
   await render({...pack,id:'reopened'});
   expect(checkbox('只用短句').checked).toBe(true);
   await render({...pack,id:'reopened',inputHash:'changed-material'});

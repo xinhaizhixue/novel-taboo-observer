@@ -485,11 +485,12 @@ export function AssistPanel(props: Props) {
         contextPack.plan.intent.reviewReferenceHash === reviewReferenceHash &&
         contextPack.plan.intent.reviewReferencePath === reviewReferencePath &&
         contextPack.plan.intent.checkAfter === (writer ? checkAfter : undefined)));
+  const readyPreview = previewMatches && contextPack?.previewed ? contextPack : undefined;
   const completePaths = useMemo(() =>
-    previewMatches && contextPack?.previewed ? [...wholeChapters(historyOptions, contextPack).keys()].sort() : [],
-    [previewMatches, contextPack, historyOptions]);
+    readyPreview ? [...wholeChapters(historyOptions, readyPreview).keys()].sort() : [],
+    [readyPreview, historyOptions]);
   const completeChapters = completePaths.length;
-  // Reopening an unchanged preview allocates a new id. Bind this choice
+  // Explicitly rebuilding a preview can allocate a new id. Bind this choice
   // to the actual materials and the chapters still present in full.
   const repeatKey = historyEnabled && completeChapters && contextPack
     ? JSON.stringify([historyKey, contextPack.inputHash || contextPack.id, completePaths])
@@ -856,11 +857,7 @@ export function AssistPanel(props: Props) {
       if ((writes.length || (reading && buffer?.content !== buffer?.savedContent)) && !(await props.onSave()))
         throw new Error('没有保存成功，请检查当前稿件。');
       request.check();
-      const pack = external
-        ? undefined
-        : previewMatches && contextPack?.previewed
-        ? contextPack
-        : await assemble();
+      const pack = external ? undefined : readyPreview ?? await assemble();
       if (identity !== currentRequest.current) throw new Error('任务或材料已改变，请重新发起。');
       const acknowledge = external
         ? undefined
@@ -1582,11 +1579,11 @@ export function AssistPanel(props: Props) {
             {memoryGap}
           </p>
         )}
-        {!memoryGap && previewMatches && contextPack?.previewed && (
+        {!memoryGap && readyPreview && (
           <p className="material-notice" role="status">
             {props.preparingMaterials
               ? '正在更新选择…'
-              : '将按预览发送 · ' + contextPack.characters.toLocaleString() + ' 字符'}
+              : '将按预览发送 · ' + readyPreview.characters.toLocaleString() + ' 字符'}
           </p>
         )}
         <div className="agent-run-actions">
@@ -1609,7 +1606,14 @@ export function AssistPanel(props: Props) {
                   setBusy(true);
                   setError('');
                   try {
-                    await assemble(true);
+                    // Rebuilding fills the space freed by the author's removals.
+                    // Show exactly what Send would use. The materials tab has
+                    // a separate action to request fresh recommendations.
+                    if (writer && readyPreview && !needsPreview) {
+                      if (keepPassages) await validateLines();
+                    } else {
+                      await assemble(true);
+                    }
                     onShowContext();
                   } catch (e) {
                     setError(errorMessage(e));
