@@ -507,7 +507,7 @@ export default function App() {
     return here;
   };
 
-  const startWriting = async (note?:string, target?:string, discussionPacket?:string) => {
+  const startWriting = async (note?:string, target?:string, discussionPacket?:string, talkReadings?: AssistantPreset['talkReadings']) => {
     const point=homeDestination(target);
     if(!project || !point)return;
     const { chapter, fresh: opening } = point;
@@ -517,7 +517,7 @@ export default function App() {
     const transferred = discussionPacket === undefined ? undefined
       : unsent.fromDiscussion(chapter, writingRequest(note || '', discussionPacket));
     openAgent('writer', transferred?.text || note || (opening ? '从这句灵感试写开头，先写出一场有变化的戏。' + (idea || '') : ''), undefined,
-      { writePaths: [chapter], mode: 'continue', pendingTextToken: transferred?.token });
+      { writePaths: [chapter], mode: 'continue', pendingTextToken: transferred?.token, talkReadings });
     return true;
   };
 
@@ -1145,12 +1145,12 @@ export default function App() {
           openAgent('architect',text,'work');
           return true;
         }}
-        onPrepare={async(intent,packet)=>{
+        onPrepare={async(intent,packet,_mode,readings)=>{
           if(!projectSession.owns(project)) throw Error('作品已切换，请重新核对写作位置。');
           const place=discussionLocation(project,documents.current,discussion.chapter);
           if(place.kind==='moved') throw Error('写作位置已变，请核对要带到的章节。');
           if(place.kind==='empty') throw Error('先选“我先自己写”建立一章，再回来准备材料。');
-          return !!await startWriting(intent,place.chapter,packet.text);
+          return !!await startWriting(intent,place.chapter,packet.text,readings);
         }}/>}
       {projectHub && <ProjectHubModal mode={projectHub} project={project} onMode={setProjectHub} onCreate={createBook} onOpen={async root => { setProjectHub(null); await chooseAndOpen(root); }} onReveal={() => void api.revealProjectFolder(viewScope(project)).catch(error=>setNotice({kind:'error',text:errorMessage(error)}))} onRestore={async (entry:TrashSummary) => {
         const next=await changeProject(()=>api.restoreTrash(entry.id,viewScope(project)),false,{});

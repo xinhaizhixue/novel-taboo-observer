@@ -1,4 +1,20 @@
 import { availablePins, ideaPacket, pinsForWriting, visibleParts, type IdeaBook, type IdeaPacket } from './ideas.js';
+import type { IdeaReference } from './idea-pages.js';
+
+/** UI only. Never part of the prompt, the unsent text, or a read grant. */
+export type TalkReading = {round:number; pages:IdeaReference[]};
+
+export function pickedReadings(book: IdeaBook, choice: TalkChoice): TalkReading[] {
+  const rows = talkChoices(book, choice);
+  if (!rows) return [];
+  const picked = new Set(choice.exchanges);
+  return rows.exchanges.flatMap(({id,index}) => {
+    const pages = book.turns[index-1].pages;
+    return picked.has(id) && pages?.length
+      ? [{round:index, pages:pages.map(({path,hash})=>({path,hash}))}]
+      : [];
+  });
+}
 
 /** A one-off choice in the open author window, never written back to the book. */
 export interface TalkChoice {

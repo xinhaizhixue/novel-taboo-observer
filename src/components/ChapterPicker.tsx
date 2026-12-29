@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useFileNames, useNavigationNames } from '../lib/file-names';
 import { useState } from 'react';
 import type { ProjectFile } from '../shared/types';
+import type { TalkReading } from '../shared/selected-talk';
 import { chapterQuery } from '../shared/natural-sort';
 
 export function ChapterScopeButton({
@@ -49,12 +50,14 @@ export function ChapterPicker({
   blocked = [],
   onChoose,
   reference = false,
+  together,
 }: {
   chapters: ProjectFile[];
   selected: string[];
   blocked?: string[];
   onChoose: (next: string[]) => void;
   reference?: boolean;
+  together?: TalkReading[];
 }) {
   const { chapterLabel } = useNavigationNames();
   const [query, search] = useState('');
@@ -80,11 +83,43 @@ export function ChapterPicker({
   const present = reviewing ? chosen : chosen.filter(visible);
   const rest = reviewing ? [] : eligible.filter((file) => !checked.has(file.path) && visible(file));
   const entries = [...present, ...rest.slice(0, limit)];
+  const compare = reference && !reviewing && !query && together?.length
+    ? new Map(chapters.map(file => [file.path, file]))
+    : undefined;
   const hidden = chosen.length - present.length;
   const label = reference ? '只读参考' : '允许修改';
   return (
     <div className="chapter-picker">
       <p>{reference ? '仅作对照，不修改这些章节。' : '只勾要改的章节，参考章另选。'}</p>
+      {compare && together?.map(({round, pages}) => {
+        const rows = pages.map(({path, hash}) => {
+          const file = compare.get(path);
+          const issue = !file || file.category !== 'manuscript' ? '找不到'
+            : excluded.has(path) ? '本次不可选'
+            : file.unreadable || !file.bodyCharacters ? '没有可读正文'
+            : !hash || !file.hash ? '版本待核对'
+            : file.hash !== hash ? '已改' : '';
+          return {path, issue};
+        });
+        const missing = [...new Set(rows.filter(r => !r.issue && !checked.has(r.path)).map(r => r.path))];
+        const title = '第' + round + '轮';
+        return (
+          <details className="talk-reading" key={round}>
+            <summary>{title}读过的 {pages.length} 章</summary>
+            <p>只补选与那次同版的章节。已改的可在下方另选新稿。发送前请看本轮材料。</p>
+            {rows.map(({path, issue}) => issue
+              ? <p key={path}>{chapterLabel(path)} · {issue}{checked.has(path) && ' · 已另选'}</p>
+              : <label key={path} title={path}>
+                  <input type="checkbox" checked={checked.has(path)}
+                    aria-label={title + '参考 ' + chapterLabel(path)}
+                    onChange={e => onChoose(e.target.checked ? [...selected, path] : selected.filter(p => p !== path))} />
+                  {chapterLabel(path)}
+                </label>)}
+            {!!missing.length && <button type="button" className="text-action"
+              onClick={() => onChoose([...selected, ...missing])}>补选{title}同版的 {missing.length} 章</button>}
+          </details>
+        );
+      })}
       {chosen.length > 0 && (query || chosen.length > 1 || reviewing) && (
         <div className="chapter-filter-state">
           <span role="status">

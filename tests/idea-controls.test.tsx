@@ -253,6 +253,25 @@ it('从作者一句感想回到那一幕，不额外发问。只暂停交出去�
   await click('准备动笔');
   expect(document.querySelector('.idea-handpick')).toBeNull();
 });
+it('只给当次指定的轮次留一张选读清单，不在要求或标记里塞入章名、版本和邻轮材料',async()=>{
+  const {api,props}=fixture();
+  const book:IdeaState={...empty(),turns:['甲','乙','丙'].map((id,i)=>({
+    id,author:'要是'+id+'呢',at:'',angle:'talk',answer:{reply:'先给我讲个故事。',clues:[]},
+    pages:[{path:'manuscript/'+id+'.md',hash:String(i).repeat(64),characters:21}],
+  }))};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  await click('这次自己挑');
+  await act(async()=>document.querySelector<HTMLInputElement>('[aria-label="带上第2轮原话"]')!.click());
+  const text=document.querySelector('.idea-preview p')!.textContent!;
+  expect(text).toContain('紧接着我说　要是丙呢');
+  expect(text).not.toMatch(/manuscript|111111/);
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith(defaultScene,expect.objectContaining({text}),'chosen',
+    [{round:2,pages:[{path:'manuscript/乙.md',hash:'1'.repeat(64)}]}]);
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('原实验的讨论入口不接受临时挑选',async()=>{
   const {props}=fixture();
   await act(async()=>root.render(<IdeaRoom {...props}/>));

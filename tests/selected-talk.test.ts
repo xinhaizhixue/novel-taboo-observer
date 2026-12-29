@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { currentWritingIntent, writingRequest, type IdeaBook, type IdeaTurn } from '../src/shared/ideas';
-import { selectedTalk, startChoice, talkChoices } from '../src/shared/selected-talk';
+import { pickedReadings, selectedTalk, startChoice, talkChoices } from '../src/shared/selected-talk';
 
 const turn=(id:string, author:string, reply:string):IdeaTurn=>
   ({id,at:'',angle:'talk',author,answer:{reply,clues:[{kind:'path',text:'别带摘记'}]}});
@@ -11,6 +11,22 @@ const example=():IdeaBook=>({
   pins:[],
 });
 describe('挑当时的一来一回交给写手',()=>{
+  it('参考来源只认挑中的轮。节选仍可核对该轮原稿，不从自动带上的话、标记或旧版本推测',()=>{
+    const b=example(), path='manuscript/一.md';
+    b.turns.forEach((t,i)=>{t.pages=[{path,hash:String(i).repeat(64),characters:30}];});
+    b.pins=[{id:'p',turn:'b',source:'reply',quote:'开一次口',reason:'',kind:'love',
+      scope:'book',person:'',paused:false}];
+    const s={...startChoice(b),exchanges:['c','a','a'],extracts:[{turn:'a',quote:'他的手'}]};
+    const packet=selectedTalk(b,s);
+    const before=structuredClone(b);
+    expect(pickedReadings(b,startChoice(b))).toEqual([]);
+    expect(pickedReadings(b,s)).toEqual([0,2].map(i=>({round:i+1,pages:[{path,hash:String(i).repeat(64)}]})));
+    expect(pickedReadings(b,{...s,revision:'0'})).toEqual([]);
+    expect(selectedTalk(b,s)).toEqual(packet);
+    expect(b).toEqual(before);
+    b.turns[0].hidden=true;
+    expect(pickedReadings(b,s)).toEqual([]);
+  });
   it('只摘中间一段，仍分得清两句作者原话。前后没有顺手截进来，也没有改动旧讨论',()=>{
     const b=example();
     const quote='他在门外等。\n车一直没来。';

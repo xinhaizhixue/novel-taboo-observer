@@ -788,6 +788,44 @@ it('千章列表只展开匹配的一页，显示已勾的章，排除写入目�
   await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   expect(onChoose).toHaveBeenCalledWith([files.at(-1)!.path, files[852].path]);
 });
+it('只读清单按轮核对旧稿。须主动补选，保留在先选择，不复用改稿、目标、缺章或空章',async()=>{
+  const files=Array.from({length:8},(_,i)=>({...project().files[0],
+    path:'manuscript/第'+(i+1)+'章.md',hash:String(i).repeat(64),bodyCharacters:i===5?0:21}));
+  const together=[{round:3,pages:files.slice(0,7).map(({path,hash})=>({path,hash}))}];
+  files[2].hash='d'.repeat(64);
+  const onChoose=vi.fn(), chosen=[files[7].path,files[0].path];
+  function render(reference:boolean,selected=chosen) {
+    return act(async()=>root.render(createElement(ChapterPicker,{
+      chapters:files.filter((_,i)=>i!==3),reference,selected,blocked:[files[4].path],together,onChoose,
+    })));
+  }
+  await render(false);
+  expect(host.textContent).not.toContain('第3轮');
+  await render(true);
+  const receipt=()=>host.querySelector('details')!;
+  expect(receipt()?.textContent).toContain('第3轮');
+  expect(receipt().textContent).toContain('已改');
+  expect(receipt().textContent).toContain('找不到');
+  expect(onChoose).not.toHaveBeenCalled();
+  const add=()=>Array.from(receipt().querySelectorAll('button')).find(x=>x.textContent?.includes('补选'))!;
+  expect(add().textContent).toContain('2 章');
+  const one=()=>receipt().querySelector<HTMLInputElement>('input[aria-label="第3轮参考 第2章"]')!;
+  await act(async()=>one().click());
+  expect(onChoose).toHaveBeenCalledWith([...chosen,files[1].path]);
+  await act(async()=>add().click());
+  const after=[...chosen,files[1].path,files[6].path];
+  expect(onChoose).toHaveBeenLastCalledWith(after);
+  await render(true,after);
+  expect(add()).toBeUndefined();
+  await act(async()=>one().click());
+  expect(onChoose).toHaveBeenLastCalledWith([...chosen,files[6].path]);
+  await act(async()=>host.querySelector<HTMLInputElement>('label[title="'+files[6].path+'"] input')!.click());
+  expect(onChoose).toHaveBeenLastCalledWith(after.slice(0,-1));
+  files[1].hash='e'.repeat(64);
+  await render(true);
+  await act(async()=>add().click());
+  expect(onChoose).toHaveBeenLastCalledWith([...chosen,files[6].path]);
+});
 it('改名只填名称和分卷，不需要仓库路径，保留后缀并阻止覆盖同名文件', async () => {
   const state = project();
   state.manifest.kind = 'novel';

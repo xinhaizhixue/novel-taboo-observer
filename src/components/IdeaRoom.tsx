@@ -16,7 +16,7 @@ import { PracticeInChapter } from './PracticeInChapter';
 import { practiceInBook, practiceTradeoff, type PracticePair } from '../shared/try-in-chapter';
 import { IdeaPreview, ReadableWords } from './IdeaPreview';
 import { SelectTalk } from './SelectTalk';
-import { selectedTalk, startChoice, type TalkChoice } from '../shared/selected-talk';
+import { pickedReadings, selectedTalk, startChoice, type TalkChoice, type TalkReading } from '../shared/selected-talk';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
@@ -55,7 +55,7 @@ type Props = {
   location?: DiscussionLocation;
   onRetarget?(chapter:string): void;
   onPlan?(text:string): Promise<boolean>;
-  onPrepare(intent:string, packet:IdeaPacket, mode:IdeaMode): Promise<boolean>;
+  onPrepare(intent:string, packet:IdeaPacket, mode:IdeaMode, readings?:TalkReading[]): Promise<boolean>;
   onReread?(pair: PracticePair): Promise<void>;
 };
 
@@ -253,7 +253,9 @@ export function IdeaRoom(props: Props) {
     try {
       const current=await api.read(scope);
       if(current.working || current.revision!==book.revision)throw Error('讨论已变动。请先重新打开，核对要带的内容。');
+      const readings=choice && !study ? pickedReadings(current,choice) : [];
       const ok=plan ? await props.onPlan?.(planningRequest(intent,packet.text)) :
+        readings.length ? await props.onPrepare(intent.trim(),packet,'chosen',readings) :
         await props.onPrepare(intent.trim(), packet, choice ? 'chosen' : mode);
       if(!ok){fail('准备没有完成，内容仍在这里。请检查当前章节和未保存的修改。');return;}
       transferred=true;

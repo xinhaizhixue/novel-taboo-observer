@@ -471,6 +471,9 @@
 .chapter-picker label {cursor:pointer;min-height:24px;overflow-wrap:anywhere}
 .chapter-picker input[type=checkbox] {flex:none;width:15px;height:15px;accent-color:var(--accent-2)}
 .chapter-picker button {margin:5px 8px 6px 0}
+.chapter-picker .talk-reading {margin:6px 0;padding:7px 9px;border-radius:6px;background:var(--paper-2);overflow-wrap:anywhere}
+.chapter-picker .talk-reading summary {font-size:13px;line-height:1.7;color:var(--accent-2)}
+.reference-picker>small {display:block;line-height:1.6;color:var(--detail);margin:2px 0 4px}
 @media(max-height:680px) {
   .agents-panel {padding-block:10px}
   .agent-compose textarea {min-height:90px}

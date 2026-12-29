@@ -1340,10 +1340,14 @@ export function AssistPanel(props: Props) {
                 onToggle={() => showReads(!showReferences)}
                 unavailable={problems}
               />
+              {!showReferences && writer && !!preset?.talkReadings?.length && (
+                <small>展开可选讨论时读过的章节。自动选入的正文见“本轮材料”。</small>
+              )}
               {showReferences && (
                 <ChapterPicker
                   chapters={project.files}
                   selected={reads}
+                  together={writer ? preset?.talkReadings : undefined}
                   onChoose={(next) => {
                     const oldSet = new Set(reads),
                       nextSet = new Set(next);

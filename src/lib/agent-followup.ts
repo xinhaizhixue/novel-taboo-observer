@@ -2,6 +2,7 @@ import { readsManuscript, isReadingDepth, type ReadingDepth } from '../shared/re
 import { checkAuthorRevision } from '../shared/author-revision';
 import { revisedPlan } from '../shared/attempts';
 import { revisionPlan } from '../shared/recheck';
+import type { TalkReading } from '../shared/selected-talk';
 import type {
   AgentRole,
   AgentTaskRecord,
@@ -31,6 +32,7 @@ export interface AssistantPreset {
   keepPassages?: Passage[];
   writePaths?: string[];
   readPaths?: string[];
+  talkReadings?: TalkReading[];
   authorReviewId?: string;
   pendingTextToken?: number;
   /** Scroll to an unsent entry only. Never use it to prefill a task. */
