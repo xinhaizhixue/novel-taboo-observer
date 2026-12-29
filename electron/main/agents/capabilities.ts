@@ -35,10 +35,9 @@ export function readingVersion(
     (input.recheckTargets?.length ? 1 : 0);
   const carrying = input.recheckTargets?.some((row) => row.sameDraft);
   if (readsTogether(input)) return '2026.12.28.' + (64 + variant + (carrying ? 32 : 0));
-  if (input.earlierReference || carrying)
-    return '2026.12.28.' + (variant + (input.earlierReference ? 16 : 0) + (carrying ? 32 : 0));
-  // Only the second reading of a linked delivery now includes manuscript counts.
-  return (input.writingRequirements ? '2026.12.27.' : '2026.12.26.') + (40 + variant);
+  // A single-chapter reader gets the same citation rules with or without
+  // a reference for the second pass. Keep all review variants distinct.
+  return '2026.12.29.' + (variant + (input.earlierReference ? 16 : 0) + (carrying ? 32 : 0));
 }
 export type Skill = { id: string; label: string; text: string };
 

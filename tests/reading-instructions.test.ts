@@ -45,6 +45,17 @@ it('只有联读多个正文时才提供跨章对白依据，单读带参考章�
   expect(coldReadingPrompt(input)).not.toContain('previous-chapter');
   expect(readingVersion(group)).not.toBe(readingVersion(input));
 });
+it('单章首读区分对白依据和听者的理解，要求从前面的可见文字里摘一处连续原文', () => {
+  for (const request of [input, {...input, bundle:undefined}]) {
+    const prompt = coldReadingPrompt(request);
+    expect(prompt).toMatch(/intendedAction.*priorEvidence.*本章.*这句之前.*逐字.*连续/);
+    expect(prompt).toMatch(/不拼接.*其他情况该字段留空/);
+    expect(prompt).not.toMatch(/previous-chapter|她去过河边|余额为零/);
+  }
+  const both = {...input, bundle:{...input.bundle!, sources:[{...prior,referenceOnly:false},main]}};
+  expect(coldReadingPrompt(both)).toContain('priorEvidence 逐字摘录对应章的短引句');
+  expect(readingVersion(both)).toBe('2026.12.28.72');
+});
 it('首遍保持读者视角，二遍按真实任务加载模块，不给日常场景附加账本或复查规则', () => {
   const first = coldReadingPrompt({ ...input, question: '作者问伞', writingRequirements: '兑现雨伞线索' });
   expect(first).toContain('她收好伞。');
@@ -192,7 +203,7 @@ it('作者要的读感和改稿实际做到的动作分开核实，首读和无�
   expect(second).toContain('仍然');
   expect(coldReadingPrompt(delivery)).not.toContain('改顺这两句');
   expect(observerPrompt(input)).not.toContain('要求的读感');
-  expect(readingVersion(input)).toEqual('2026.12.26.48');
+  expect(readingVersion(input)).toEqual('2026.12.29.8');
   expect(readingVersion(delivery)).not.toEqual(readingVersion(input));
   expect(readingVersion({ ...delivery, mode: 'automatic' })).toEqual(
     readingVersion({ ...input, mode: 'automatic' })
@@ -208,7 +219,7 @@ it('交稿复核带上与编辑器一致的逐章篇幅，首读和无关章节�
   expect(observerPrompt(delivery)).toContain(line);
   expect(observerPrompt(delivery)).not.toContain(intro + ' · 全章');
   expect(observerPrompt(delivery)).not.toContain('批注-->');
-  expect(readingVersion(delivery)).toBe('2026.12.27.50');
+  expect(readingVersion(delivery)).toBe('2026.12.29.10');
   const group = { ...delivery, bundle: { ...delivery.bundle, sources: [other, changed] } };
   expect(observerPrompt({ ...group, alignmentPaths: [primary] })).not.toContain(intro + ' · 全章');
   expect(observerPrompt({ ...group, alignmentPaths: [intro, primary] })).toContain(intro + ' · 全章 5 个汉字，含标点等共 6 字');
@@ -254,7 +265,7 @@ it('只在多章的第二遍核实两端的交接，首读和单章不会套用�
   expect(observerPrompt(single)).toContain('分开判断');
   expect(observerPrompt(input)).toContain('旁证直接引出冲突的另一处');
   expect(coldReadingPrompt(single)).not.toContain('分开判断');
-  expect(readingVersion(single)).toBe('2026.12.26.40');
+  expect(readingVersion(single)).toBe('2026.12.29.0');
   expect(readingVersion(input)).not.toBe(readingVersion(single));
   expect(readingVersion({...input,mode:'automatic'})).toBe(readingVersion({...single,mode:'automatic'}));
 });

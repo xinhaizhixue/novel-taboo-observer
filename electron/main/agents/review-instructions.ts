@@ -38,7 +38,7 @@ export function coldReadingPrompt(input: ObserverRunRequest) {
     'dialogueChecks 按出场顺序逐次覆盖独立成段且引号内不超过8字的台词，quote 只引该句，其他对白仅记疑点。写清听者当时能懂什么。非指令用 not-a-command，指令本身明确用 self-contained，' +
       (readsTogether(input)
         ? '依据在本章该句之前用 prior-text，紧接本次联读的上一章用 previous-chapter，在 priorEvidence 逐字摘录对应章的短引句，不加展示引号'
-        : '依赖前文用 prior-text 并在 priorEvidence 引此前原句') +
+        : '依赖前文用 prior-text。听者的理解写在 intendedAction，priorEvidence 只从本章这句之前逐字摘出一处能说明所指的连续短引文，不拼接，不加展示引号') +
       '，其他情况该字段留空。只能靠后句结果倒推用 later-text，仍不清楚用 unclear，两者都进 frictions。短句本身不判错。同段不同疑点各记一次，写清影响和最小建议，无疑点填空数组。',
     reading,
   ].join('\n\n');
