@@ -46,6 +46,44 @@ describe('联读时只改作者勾选的章节',()=>{
     expect(revisionPlan([last],[review],[]).parentRunId).toBeUndefined();
   });
 });
+describe('联读只改另一章后，原章未取舍的意见',()=>{
+  const earlier='manuscript/前章.md';
+  const note:ObserverComment={...original,status:'open',messages:[]};
+  const joint:ReviewReport={...readingFixture([earlier,chapter],'old'),id:'joint',taskId:'old',
+    stale:true,status:'findings',commentIds:[note.id]};
+  const hashes={ [earlier]:'new', [chapter]:'old' };
+  const doc={ ...source, hash:'old' };
+  it('可点名复查，不能据旧报告改稿，不暗中夹带给一般重读',()=>{
+    const [check]=projectComments([note],[joint],hashes);
+    expect(check.version).toBe('needs-review');
+    expect(check.otherChapterChanged).toBe(true);
+    expect(partitionObserverComments([check]).actionable).toEqual([]);
+    expect(()=>revisionPlan([check],[joint],[])).toThrow();
+    expect(reviewTargets([check],[doc])).toEqual([]);
+    expect(reviewTargets([check],[doc],[note.id])).toMatchObject([{commentId:note.id}]);
+    expect(projectComments([note],[{...joint,stale:false}],{...hashes,[earlier]:'old'})[0].version).toBe('current');
+  });
+  it('中断和未判不代表旧问题消失，已换章稿、撤题、缺源或有更新完整报告不召回',()=>{
+    const again={ ...readingFixture([chapter],'old'),taskId:'again',id:'again',createdAt:'4',completedAt:'5' };
+    const failed={...again,id:'failed',taskId:'later',status:'failed' as const,createdAt:'6'};
+    for(const status of ['running','cancelled','incomplete','failed'] as const){
+      expect(projectComments([note],[joint,{...failed,status}],hashes)[0].version).toBe('needs-review');
+    }
+    for(const later of [[again],[again,failed],[{...again,stale:true}]]){
+      expect(projectComments([note],[...later,joint],hashes)[0].version).toBe('historical');
+    }
+    for(const altered of [{...hashes,[chapter]:'different'},{[chapter]:'old'},{...hashes,[earlier]:'old'}]){
+      expect(projectComments([note],[joint],altered)[0].version).toBe('historical');
+    }
+    for(const update of [{sourceRemoved:true},{orderChanged:true},{commentIds:[]},{scope:'chapter' as const},
+        {sources:joint.sources.map(s=>s.filePath===earlier?{...s,referenceOnly:true}:s)}]){
+      expect(projectComments([note],[{...joint,...update}],hashes)[0].version).toBe('historical');
+    }
+    for(const status of ['deferred','intentional','rejected','resolved','obsolete'] as const){
+      expect(projectComments([{...note,status}],[joint],hashes)[0].version).toBe('historical');
+    }
+  });
+});
 describe('复查边界',()=>{
   it('整章重读不会因原句仍在把旧意见变成当前待办，也不自动判定解决',()=>{
     const [old] = projectComments([original],[report],{[chapter]:'new'});

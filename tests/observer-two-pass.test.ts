@@ -526,6 +526,33 @@ it.each(['unresolved', 'resolved', 'missed', 'changed'])(
   }
 );
 
+it('作者点名复查原样未改的一章，只在第二遍看到原问题，同稿排除不记成改稿', async () => {
+  const {project,task,hub,calls,response}=await setup(false,false,false,true,true);
+  await hub.waitForTask(task.id);
+  const state=await project.state();
+  const note=state.comments.find(c=>c.taskId===task.id)!;
+  const file=await project.readFile(note.anchor.filePath);
+  calls.length=0;
+  Object.assign(response,{comments:[],rechecks:[{commentId:note.id,filePath:file.path,
+    quote:file.content,result:'resolved',reason:'从原文可以判断是送信人。'}]});
+  const reader=await hub.runObserver({
+    mode:'review',adapterId:'claude',reviewScope:'chapter',recheckPins:[pinRecheck(note)],
+    snapshot:{...file,filePath:file.path,id:'same',editorVersion:0,createdAt:new Date().toISOString()},
+  });
+  await hub.waitForTask(reader.id);
+  const result=await project.state();
+  const report=result.reviews.find(r=>r.taskId===reader.id)!;
+  expect(calls).toHaveLength(2);
+  expect(calls[0].prompt).not.toContain(note.id);
+  expect(calls[1].prompt).toContain(note.id);
+  expect(calls[1].prompt).toContain('"sameDraft":true');
+  expect(report.recheckTargets).toMatchObject([{commentId:note.id,sameDraft:true}]);
+  expect(report.status,report.gaps.join(' ')).toBe('clear');
+  const closed=result.comments.find(c=>c.id===note.id)!;
+  expect(closed.version).toBe('historical');
+  expect(closed.messages.at(-1)?.body).toContain('同稿复核已排除');
+});
+
 it('原意见经作者手改，复查可保持原对照，只在第二遍给读者，不能擅自改用新版', async () => {
   const { project, task, hub, calls, response } = await setup(false, false, false, true, true);
   await hub.waitForTask(task.id);

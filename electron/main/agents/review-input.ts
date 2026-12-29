@@ -112,6 +112,11 @@ export class ReviewInput {
       for (const note of sameDraftQuestions(previous, state.comments)) sameDraft.add(note.id);
     }
     const pinned = checkedRechecks(input, state);
+    // An explicit recheck can follow a change in a different chapter.
+    // Infer this from the verified manuscript, never the client's label.
+    for (const note of pinned ?? []) {
+      if (note.anchor.snapshotHash === input.snapshot.hash) sameDraft.add(note.id);
+    }
     if (input.mode === 'review' && input.earlierReference !== undefined) {
       const extra = input.earlierReference;
       const original = pinned?.length === 1 && originalComparison(pinned[0], state);

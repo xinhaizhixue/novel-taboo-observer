@@ -25,7 +25,7 @@ const labels = {
 export const recheckLabels = labels;
 
 export function recheckLabel(report: ReviewReport, row: RecheckResult) {
-  if (row.result === 'resolved' && (report.reusedReadingId || report.earlierReference) &&
+  if (row.result === 'resolved' &&
       report.recheckTargets?.some((item) => item.commentId === row.commentId && item.sameDraft))
     return '同稿复核已排除';
   return labels[row.result];
@@ -218,7 +218,16 @@ export function projectComments(
 ) {
   const byTask = new Map(reports.map((report) => [report.taskId, report]));
   const checks = new Map<string, { report: ReviewReport; check: RecheckResult }[]>();
+  // A later failed attempt must not resurrect an older open question. Keep
+  // this history separate from current coverage, which excludes stale reports.
+  const lastJudgment = new Map<string, ReviewReport>();
   for (const report of reports) {
+    if (report.completedAt && (report.status === 'clear' || report.status === 'findings')) {
+      for (const { filePath, hash } of primarySources(report)) {
+        if (hash === hashes[filePath] && (lastJudgment.get(filePath)?.createdAt ?? '') < report.createdAt)
+          lastJudgment.set(filePath, report);
+      }
+    }
     if (
       (report.stale && !keepInHistory) ||
       !report.completedAt ||
@@ -305,6 +314,18 @@ export function projectComments(
         version: 'historical',
         pastRecheck: { reportId: last.report.id, result: last.check.result, quote, reason },
       };
+    }
+    // A sibling edit invalidates the joint verdict, not the author's chance
+    // to ask about a still-open question on this exact page. Never allow an
+    // edit from this historical anchor or silently include it in a new read.
+    const path = comment.anchor.filePath;
+    if (!last && comment.status === 'open' && original?.stale && original.scope === 'sequence' &&
+        original.status === 'findings' && !original.orderChanged && !original.sourceRemoved &&
+        original.commentIds.includes(comment.id) && lastJudgment.get(path) === original &&
+        hashes[path] && hashes[path] === comment.anchor.snapshotHash &&
+        original.sources.every(s => hashes[s.filePath]) &&
+        primarySources(original).some(s => s.filePath !== path && s.hash !== hashes[s.filePath])) {
+      return { ...comment, version: 'needs-review', otherChapterChanged: true };
     }
     return {
       ...comment,

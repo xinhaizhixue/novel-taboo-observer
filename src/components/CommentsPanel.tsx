@@ -360,7 +360,9 @@ export function CommentList({
       </button>
       <small>
         {comment.version === 'needs-review'
-          ? '旧意见待核实'
+          ? comment.otherChapterChanged
+            ? '旧意见待核实 · 本章没改，联读的其他章节有改动'
+            : '旧意见待核实'
           : comment.pastRecheck
           ? comment.pastRecheck.result === 'resolved' ? '旧稿已解决' : '旧稿已不适用'
           : comment.version === 'historical' &&

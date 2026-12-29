@@ -183,6 +183,17 @@ it('待核实按本页的章分组，一次最多十二条，不扩大到未展�
   expect(shown.size).toBe(0);
 });
 
+it('联读中本章没改时解释待核实的缘故，只提供复查',async()=>{
+  const old={...row(2),version:'needs-review' as const,otherChapterChanged:true as const};
+  await act(async()=>root.render(<FeedbackDesk {...actions} comments={[old]} />));
+  const text=container.querySelector('[data-comment="c2"]')!.textContent;
+  expect(text).toContain('本章没改，联读的其他章节有改动');
+  expect(text).toContain('复查这条');
+  expect(text).not.toMatch(/采纳|交给助手改|已解决/);
+  await click('复查这条');
+  expect(actions.onFeedback).toHaveBeenCalledWith(old,'review',undefined);
+});
+
 it('采纳后从评论自己动手改，旧稿对照只放在选中的那条旁边', async () => {
   const first = row(1, 'accepted'),
     sibling = row(2);

@@ -158,6 +158,8 @@ export interface ObserverComment {
   /** Derived from a matching completed explanation, never persisted on the comment. */
   explanation?:{id:string;body:string;quote:string;evidenceCount?:number};
   version?: 'current' | 'historical' | 'needs-review';
+  /** Projected only. This page still matches a joint reading whose other pages changed. */
+  otherChapterChanged?: true;
   recheckReportId?: string;
   /** Historical resolution only. It says nothing about coverage of the current chapter. */
   pastRecheck?: {reportId:string; result:'resolved'|'obsolete'; quote:string; reason:string};
