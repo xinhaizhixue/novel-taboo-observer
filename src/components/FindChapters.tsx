@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { errorMessage } from '../lib/format';
-import { pageCount, type IdeaPage } from '../shared/idea-pages';
+import { pageCount, type IdeaFileReader, type IdeaPage, type IdeaReference } from '../shared/idea-pages';
+import { ChapterMentions, MatchedChapters } from './ChapterMentions';
 import { discussionPageSize, phraseLimit, type DiscussionMatches, type DiscussionQuery } from '../shared/prior-phrases';
 import { chapterLabel } from '../shared/work-scope';
 
@@ -12,6 +13,8 @@ interface Props {
   find(query: DiscussionQuery): Promise<DiscussionMatches>;
   wait(value: boolean): void;
   attach(path: string, hash: string): void;
+  read: IdeaFileReader;
+  attachSet(refs:IdeaReference[]):void;
 }
 
 type Order = DiscussionQuery['order'];
@@ -28,7 +31,7 @@ function selectedPhrase(p: HTMLElement) {
     /[\p{L}\p{N}]/u.test(text) && p.textContent?.includes(text) ? text : '';
 }
 
-export function FindChapters({ question, find, chapters, pages, omit, wait, attach }: Props) {
+export function FindChapters({ question, find, chapters, pages, omit, wait, attach, read, attachSet }: Props) {
   const [term, setTerm] = useState<string>();
   const [error, warn] = useState('');
   const [result, show] = useState<DiscussionMatches & Place>();
@@ -99,7 +102,7 @@ export function FindChapters({ question, find, chapters, pages, omit, wait, atta
       {previous && <button type="button" onClick={back} title={previous.query.text}>返回上次查找</button>}
       <button onClick={()=>{setTerm(undefined);show(undefined);remember(undefined);select(undefined);warn('');}}>收起查找</button>
     </div>
-    <small>只查本部保存稿，每章列一处。可在下文圈出别称再找。换线索不改问题，选读会带上整章。</small>
+    <small>只查本部保存稿，每章先列一处。可在下文圈出别称再找。换线索不改问题，选读会带上整章。</small>
     {error && <div role="alert">{error}</div>}
     {result && q && <>
       <div className="idea-row">
@@ -111,16 +114,20 @@ export function FindChapters({ question, find, chapters, pages, omit, wait, atta
             : q.offset ? '这组结果已变化，请从头查找。' : q.exact ? '没找到这句原话，试试缩短线索。' : '没找到相近的说法，试试当时的称呼。'}
           {result.skipped>0 && ' · '+result.skipped+' 章未保存或未能读取'}</small>
       </div>
-      <div ref={list} className="idea-find-list">
+      {q.exact && result.literalPages?.length===result.total && <MatchedChapters key={'matches-'+JSON.stringify(q)}
+        refs={result.literalPages} pages={pages} chapters={chapters} omit={omit} attach={attachSet} />}
+      <div ref={list} className="idea-find-list" key={'chapters-'+JSON.stringify(q)}>
         {result.hits.map(hit=>{
           const picked = pages.some(p=>p.path===hit.path);
           const available = chapters.includes(hit.path) && hit.path !== omit;
-          return <article key={hit.path}>
+          return <article key={JSON.stringify([hit.path,hit.hash])}>
             <div className="idea-row">
               <button onClick={()=>attach(hit.path,hit.hash)} disabled={picked || !available || pages.length>=pageCount}>
                 {picked?'已选':available?'选读':'请重新查找'}{chapterLabel(hit.path)}
               </button>
               <small>保存版 {hit.hash.slice(0,12)}</small>
+              {available && hit.occurrences && hit.occurrences>1 &&
+                <ChapterMentions hit={hit} read={read} onMark={p=>select({path:hit.path,phrase:selectedPhrase(p)})}/>}
             </div>
             <p onMouseUp={e=>select({path:hit.path,phrase:selectedPhrase(e.currentTarget)})}
               onKeyUp={e=>select({path:hit.path,phrase:selectedPhrase(e.currentTarget)})}>

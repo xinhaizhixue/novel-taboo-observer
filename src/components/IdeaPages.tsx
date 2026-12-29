@@ -51,7 +51,7 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
     warn('');
     select(next);
   }
-  async function include(chapters: string[], expected?: string) {
+  async function include(chapters: string[], expected?: ReadonlyMap<string,string>) {
     if (!chapters.length || loading) return;
     if (chapters.some(p=>shelf.unsaved === p || !shelf.chapters.includes(p))) {
       warn('这章还没保存或已移走，请重新选择。');
@@ -64,7 +64,7 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
       const next = [...pages];
       for (const path of chapters) {
         const file = await shelf.read(path);
-        if (file.path !== path || (expected !== undefined && file.hash !== expected))
+        if (file.path !== path || (expected && file.hash !== expected.get(path)))
           throw Error('章节已变化，请重新找章再选。');
         next.push(ideaPage(file));
         checkPages(next);
@@ -73,7 +73,7 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
     } catch (e) { warn(errorMessage(e)); }
     finally { wait(false); load(false); }
   }
-  const add = (path:string,hash?:string)=>include([path],hash);
+  const add = (path:string,hash?:string)=>include([path],hash===undefined ? undefined : new Map([[path,hash]]));
   const characters = pages.reduce((n,p)=>n+p.text.length,0);
   const first = pages.length ? paths.indexOf(pages[0].path) : -1;
   const contiguous = first>=0 && pages.every((p,i)=>p.path===paths[first+i]);
@@ -127,7 +127,8 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
     </div>}
     {shelf.find && <FindChapters key={JSON.stringify([shelf.unsaved, !!question])}
       question={question} find={shelf.find} pages={pages} chapters={shelf.chapters} omit={shelf.unsaved}
-      attach={add} wait={value=>{if(value)warn('');wait(value);}}/>}
+      attach={add} read={shelf.read} attachSet={refs=>include(refs.map(x=>x.path),new Map(refs.map(x=>[x.path,x.hash])))}
+      wait={value=>{if(value)warn('');wait(value);}}/>}
     {pages.length>3 ? <details>
       <summary>核对选中的 {pages.length} 章 · {contiguous ?
         chapterLabel(pages[0].path)+' 至 '+chapterLabel(pages[pages.length-1].path) : '非连续选读'}</summary>

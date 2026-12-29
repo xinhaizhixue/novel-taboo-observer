@@ -1,4 +1,5 @@
 import { searchableProse } from './manuscript.js';
+import { pageCount, type IdeaReference } from './idea-pages.js';
 import { storyOrder } from './story-range.js';
 import { validRelativeFile } from './work-scope.js';
 import type { EarlierText, Mention } from './prior-text.js';
@@ -93,23 +94,52 @@ function bestWindow(page: Page, pairs: Map<string, Pair>, selection: string) {
   return { hit: passageAt(page, start, quote), weight: best + strength };
 }
 
-function passageAt({ text, path, hash }: Page, start: number, quote: string): Mention {
+function passageAt({ text, path, hash }: Page, start: number, quote: string, radius = 112): Mention {
   const end = start + quote.length;
   const excerpt = (s: string) => s.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/gu, '').replace(/\0+/g, ' … ');
   return {
     path, hash, start, end, quote,
-    before: excerpt(text.slice(Math.max(0, start - 112), start)),
-    after: excerpt(text.slice(end, end + 112))
+    before: excerpt(text.slice(Math.max(0, start - radius), start)),
+    after: excerpt(text.slice(end, end + radius))
   };
 }
 
 type ReadPage = (file: ProjectFile) => Promise<{ content: string; hash: string } | undefined>;
+type DiscussionHit = Mention & { occurrences?: number };
+export const mentionPageSize = 12;
+
+function* positions(text:string, quote:string) {
+  if (!quote || quote.includes('\0')) return;
+  for (let i=text.indexOf(quote); i>=0; i=text.indexOf(quote,i+1)) yield i;
+}
+
+function counted(hit:Mention, text:string):DiscussionHit {
+  let occurrences=0;
+  for (const _ of positions(text,hit.quote)) occurrences++;
+  return occurrences>1 ? {...hit,occurrences} : hit;
+}
+
+/** Only the page being inspected is read again. Never match across a hidden note. */
+export function nearbyMentions(file:IdeaReference & {content:string}, hit:DiscussionHit, offset:number) {
+  if (file.path!==hit.path || file.hash!==hit.hash || !Number.isSafeInteger(offset) || offset<0)
+    throw Error('章节已变化，请重新找章。');
+  const page={path:file.path,hash:file.hash,text:searchableBody(file.content)};
+  const items:Mention[]=[];
+  let count=0;
+  for(const start of positions(page.text,hit.quote)){
+    if(count++ < offset) continue;
+    items.push(passageAt(page,start,hit.quote,38));
+    if(items.length===mentionPageSize) break;
+  }
+  return items;
+}
 
 async function matchingWindows(
   selection: string,
   chapters: ProjectFile[],
   read: ReadPage,
-  literal?: 'first' | 'last'
+  literal?: 'first' | 'last',
+  count = false
 ) {
   const invalid = '请选一两句话，最多 ' + phraseLimit + ' 个字符。';
   if (typeof selection !== 'string' || selection.includes('\0') || selection.length > phraseLimit)
@@ -117,7 +147,7 @@ async function matchingWindows(
   const pairs = pairsIn(selection);
   if (literal ? !/[\p{L}\p{N}]/u.test(selection) : !pairs.size) throw new Error(invalid);
   const pages: Page[] = [];
-  const matches: { hit: Mention; weight: number }[] = [];
+  const matches: { hit: DiscussionHit; weight: number }[] = [];
   let skipped = 0;
   for (const file of chapters) {
     const source = file.unreadable ? undefined : await read(file);
@@ -126,7 +156,7 @@ async function matchingWindows(
     if (literal) {
       const start = literal === 'first' ? text.indexOf(selection) : text.lastIndexOf(selection);
       if (start >= 0) matches.push({
-        hit: passageAt({path:file.path, hash:source.hash, text},start,selection), weight: 1
+        hit: counted(passageAt({path:file.path, hash:source.hash, text},start,selection),text), weight: 1
       });
       continue;
     }
@@ -140,7 +170,11 @@ async function matchingWindows(
   }
   if (literal) return { windows: matches, skipped };
   for (const pair of pairs.values()) pair.weight = 1 / Math.max(1, pair.count);
-  return { windows: pages.flatMap(page => bestWindow(page, pairs, selection) ?? []), skipped };
+  for (const page of pages) {
+    const row=bestWindow(page,pairs,selection);
+    if(row) matches.push(count ? {hit:counted(row.hit,page.text),weight:row.weight} : row);
+  }
+  return { windows: matches, skipped };
 }
 
 export async function earlierPhrases(selection: string, chapters: ProjectFile[], read: ReadPage): Promise<EarlierText> {
@@ -157,7 +191,7 @@ export interface DiscussionQuery {
   offset?: number;
   omit?: string;
 }
-export type DiscussionMatches = { hits: Mention[]; skipped: number; total: number };
+export type DiscussionMatches = { hits: DiscussionHit[]; skipped: number; total: number; literalPages?: IdeaReference[] };
 export const discussionPageSize = 6;
 
 // Only break ties. A repeated promise may be the evidence the author needs,
@@ -203,11 +237,14 @@ export async function discussionMatches(query: DiscussionQuery, files: ProjectFi
     f.path.startsWith('manuscript/') && validRelativeFile(f.path)));
   const { windows, skipped } = await matchingWindows(query.text, chapters,
     async file => query.omit === file.path ? undefined : read(file),
-    query.exact ? (query.order === 'latest' ? 'last' : 'first') : undefined);
+    query.exact ? (query.order === 'latest' ? 'last' : 'first') : undefined,true);
+  // Always offer complete sets in story order, independently of the page or display order.
+  const literalPages = query.exact && windows.length>1 && windows.length<=pageCount
+    ? windows.map(({hit:{path,hash}})=>({path,hash})) : undefined;
   if (query.order === 'latest') windows.reverse();
   if (query.order === 'closest') varyTies(windows);
   return {
     hits: windows.slice(offset, offset + discussionPageSize).map(row => row.hit),
-    total: windows.length, skipped,
+    total: windows.length, skipped, ...(literalPages && { literalPages }),
   };
 }

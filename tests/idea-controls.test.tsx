@@ -1491,6 +1491,66 @@ it('按问题找章只在本机预览，不能替作者选中、提交或沿用�
   await click('发给搭档');
   expect(api.change).toHaveBeenCalledWith(homeScope,expect.any(String),expect.objectContaining({pages:[{path,hash}]}));
 });
+it('找章可在本机逐处看，同名各章一并选读必须再核对每一版，失败不留半份',async()=>{
+  const {props,api}=fixture();
+  const [a,b]=draftChapters;
+  const literalPages=draftChapters.map((path,i)=>({path,hash:'ab'[i].repeat(64)}));
+  const content='小满起床。'+'早'.repeat(145)+'小满还没还给我。'+'晚'.repeat(145)+'小满下班。';
+  const read=vi.fn(async(path:string)=>({...literalPages[path===a?0:1],content}));
+  const find=vi.fn(async({exact}:{exact?:true})=>({
+    hits:literalPages.map(ref=>({...ref,start:0,end:2,quote:'小满',before:'',after:'起床。',occurrences:3})),
+    total:2,skipped:0,...(exact&&{literalPages})
+  }));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters:draftChapters,read,find}}/>));
+  await put(room,'小满');
+  await click('按问题找章');
+  expect(document.body.textContent).not.toContain('还没还给我');
+  expect(document.body.textContent).not.toContain('一起选读');
+  expect(read).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce({path:a,hash:'changed',content:'新稿不用展示'});
+  await click('章内 3 处');
+  expect(document.body.textContent).toContain('已变化');
+  expect(document.body.textContent).not.toContain('新稿不用展示');
+  await click('章内 3 处');
+  expect(document.body.textContent).toContain('小满还没还给我');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  await click('逐字找章');
+  expect(document.body.textContent).not.toContain('还没还给我');
+  await click('核对命中的 2 章');
+  read.mockResolvedValueOnce({...literalPages[0],content}).mockResolvedValueOnce({path:b,hash:'changed',content});
+  await click('一起选读 2 章');
+  expect(document.body.textContent).toContain('已变化');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  await click('选读新家');
+  await click('再选读 1 章');
+  expect(api.change).not.toHaveBeenCalled();
+  await click('发给搭档');
+  expect(api.change).toHaveBeenCalledWith(homeScope,expect.any(String),expect.objectContaining({pages:[literalPages[1],literalPages[0]]}));
+});
+it('章内跳到下一页要重看版本，换词和返回都不会展示旧稿或往问题里贴原句',async()=>{
+  const {props,api}=fixture();
+  const path=draftChapters[0], hash='a'.repeat(64);
+  const content='小满到。'.repeat(12)+'他'.repeat(120)+'小满从那头过河来。';
+  const read=vi.fn(async()=>({path,hash,content}));
+  const find=vi.fn(async()=>({
+    hits:[{path,hash,quote:'小满',start:0,end:2,before:'',after:'到。',occurrences:13}],
+    total:1,skipped:0
+  }));
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters:draftChapters,read,find}}/>));
+  await put(room,'小满来过几回？');
+  await click('按问题找章');
+  await click('章内 13 处');
+  expect(document.body.textContent).not.toContain('过河来');
+  await click('本章下一组');
+  expect(document.body.textContent).toContain('过河来');
+  read.mockResolvedValueOnce({path,hash:'v2',content:'没送过的船'});
+  await click('本章上一组');
+  expect(document.body.textContent).toContain('已变化');
+  expect(document.body.textContent).not.toMatch(/过河来|没送过的船/);
+  await click('收起查找');
+  expect(value()).toBe('小满来过几回？');
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('圈住找章预览中的原话往下查，再回原问题的那一页，不会移动或追加选读',async()=>{
   const {props,api}=fixture();
   const [a,b]=draftChapters;

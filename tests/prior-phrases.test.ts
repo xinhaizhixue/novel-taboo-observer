@@ -1,12 +1,57 @@
 import { expect, it, vi } from 'vitest';
 import { precedingText } from '../src/shared/prior-text';
-import { discussionMatches, phraseLimit, phraseSelection } from '../src/shared/prior-phrases';
+import { discussionMatches, nearbyMentions, phraseLimit, phraseSelection } from '../src/shared/prior-phrases';
 import type { ProjectFile } from '../src/shared/types';
 
 const chapters = Array.from({length: 16}, (_, i) => ({
   path: 'manuscript/卷一/第' + (i+1) + '章.md', category: 'manuscript', hash: 'v'+i,
 })) as ProjectFile[];
 const path = chapters[13].path;
+it('章内逐处看包含中间的原话，保留原文位置，遮住章题和跨行批注',async()=>{
+  const quote='𠮷伯';
+  const content='# '+quote+'\r\n'+quote+'到了。\n\n<!--'+quote+'回来了\n藏起来-->\n\n'+
+    '甲'.repeat(130)+quote+'离过一次家。'+'乙'.repeat(130)+quote+'笑了。';
+  const read=async()=>({content,hash:'local'});
+  for(const order of ['oldest','closest','latest'] as const){
+    const result=await discussionMatches({text:quote,order,...(order!=='closest'&&{exact:true as const})},[chapters[0]],read);
+    const hit=result.hits[0];
+    expect(hit.occurrences).toBe(3);
+    expect(hit.before+hit.after).not.toContain('离过一次家');
+    const rows=nearbyMentions({...await read(),path:hit.path},hit,0);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toMatchObject({quote,start:content.indexOf(quote+'离'),hash:'local',path:hit.path});
+    expect(rows[1].after).toContain('离过一次家');
+    expect(JSON.stringify(rows)).not.toMatch(/回来了|藏起来/);
+    expect(()=>nearbyMentions({content,hash:'later',path:hit.path},hit,0)).toThrow();
+    expect(()=>nearbyMentions({content,hash:'local',path:'manuscript/别章.md'},hit,0)).toThrow();
+  }
+});
+it('逐处翻页不漏重叠短语；只有逐字查找才给出按章序的一并选读范围',async()=>{
+  const q={text:'点点',order:'latest' as const};
+  const read=async(f:ProjectFile)=>({content:'点'.repeat(28),hash:'saved-'+f.path});
+  const result=await discussionMatches({...q,exact:true},chapters,read);
+  expect(result.literalPages).toEqual(chapters.map(f=>({path:f.path,hash:'saved-'+f.path})));
+  expect((await discussionMatches(q,chapters,read)).literalPages).toBeUndefined();
+  const first=result.hits[0];
+  expect(first.occurrences).toBe(27);
+  const rows=[0,12,24].flatMap(offset=>nearbyMentions({content:'点'.repeat(28),hash:first.hash,path:first.path},first,offset));
+  expect(rows.map(r=>r.start)).toEqual(Array.from({length:27},(_,i)=>i));
+});
+it('一并选读不给出被截短的章目，计算次数也不越过批注或未保存章',async()=>{
+  const files=Array.from({length:61},(_,n)=>({...chapters[0],path:'manuscript/'+String(n)+'.md'}));
+  const read=vi.fn(async()=>({content:'# 过桥\n过桥。过<!--旧话-->桥。过桥。',hash:'v1'}));
+  const q={exact:true as const,text:'过桥',order:'oldest' as const};
+  const large=await discussionMatches(q,files,read);
+  expect(large.total).toBe(61);
+  expect(large.literalPages).toBeUndefined();
+  expect(large.hits.every(x=>x.occurrences===2)).toBe(true);
+  read.mockClear();
+  const rest=await discussionMatches({...q,omit:files[7].path},files,read);
+  expect(rest.skipped).toBe(1);
+  expect(rest.literalPages).toHaveLength(60);
+  expect(rest.literalPages!.some(x=>x.path===files[7].path)).toBe(false);
+  expect(read).toHaveBeenCalledTimes(60);
+});
 it('从一个叫法逐字找章，跳过分散命中和批注，先后两种次序分别显示最早和最后一处',async()=>{
   const quote='𠮷师姐';
   const twice='## '+quote+'\r\n<!--'+quote+'-->\r\n今儿'+quote+'先来。\r\n过后'+quote+'再来。';
