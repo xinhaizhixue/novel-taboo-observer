@@ -105,7 +105,12 @@ export function RunCard({
         index.files.has(trialPath) && options.onViewOpening)
     );
   const writingFirst = writer && active && record.calls?.at(-1)?.phase === '写作前段';
-  const split = writer && record.promptVersion?.split('/').includes('opening-1');
+  const splitAppend = writer && record.promptVersion?.split('/').includes('append-parts-1');
+  const split = splitAppend || (writer && record.promptVersion?.split('/').includes('opening-1'));
+  const currentBuffer = options.buffer?.path === trialPath ? options.buffer : undefined;
+  const restored = !active && !!opening && !record.deliveryHashes && !archived && !record.retiredScope &&
+    currentBuffer?.state === 'saved' && !currentBuffer.conflict &&
+    currentBuffer.content === currentBuffer.savedContent && currentBuffer.diskHash === opening.hash;
   const preference = record.role === 'memory-curator' && record.state === 'completed';
   const partial = observer && ['automatic', 'selection', 'explain'].includes(record.observation || '');
   const report = observer ? index.reports.get(record.id) : undefined;
@@ -196,12 +201,16 @@ export function RunCard({
             </small>
           )}
           {active && (opening || writingFirst || split) && <small>
-            {opening ? '前段 ' + opening.han + ' 汉字已另存，正在接着写。'
+            {opening ? (splitAppend ? '原稿和新增的 ' : '前段 ') + opening.han + ' 汉字已另存，正在接着写。'
               : writingFirst ? '正在写前段。' : '分两次写，前段写完会先另存。'}
             整章写完才填入正文。
           </small>}
           {!active && opening && !record.deliveryHashes && !archived &&
-            <small>前段 {opening.han} 汉字已另存。重试会重新起笔，想保留前段可先查看备份。</small>}
+            <small>{restored
+              ? '当前保存稿和这份前段相同。可从这里接着写，先核对原要求里的篇幅和参考章节。'
+              : splitAppend
+              ? '原稿和新增的 ' + opening.han + ' 汉字已另存。重试只接当前稿，想接上新增文字请先核对备份。'
+              : '前段 ' + opening.han + ' 汉字已另存。空章重试会重新起笔，想保留前段可先查看备份。'}</small>}
           {record.readingQuestion && <p className="inquiry-text">你问　{record.readingQuestion}</p>}
           {progress && !record.error && !/^\s*[{[]/.test(progress) && (
             <p
@@ -298,6 +307,8 @@ export function RunCard({
                   ? '重新选择范围'
                   : advice
                   ? '补充要求'
+                  : restored
+                  ? '核对原要求，接着写'
                   : record.state !== 'completed'
                   ? '重试这项任务'
                   : record.passage

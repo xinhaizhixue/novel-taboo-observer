@@ -717,6 +717,8 @@ export type WritingMode = 'continue' | 'polish' | 'rewrite' | 'expand' | 'compre
 export interface Passage { filePath: string; start: number; end: number; quote: string; hash: string }
 export interface AgentRunRequest {
   twoPart?: boolean;
+  /** Required only when the author chose to split the additions to a saved partial chapter. */
+  twoPartFromHash?: string;
   compareRevision?:boolean;
   historyGrant?:import('./history-grant.js').HistoryGrant[];
   followChanges?:boolean;

@@ -99,7 +99,8 @@ function RunDetails({ record, active }: { record: AgentTaskRecord; active: boole
           {verdict.stored && <p>试改另存于本地历史，按备份设置保留。</p>}
         </Disclosure>
       )}
-      {record.openingSaved && <p>已另存前段 {record.openingSaved.han} 汉字 · 可在本章的本地历史查找
+      {record.openingSaved && <p>{record.promptVersion?.split('/').includes('append-parts-1')
+        ? '已另存原稿和新增的 ' : '已另存前段 '}{record.openingSaved.han} 汉字 · 可在本章的本地历史查找
         “分次写作的前段” · 前段不算交稿</p>}
       {record.historyReading && (
         <p>按需补读 · 另查 {record.historyReading.pages.length} 处

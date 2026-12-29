@@ -211,9 +211,12 @@ export class AgentHub {
     if ((input.workId && input.workId !== manifest.activeWorkId) || (input.projectRoot && input.projectRoot !== this.project.activeRoot))
       throw new Error('作品已切换，请重新指定写作目标。');
     checkKeptLines(input,input.writePaths??input.scope);
+    if(input.twoPartFromHash !== undefined && (input.twoPart !== true ||
+      typeof input.twoPartFromHash !== 'string' || !/^[a-f0-9]{64}$/.test(input.twoPartFromHash)))
+      throw Error('请重新选择要分两次接写的保存稿。');
     if(input.twoPart && (input.role!=='writer' || input.mode!=='continue' || input.passage ||
       input.parentRunId || input.creativeTaskId || input.onlyChapter || input.commentIds?.length))
-      throw Error('请直接选择一个空章开始分次写作。');
+      throw Error('请直接选择一个章节开始分次写作。');
     if (input.allowNetwork && input.role !== 'researcher') throw new Error('只有作者单独开启的资料研究可以联网。');
     if (!input.objective.trim()) throw new Error('请描述这次要做的事。');
     if (input.chapterReplyId && (!input.onlyChapter || !input.parentRunId || !readsManuscript(input.role)))

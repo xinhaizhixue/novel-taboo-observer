@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { it, expect, afterEach } from 'vitest';
+import { it, expect, afterEach, vi } from 'vitest';
 import { ProjectService } from '../electron/main/project';
 import { AgentHub } from '../electron/main/agents/hub';
 import { earlierFiles } from '../src/shared/history-grant';
@@ -290,11 +290,62 @@ it('要求作者先澄清、标题或批注都不能作为前段保留；本地�
     expect((await project.readFile(file(13))).content).toBe('# 第13章\n\n');
   }
 });
-it('已有正文的章禁止另交前段，不得启动补读',async()=>{
+it('只按空章勾选时不可续已有稿，不能启动补读',async()=>{
   const {run,hub,calls}=await fixture();
   hub.preservePart=async()=>{};
   await expect(run({twoPart:true})).rejects.toThrow(/空章/);
   expect(calls).toHaveLength(0);
+});
+it.each([false,true])('按当前保存稿分两次续写，先留旧文加新增，整章只交一次，补读 %s',async lookup=>{
+  const {run,hub,project,calls,historyGrant}=await fixture();
+  const before=await project.readFile(file(13));
+  const held:string[]=[];
+  hub.preservePart=async edit=>{
+    expect((await project.readFile(file(13))).hash).toBe(before.hash);
+    held.push(edit.after);
+  };
+  const record=await run({twoPart:true,twoPartFromHash:before.hash,historyGrant:lookup?historyGrant:undefined});
+  expect(record.error).toBeFalsy();
+  expect(record.state).toBe('completed');
+  expect(record.promptVersion).toContain('append-parts-1');
+  expect(record.calls?.map(c=>c.phase)).toEqual([...(lookup?['查找前文']:[]),'写作前段','写作交付']);
+  expect(held).toEqual([before.content+'\n\n半夜里，有人来敲窗。']);
+  expect(record.openingSaved?.hash).toBe(hashText(held[0]));
+  expect(record.openingSaved?.han).toBe(8);
+  expect((await project.readFile(file(13))).content).toBe(held[0]+'\n\n测试已交付。');
+  for(const step of calls.slice(-2)){
+    expect(step.prompt).toContain('当前稿样本。');
+    expect(step.prompt.includes('蓝雨靴在藤箱底。')).toBe(lookup);
+    expect(step.prompt).toContain('本次新增');
+    expect(step.prompt).toContain('全章');
+  }
+  expect(calls.at(-1)?.prompt).toContain('半夜里，有人来敲窗。');
+});
+it.each(['换稿','空章','未选择','错误类型'])('续写分段必须当次绑定已保存原稿，%s 不启动',async kind=>{
+  const {project,hub,run,calls}=await fixture(kind==='空章');
+  const before=await project.readFile(file(13));
+  hub.preservePart=vi.fn();
+  const key=kind==='换稿'?'f'.repeat(64):kind==='错误类型'?{}:before.hash;
+  await expect(run({twoPart:kind!=='未选择',twoPartFromHash:key as string})).rejects.toThrow();
+  expect(calls).toHaveLength(0);
+  expect(hub.preservePart).not.toHaveBeenCalled();
+});
+it.each(['复制现稿','后段重复现稿','备份后另改','重复新增'])('原来有稿的分段续写遇到%s，绝不写回',async kind=>{
+  const {run,hub,project,calls,parts}=await fixture();
+  const before=await project.readFile(file(13));
+  const lead='窗纸晃了一下。';
+  parts(kind==='复制现稿'?'当前稿样本。':lead,kind==='后段重复现稿'?'当前稿样本。':lead+'又晃了一下。');
+  const held:string[]=[];
+  hub.preservePart=async edit=>{
+    held.push(edit.after);
+    if(kind==='备份后另改')await project.writeFile(file(13),'作者的改动。');
+  };
+  const record=await run({twoPart:true,twoPartFromHash:before.hash,historyGrant:undefined});
+  expect(record.state).toBe('failed');
+  expect(calls.length).toBe(['复制现稿','备份后另改'].includes(kind)?1:2);
+  expect(held).toEqual(kind==='复制现稿'?[]:[before.content+'\n\n'+lead]);
+  expect((await project.readFile(file(13))).content).toBe(kind==='备份后另改'?'作者的改动。':before.content);
+  expect(record.deliveryHashes).toBeUndefined();
 });
 it('后段重复前段不能充作交稿，前段仍可从本地找到，正文原样',async()=>{
   const {run,project,hub,parts}=await fixture(true);

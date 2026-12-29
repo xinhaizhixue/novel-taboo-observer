@@ -95,7 +95,8 @@ export function planAttempt({
     promptVersion: observer
       ? readingVersion(observer)
       : [CAPABILITY_VERSION, input.role === 'memory-curator' && 'preferences-2',
-          variantOf(input), imaginedPastOf(input) && 'offstage-1', input.twoPart && 'opening-1',
+          variantOf(input), imaginedPastOf(input) && 'offstage-1',
+          input.twoPart && (input.twoPartFromHash ? 'append-parts-1' : 'opening-1'),
           input.historyGrant && input.briefRepeats === true && 'brief-repeats-1',
           input.historyGrant && (input.followChanges === true ? trailVersion : historyVersion)].filter(Boolean).join('/'),
     promptDigest: input.role === 'writer' || input.role === 'memory-curator' ? hashText(prompt) : undefined,

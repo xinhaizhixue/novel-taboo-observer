@@ -470,6 +470,15 @@ it.each([{legacy:true},{detached:true},{reason:'before-writer'}])('未绑定的�
   expect(button('从试改里挑几处')).toBeUndefined();
 });
 
+it.each([
+  ['初稿。','初稿。\n\n再写了一段。','这份备份包含当前原稿和接写的文字'],
+  ['初稿。','初稿。','和当前稿相同，无需恢复'],
+  ['已手改。','初稿。\n\n再写了一段。','恢复会替换当前稿'],
+])('分段备份按当前原稿判断恢复的影响，查看不写回 %s %s',async(current,backup,hint)=>{
+  const {props}=await compareCandidate(current,backup,{reason:'writer-opening'});
+  expect(modal().textContent).toContain(hint);
+  expect(props.onRestore).not.toHaveBeenCalled();
+});
 it('接写卡片在等待及中断时显示前段并只打开本章对应的本地历史',async()=>{
   const book = project(), run = book.agentTasks[1];
   book.agentTasks=[run];
@@ -495,6 +504,21 @@ it('接写卡片在等待及中断时显示前段并只打开本章对应的本�
   await render(filePath);
   expect(host.textContent).toContain('重试会重新起笔');
   expect(link()).toBeTruthy();
+  run.promptVersion='writer/continue/append-parts-1';
+  book.agentTasks=[{...run}];
+  await render(filePath);
+  expect(host.textContent).toContain('原稿和新增的 711 汉字已另存');
+  expect(host.textContent).not.toContain('重试会重新起笔');
+  const onContinue=vi.fn();
+  const show=async(savedContent:string)=>act(async()=>root.render(createElement(AssistPanel,{...props,
+    onContinue,buffer:{...buffer,content:'已恢复',savedContent,diskHash:'opening'}} as never)));
+  await show('本地另有手改');
+  expect(host.textContent).not.toContain('当前保存稿和这份前段相同');
+  await show('已恢复');
+  expect(host.textContent).toContain('当前保存稿和这份前段相同');
+  const check=[...host.querySelectorAll('button')].find(b=>b.textContent==='核对原要求，接着写');
+  await act(async()=>check!.click());
+  expect(onContinue).toHaveBeenCalledWith(expect.objectContaining({id:run.id}),true);
   await render('manuscript/二.md');
   expect(link()).toBeUndefined();
 });
@@ -2299,7 +2323,7 @@ it('保留整段时接受行尾换行，可一次选两句。预览和写入约�
   hasher.mockRestore();
 });
 
-it('新章分次默认关闭，按一次操作计费提示，发送后不沿用。已有正文不可再选',async()=>{
+it('新章分次默认关闭，按一次操作计费提示，发送后不沿用。已有正文不再按空章处理',async()=>{
   const runAgent=vi.fn().mockResolvedValue({id:'written',state:'running'});
   const createContextPack=vi.fn().mockResolvedValue({id:'fresh',projectId:'a',workId:'one',items:[]});
   window.workbench={runAgent,createContextPack} as unknown as WorkbenchApi;
@@ -2318,6 +2342,36 @@ it('新章分次默认关闭，按一次操作计费提示，发送后不沿用�
   expect(split()?.checked).toBe(false);
   await render('# 第一章\n\n新内容。');
   expect(split()).toBeUndefined();
+});
+it('只在当前稿已保存时允许分段接写，换版清空，发出带上的版本，批次不继承',async()=>{
+  const runAgent=vi.fn().mockResolvedValue({id:'written',state:'running'});
+  const createContextPack=vi.fn().mockResolvedValue({id:'fresh',projectId:'a',workId:'one',items:[]});
+  window.workbench={runAgent,createContextPack} as unknown as WorkbenchApi;
+  const props={project:project(),settings:DEFAULT_SETTINGS,agents:[{id:'codex',available:true,name:'测试'}],
+    events:[],contextPack:null,preset:{nonce:77,role:'writer',objective:'接着写完这一章',checkAfter:'full'},
+    onSave:vi.fn(async()=>true),onRefresh:vi.fn(),onContext:vi.fn(),onShowContext:vi.fn()};
+  const content='# 第一章\n\n这章已有的文字。';
+  const render=(diskHash:string,state='saved',value=content)=>act(async()=>root.render(createElement(AssistPanel,{...props,
+    buffer:{path:filePath,content:value,savedContent:content,state,diskHash,version:2}} as never)));
+  const split=()=>[...host.querySelectorAll('label')].find(l=>l.textContent?.includes('分两次接完本章'))?.querySelector('input');
+  const first='a'.repeat(64),next='b'.repeat(64);
+  await render(first,'dirty');
+  expect(split()).toBeUndefined();
+  await render(first,'saved',content+'新添。');
+  expect(split()).toBeUndefined();
+  await render(first);
+  expect(split()?.checked).toBe(false);
+  await act(async()=>split()!.click());
+  expect(host.textContent).toContain('写作 2 次');
+  expect(host.textContent).toContain('含原稿');
+  await render(next);
+  expect(split()?.checked).toBe(false);
+  await render(first);
+  expect(split()?.checked).toBe(false);
+  await act(async()=>split()!.click());
+  await act(async()=>host.querySelector<HTMLButtonElement>('.run-agent')!.click());
+  expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({twoPart:true,twoPartFromHash:first,mode:'continue'}));
+  expect(split()?.checked).toBe(false);
 });
 
 it('按当次预览提示全量章节，短句提示另选，材料变更即撤销', async () => {

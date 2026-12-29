@@ -16,13 +16,24 @@ export function splitWriting(input:AgentRunRequest, targets:Map<string,FileReadR
   const target = path && targets?.get(path);
   if (input.twoPart!==true || input.adapterId!=='codex' || writingFormat(input)!=='append' ||
       input.compareRevision || input.keepPassages?.length || firstPartOf(input) ||
-      !targets || targets.size!==1 || !target || hasDraftedChapter(target.content))
-    throw Error('分次写作只能用于单独续写一个空章。');
+      !targets || targets.size!==1 || !target)
+    throw Error('分次写作只能用于单独续写一章。');
+  const continuing = input.twoPartFromHash !== undefined;
+  if (continuing) {
+    if (input.twoPartFromHash !== target.hash || !hasDraftedChapter(target.content) ||
+      !input.contextPack?.items.some(item => item.kind === 'current-buffer' && item.included &&
+        !item.truncated && item.source === target.path && item.hash === target.hash && item.content === target.content))
+      throw Error('未读到本次选定的完整原稿，请重新核对保存稿。材料里只有章尾时，请取消分次接写。');
+  } else if (hasDraftedChapter(target.content)) {
+    throw Error('这次按空章准备，章内已有正文。请重新选择是否分两次接写。');
+  }
   if (!save) throw Error('无法为前段保留本地历史，未开始分次写作。');
   return {
     prompt(context:string) {
       return [taskPrompt(input),context,outputInstructions(input),
-        '作者选择分两次交一份完整初稿。这次只交前面约四成，写到一个自然的停顿处。余下的下一次接着写。篇幅按两段合计，不必为分段提前收尾。'
+        continuing
+          ? '这是已有原稿的接写。本次新增的内容分两段交，这次只交前面约四成，紧接原稿写到自然的停顿处。下一次再写完。全章篇幅包含原稿，新增篇幅按两段合计。'
+          : '作者选择分两次交一份完整初稿。这次只交前面约四成，写到一个自然的停顿处。余下的下一次接着写。篇幅按两段合计，不必为分段提前收尾。'
       ].filter(Boolean).join('\n\n');
     },
     async hold(message:string, prompt:string) {

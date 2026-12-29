@@ -412,9 +412,11 @@ export function AssistPanel(props: Props) {
     return origin ? currentWritingIntent(origin.objective, true).trim() : '';
   }, [reread, canReread, chapter, records, project.manifest.activeWorkId, buffer]);
   const compareRevision = !!compareKey && (reread || compareScope === compareKey);
-  const splitKey = rereadTarget && buffer && mode==='continue' && !canReread && !passage && !onlyChapter &&
-    !preset?.parentRunId && adapter==='codex'
-    ? JSON.stringify([viewScope(project), chapter, preset?.nonce, buffer.version]) : '';
+  const savedBase = canReread && buffer?.state === 'saved' && !buffer.conflict &&
+    buffer.content === buffer.savedContent ? buffer.diskHash : undefined;
+  const splitKey = rereadTarget && buffer && mode==='continue' && (!canReread || savedBase) &&
+    !passage && !onlyChapter && !preset?.parentRunId && adapter==='codex'
+    ? JSON.stringify([viewScope(project), chapter, preset?.nonce, buffer.version, savedBase]) : '';
   const twoPart = !!splitKey && splitScope===splitKey;
   useEffect(()=>{
     if (splitScope && splitScope!==splitKey) setSplitScope('');
@@ -881,6 +883,7 @@ export function AssistPanel(props: Props) {
           contextPack: pack,
           compareRevision: compareRevision || undefined,
           twoPart: twoPart || undefined,
+          twoPartFromHash: twoPart ? savedBase : undefined,
           historyGrant: historyEnabled ? historyOptions.map(({filePath,hash})=>({filePath,hash})) : undefined,
           followChanges: followChanges || undefined,
           briefRepeats: briefRepeats || undefined,
@@ -1374,7 +1377,9 @@ export function AssistPanel(props: Props) {
             <label className="check-line">
               <input type="checkbox" checked={twoPart} disabled={busy}
                 onChange={e=>setSplitScope(e.target.checked ? splitKey : '')} />
-              本次分两次交一份初稿。长章常中断时可试。前段留在本地历史，整章写完才填入正文。
+              {savedBase
+                ? '本次分两次接完本章。保留原稿，第一次新增连同原稿另存本地历史，接完才写入。请说清字数是只算新增还是含原稿。'
+                : '本次分两次交一份初稿。长章常中断时可试。前段留在本地历史，整章写完才填入正文。'}
             </label>
           )}
           {historyOptions.length > 0 && (

@@ -50,7 +50,7 @@ export function outputInstructions(input: AgentRunRequest) {
   checkKeptLines(input, input.writePaths ?? input.scope);
   const first = firstPartOf(input);
   return [
-    first && nextPart(first),
+    first && nextPart(first, !!input.twoPartFromHash),
     '交稿选 write，text 里只写可以直接读的正文，保留中文段落，不加说明。',
     format === 'append'
       ? '只写接下来的文字，不重复章题或已有正文。'
@@ -104,8 +104,18 @@ export function prepareWriting(
     throw new Error('交稿缺正文或夹带了标题、代码框，请检查本次回复。原文未动。');
   const quote = input.passage?.quote;
   const first = firstPartOf(input);
-  if (first && (format !== 'append' || hasDraftedChapter(target.content)))
+  if (first && (format !== 'append' || (hasDraftedChapter(target.content)
+    ? input.twoPart !== true || input.twoPartFromHash !== target.hash
+    : input.twoPartFromHash !== undefined)))
     throw Error('接收前段前章内已有正文，未交稿。');
+  if (input.twoPartFromHash !== undefined) {
+    const original = manuscriptBody(target.content).replace(/\r\n?/g, '\n');
+    const added = text.trim().replace(/\r\n?/g, '\n');
+    if (format !== 'append' || input.twoPart !== true || !original || input.twoPartFromHash !== target.hash)
+      throw Error('保存稿已变化，未交稿。');
+    if (added === original || (original.length >= 50 && added.includes(original)))
+      throw Error('本次新增重复了原稿，未写入。');
+  }
   const replacement = first ? joinParts(first,text) : quote ? preserveEdges(quote, text) : text.trim();
   if (format === 'chapter') {
     const original = manuscriptBody(target.content);

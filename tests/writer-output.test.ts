@@ -6,6 +6,7 @@ import {
   writingFormat,
 } from '../electron/main/agents/writer-output';
 import { hashText } from '../electron/main/utils';
+import { splitWriting } from '../electron/main/agents/split-writing';
 import type { AgentRunRequest, WritingMode } from '../src/shared/types';
 const path = 'manuscript/第1章.md';
 const content = '# 标题\r\n\r\n先前有重复。\r\n　重复。\r\n后面。';
@@ -26,6 +27,22 @@ const write = (text: string) => JSON.stringify({ action: 'write', text });
 const whole = (value:string):AgentRunRequest=>({
   ...input, mode:'reread',compareRevision:true,writePaths:[path],
   contextPack:{items:[{kind:'current-buffer',source:path,hash:hashText(value),content:value,included:true}]} as AgentRunRequest['contextPack'],
+});
+it('已经有稿的分次接写核对整章，两次新增和备份都保留原稿换行与字节',async()=>{
+  const request={...input,writePaths:[path],twoPart:true,twoPartFromHash:hash,contextPack:whole(content).contextPack};
+  const existing=request.contextPack!.items[0];
+  for(const change of [{included:false},{source:'另一本'},{truncated:true},{hash:'另一稿'},{content:content.slice(3)}]){
+    const other={...request,contextPack:{...request.contextPack!,items:[{...existing,...change}]}};
+    expect(()=>splitWriting(other,targets,async()=>{})).toThrow(/完整原稿/);
+  }
+  let stored='';
+  const parts=splitWriting(request,targets,async edit=>{stored=edit.after})!;
+  const held=await parts.hold(write('往下接。\n\n有人来。'),'本次任务');
+  expect(stored).toBe(content+'\r\n\r\n往下接。\r\n\r\n有人来。');
+  expect(held?.saved.hash).toBe(hashText(stored));
+  expect(prepareWriting(held!.continuation,targets,write('下一段。')).edits[0].after)
+    .toBe(stored+'\r\n\r\n下一段。');
+  expect(()=>prepareWriting(held!.continuation,new Map([[path,{...targets.get(path)!,hash:'另存'}]]),write('末段。'))).toThrow();
 });
 it('通读改一版只取整章正文，保留章题、换行、保护句，允许交回同文',()=>{
   const request=whole(content);
