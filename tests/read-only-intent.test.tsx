@@ -134,7 +134,14 @@ it('改一章时可按目录补选前两章和下一章，保留原参考，撤�
   expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({
     readPaths: [extra, earlier, before, next], writePaths: [current],
   }));
+  const preview = props.onContext.mock.lastCall![0];
+  const items = [extra, before, next, paths[8]].map((source, i) => ({
+    kind: 'manuscript', id: 'ref' + i, source, included: true,
+  }));
+  await render({ project, buffer, preset, contextPack: { ...preview, items } });
+  expect(host.textContent).toContain('指定参考已选 3 / 4 章 · 自动选入 1 章');
   await act(async () => boxes()[2].click());
+  expect(host.textContent).not.toContain('指定参考已选');
   await act(async () => button('本轮材料')!.click());
   expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({
     readPaths: [extra, earlier, before], writePaths: [current],

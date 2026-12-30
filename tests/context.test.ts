@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ProjectService } from '../electron/main/project.js';
 import { ContextAssembler } from '../electron/main/context.js';
+import { excludeAutomaticChapters, writerReferences } from '../src/lib/context-pack.js';
 import type { ObserverComment } from '../src/shared/types.js';
 
 const roots: string[] = [];
@@ -127,6 +128,35 @@ describe('任务上下文中的研究资料', () => {
     expect(pack.items.find((item) => item.source === 'manuscript/第三卷/第152章.md')?.included ?? false).toBe(false);
     expect(pack.characters).toBeLessThanOrEqual(pack.budget);
   });
+});
+
+it('从一章改稿的预览移除额外正文，重新组装保留前后指定章和原稿，不新添正文', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'novel-pick-'));
+  roots.push(root);
+  const project = new ProjectService('writer-pick');
+  await project.create({ root, title: '取材', kind: 'novel' });
+  const paths = Array.from({ length: 8 }, (_, i) => `manuscript/第${i + 1}章.md`);
+  for (const [i, file] of paths.entries()) await project.writeFile(file, '对照这些稿子。' + i);
+  const filePath = paths[3];
+  const input = {
+    role: 'writer' as const, mode: 'compress' as const, task: '改短一些。',
+    filePath, content: (await project.readFile(filePath)).content,
+    writePaths: [filePath], readPaths: [paths[1], paths[2], paths[4]],
+  };
+  const assembler = new ContextAssembler(project);
+  const preview = { ...await assembler.build(input), previewed: true };
+  const before = writerReferences(preview)!;
+  expect(before.extras.length).toBeGreaterThan(1);
+  const edited = excludeAutomaticChapters(preview);
+  const rebuilt = await assembler.build(input, edited);
+  const selected = (pack: typeof rebuilt) => pack.items.filter(row =>
+    row.included && row.source.startsWith('manuscript/')
+  ).map(row => row.source).sort();
+  expect(selected(rebuilt)).toEqual(paths.slice(1, 5));
+  expect(rebuilt.writePaths).toEqual([filePath]);
+  expect(selected(preview).length).toBeGreaterThan(4);
+  expect(rebuilt.items.filter(t => t.kind === 'manuscript' && t.manual && !t.included)
+    .map(t => t.source).sort()).toEqual(before.extras.map(t => t.source).sort());
 });
 
 it('分卷重编号时接写按目录先后取材，后卷正文和证据卡须由作者明确带入',async()=>{

@@ -72,6 +72,49 @@ it('旧声音从本部资料取原话和理由，点选只提交对应引用，�
   expect(stale?.(null)).toBe('manuscript/第一章.md');
 });
 
+it('勾过参考章时列出实际选用情况，一次只排除自动选入的正文，保留关联稿和手选', async () => {
+  const p = materials();
+  p.items = p.items.slice(0, 9).map((item, i) => ({
+    ...item,
+    kind: i === 8 ? 'canon' : i === 0 ? 'current-buffer' : 'manuscript',
+    included: i !== 4,
+    manual: i === 3,
+    truncated: i === 6,
+  }));
+  p.filePath = p.items[0].source;
+  p.writePaths = [p.filePath];
+  p.readPaths = [p.items[1].source, p.items[4].source];
+  p.readingBasis = { [p.items[5].source]: 'citation' };
+  p.characters = 16;
+  const onBuild = vi.fn(async (_next: ContextPack) => {});
+  const show = (pack: ContextPack, sending = false) =>
+    act(async () => root.render(<ContextPanel pack={pack} sending={sending} onBuild={onBuild}/>));
+  const exclude = () => [...host.querySelectorAll('button')].find(b => b.textContent?.includes('排除自动'));
+  await show({ ...p, previewed: false });
+  expect(exclude()).toBeUndefined();
+  await show({ ...p, role: 'observer' });
+  expect(exclude()).toBeUndefined();
+  await show({ ...p, readPaths: [] });
+  expect(exclude()).toBeUndefined();
+  await show(p, true);
+  expect(exclude()?.disabled).toBe(true);
+  await show(p);
+  expect(host.textContent).toContain('指定参考已选 1 / 2 章 · 另勾选 1 章 · 关联原文 1 章 · 自动选入 3 章');
+  expect(host.textContent).toContain('第6章（节选）');
+  await act(async () => type(host.querySelector<HTMLInputElement>('.context-find')!, '第二卷 第七章'));
+  await act(async () => exclude()!.click());
+  expect(onBuild).toHaveBeenCalledTimes(1);
+  const next = onBuild.mock.calls[0][0];
+  expect(next).toMatchObject({ previewed: true, readPaths: p.readPaths, characters: 10 });
+  expect(next.items.filter(t => t.included).map(t => t.id)).toEqual(['item0','item1','item3','item5','item8']);
+  expect(next.items.filter(t => !t.included && t.manual).map(t => t.id)).toEqual(['item2','item6','item7']);
+  expect(p.items[2].included).toBe(true);
+  await show({ ...next, id: 'updated' });
+  expect(exclude()).toBeUndefined();
+  await act(async () => host.querySelector<HTMLInputElement>('.context-list input')!.click());
+  expect(onBuild.mock.calls[1][0].items[7]).toMatchObject({ manual: true, included: true });
+});
+
 it('长列表先列已选，折叠时不挂载内容。按卷章定位勾选并等待后端刷新', async () => {
   const onBuild = vi.fn(async (_pack: ContextPack) => {});
   const pack = materials();

@@ -440,7 +440,7 @@ export function EditorWorkspace(props: Props) {
       {!focusMode && (
         <div className="chapter-nav">
           {props.manualRecheck && !props.readOnly && (
-            <button title={props.manualRecheck.summary + '。按已保存的正文精读本章，核对这条意见。'}
+            <button title={props.manualRecheck.summary + '\n按已保存的正文精读本章，核对这条意见。'}
               onClick={props.manualRecheck.run}>
               复查刚改的一处
               {props.manualRecheck.reference === null ? ' · 不带原对照' :

@@ -9,6 +9,43 @@ function recount(pack: ContextPack, items: ContextPack['items']) {
   };
 }
 
+/** Classify the actual preview, including items outside the current search or
+ * page. The picker records requested paths, even if a chapter did not fit. */
+export function writerReferences(pack?: ContextPack) {
+  if (!pack?.previewed || pack.role !== 'writer' || pack.writePaths?.length !== 1 ||
+      !pack.readPaths?.length) return;
+  const requested = new Set(pack.readPaths);
+  const extras: ContextPack['items'] = [];
+  let included = 0;
+  let added = 0;
+  let linked = 0;
+  for (const item of pack.items) {
+    if (item.kind !== 'manuscript' || !item.included || item.unmatched ||
+        item.source === pack.filePath || item.source === pack.writePaths[0]) continue;
+    if (requested.has(item.source)) included++;
+    else if (item.manual) added++;
+    else if (pack.readingBasis?.[item.source]) linked++;
+    else extras.push(item);
+  }
+  const summary = [
+    `指定参考已选 ${included} / ${requested.size} 章`,
+    added && `另勾选 ${added} 章`,
+    linked && `关联原文 ${linked} 章`,
+    extras.length && `自动选入 ${extras.length} 章`,
+  ].filter(Boolean).join(' · ');
+  return { extras, summary };
+}
+
+/** Same exclusions as unticking these rows individually, in one closed
+ * preview. Never copy a row or id from a prior preview. */
+export function excludeAutomaticChapters(pack: ContextPack) {
+  const extras = new Set(writerReferences(pack)?.extras);
+  if (!extras.size) return pack;
+  return recount(pack, pack.items.map(item =>
+    extras.has(item) ? { ...item, included: false, manual: true } : item
+  ));
+}
+
 export function setContextItemIncluded(
   pack: ContextPack,
   itemId: string,

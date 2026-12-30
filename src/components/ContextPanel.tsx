@@ -11,7 +11,7 @@ import { Archive, ChevronRight, CircleAlert } from 'lucide-react';
 import { previewMaterial, decisionLabel } from '../shared/context-preview';
 import type { ContextPack, ContextItem, Settings, StoryFact } from '../shared/types';
 import { usableFact } from '../shared/story';
-import { addAuthorContextNote, setContextItemIncluded } from '../lib/context-pack';
+import { addAuthorContextNote, excludeAutomaticChapters, setContextItemIncluded, writerReferences } from '../lib/context-pack';
 import { chapterQuery } from '../shared/natural-sort';
 import { errorMessage, providers, efforts } from '../lib/format';
 
@@ -341,6 +341,36 @@ function StoryChoices({
   );
 }
 
+function WriterReferenceNotice({ pack, disabled, onExclude }: {
+  pack: ContextPack;
+  disabled: boolean;
+  onExclude(): void;
+}) {
+  const { chapterLabel } = useFileNames();
+  const references = useMemo(() => writerReferences(pack), [pack]);
+  if (!references) return null;
+  const { extras, summary } = references;
+  const names = extras.map(item =>
+    chapterLabel(item.source) + (item.truncated ? '（节选）' : '')
+  ).join('、');
+  const automatic = !!extras.length && (
+    <p>
+      自动选入的正文有{names}。
+      <button type="button" className="text-action" onClick={onExclude} disabled={disabled}>
+        排除自动选入的 {extras.length} 章
+      </button>
+    </p>
+  );
+  return (
+    <div className="context-methods">
+      <p role="status">{summary}</p>
+      {names.length > 80 || extras.length > 5
+        ? <Disclosure className="context-card" label="查看或排除自动选入的正文">{automatic}</Disclosure>
+        : automatic}
+    </div>
+  );
+}
+
 function Selection({
   pack,
   facts,
@@ -391,6 +421,10 @@ function Selection({
     });
   };
   const ordered = useMemo(() => arrangeMaterials(pack.items, positions), [pack.items, positions]);
+  const excludeExtras = () => {
+    setPositions(new Map(ordered.map((row, i) => [materialKey(row), i])));
+    void build({ pack: excludeAutomaticChapters(pack) });
+  };
   const toggle = (item: ContextItem, included: boolean) => {
     const result = setContextItemIncluded(pack, item.id, included);
     if (!result.error) setPositions(new Map(ordered.map((row, i) => [materialKey(row), i])));
@@ -482,6 +516,7 @@ function Selection({
         </p>
       )}
       <Methods pack={pack} />
+      <WriterReferenceNotice pack={pack} disabled={busy || !!changedSource} onExclude={excludeExtras} />
       <VoiceReference pack={pack} facts={facts} busy={busy} update={next=>void build({pack:next})} />
       <StoryChoices pack={pack} busy={busy} update={(next) => void build({ pack: next })} />
       <Disclosure className="context-card context-task" keepMounted

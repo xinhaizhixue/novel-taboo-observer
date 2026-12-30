@@ -3,6 +3,7 @@ import { hasDraftedChapter } from '../shared/manuscript';
 import { sourceProblemText } from '../shared/file-selection';
 import { useFileSelection } from '../lib/use-file-selection';
 import { useFileNames } from '../lib/file-names';
+import { writerReferences } from '../lib/context-pack';
 import { explainedChoices, memoryShortfall } from '../shared/author-decisions';
 import { ChapterReadScope } from './ChapterReadScope';
 import { Disclosure } from './Disclosure';
@@ -486,6 +487,7 @@ export function AssistPanel(props: Props) {
         contextPack.plan.intent.reviewReferencePath === reviewReferencePath &&
         contextPack.plan.intent.checkAfter === (writer ? checkAfter : undefined)));
   const readyPreview = previewMatches && contextPack?.previewed ? contextPack : undefined;
+  const referenceSummary = useMemo(() => writerReferences(readyPreview)?.summary, [readyPreview]);
   const completePaths = useMemo(() =>
     readyPreview ? [...wholeChapters(historyOptions, readyPreview).keys()].sort() : [],
     [readyPreview, historyOptions]);
@@ -1437,7 +1439,7 @@ export function AssistPanel(props: Props) {
                 </label>
               ) : (
                 <div>
-                  <b>第二遍对照</b>
+                  <b>第二遍另看前文</b>
                   <Select aria-label="第二遍另对照一章" value={selectedComparison?.path ?? ''}
                     onChange={e => {
                       const row = comparisons.find(file => file.path === e.target.value);
@@ -1463,6 +1465,8 @@ export function AssistPanel(props: Props) {
                       ? '最多查 3 处、5,600 个字符，整章待审'
                       : readPreceding
                       ? '可能连读前章，每组最多 ' + reviewWindow + ' 章，再核对资料'
+                      : writes.length === 1 && reads.length
+                      ? '先读本章，第二遍可参考相邻章。以审阅报告列出的章节为准'
                       : '独立读改动章，再核对资料'}
                     {recent && (
                       <>
@@ -1593,6 +1597,7 @@ export function AssistPanel(props: Props) {
             {props.preparingMaterials
               ? '正在更新选择…'
               : '将按预览发送 · ' + readyPreview.characters.toLocaleString() + ' 字符'}
+            {!props.preparingMaterials && referenceSummary && <><br />{referenceSummary}</>}
           </p>
         )}
         <div className="agent-run-actions">
