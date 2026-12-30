@@ -138,6 +138,44 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('只捎喜欢的理由，选原轮也能看清要发的字。排除会一起撤下，重选保留本次的选择',async()=>{
+  const {api,props}=fixture();
+  const quote='换她站在门外按铃。',reason='等她也来求我一次。';
+  const book:IdeaState={...empty(),turns:[{id:'a',at:'',author:'你呢？',angle:'talk',
+    answer:{reply:'我想让她回去。'+quote,clues:[]}}],pins:[
+      {id:'p',turn:'a',kind:'love',source:'reply',quote,reason,scope:'book',paused:false,person:''},
+      {id:'k',turn:'a',kind:'keep',source:'author',quote:'你呢？',reason,scope:'book',paused:false,person:''},
+    ]};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  await click('这次自己挑');
+  await put('textarea[aria-label="这次的写作要求"]','替我写个开头。');
+  const preview=()=>document.querySelector('.idea-preview')?.textContent;
+  const toggle=(s:string)=>act(async()=>document.querySelector<HTMLInputElement>(s)!.click());
+  const why='[aria-label="第1条标记只带喜欢的理由"]';
+  const mark='.idea-handpick details label input';
+  expect(preview()).toContain(quote);
+  expect(document.querySelectorAll('.idea-reason-only')).toHaveLength(1);
+  await toggle(why);
+  await toggle('[aria-label="带上第1轮原话"]');
+  expect(preview()).not.toContain(quote);
+  expect(preview()).toContain('只带理由　'+reason);
+  await toggle(mark);
+  expect(preview()).not.toContain('只带理由');
+  expect(document.querySelector(why)).toBeNull();
+  await toggle(mark);
+  expect(preview()).not.toContain(quote);
+  await toggle(why);
+  expect(preview()).toContain(quote);
+  await toggle(why);
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith('替我写个开头。',expect.objectContaining({
+    text:expect.stringMatching(/只带理由　等她也来求我一次。[\s\S]*我想让她回去。〔未带这句〕/),oneTime:[],
+  }),'chosen');
+  expect(api.change).not.toHaveBeenCalled();
+  expect(book.pins[0].quote).toBe(quote);
+});
 it('在原回答里划一段或粘贴原话，能改回全答。错误或空节选不会送出，取消勾选后重选从整轮开始',async()=>{
   const {api,props}=fixture();
   const text='第一个想法。\n留在这里。\n以后的事。';

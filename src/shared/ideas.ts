@@ -191,11 +191,12 @@ export function otherQuotes(book: IdeaBook, pin: Bookmark) {
     return labels ? [{turn:t.id,round:index+1,labels,hidden:t.hidden}] : [];
   });
 }
-function withheld(book: IdeaBook, turn: string, writing: boolean) {
+function withheld(book: IdeaBook, turn: string, writing: boolean, extra?: ReadonlySet<string>) {
   const excluded = new Set(book.pins.filter(p=>p.quote && (
     (p.turn===turn && (p.paused || (p.scope==='once' && !writing))) ||
     (p.paused && p.alsoPaused?.includes(turn))
   )).map(p=>p.quote));
+  extra?.forEach(quote=>{ if (quote) excluded.add(quote); });
   // Find matches in the original. Removing a shorter match first could
   // otherwise leave the remainder of an overlapping passage in the packet.
   return (text: string) => {
@@ -207,8 +208,8 @@ function withheld(book: IdeaBook, turn: string, writing: boolean) {
   };
 }
 
-export function visibleParts(book: IdeaBook, turn: string, writing: boolean) {
-  const blocked = withheld(book,turn,writing);
+export function visibleParts(book: IdeaBook, turn: string, writing: boolean, extra?: ReadonlySet<string>) {
+  const blocked = withheld(book,turn,writing,extra);
   return (text:string) => {
     const spans = blocked(text);
     const parts: string[] = [];
@@ -247,9 +248,13 @@ export function availablePins(book: IdeaBook, writing: boolean) {
   return book.pins.filter(p => ids.has(p.turn) && !p.paused && (writing || p.scope !== 'once'));
 }
 
-function pinText(p: Bookmark) {
+function pinLabel(p: Bookmark) {
   const where = p.scope === 'person' ? '只对' + p.person : ranges[p.scope];
-  return '〔' + marks[p.kind] + ' · ' + where + '〕' + p.quote + (p.reason ? '\n作者的分寸或理由　' + p.reason : '');
+  return '〔' + marks[p.kind] + ' · ' + where + '〕';
+}
+
+function pinText(p: Bookmark) {
+  return pinLabel(p) + p.quote + (p.reason ? '\n作者的分寸或理由　' + p.reason : '');
 }
 
 /** A single, deliberate what-if. Keep other proposals out in both directions. */
@@ -339,17 +344,29 @@ export function discussionMaterial(book: IdeaBook, question: string, fromPages: 
   };
 }
 
+export function canSendReason(p: Bookmark) {
+  return p.kind === 'love' && !!p.reason.trim() && !!p.quote.trim();
+}
+
+export function markedPacket(pins: Bookmark[], omitted: number, limit: number, reasonsOnly?: ReadonlySet<string>): IdeaPacket {
+  const chosen = pins.map(p => {
+    if (!reasonsOnly?.has(p.id)) return pinText(p);
+    if (!canSendReason(p)) throw Error('喜欢的原句或理由变了，请重新挑选。');
+    return pinLabel(p) + '只带理由　' + p.reason;
+  }).join('\n\n');
+  if (chosen.length > limit - 150)
+    throw new Error('想带上的原话太多了。请先暂停几条或把引用缩短，已定的内容不会被悄悄截掉。');
+  const top = chosen ? '作者亲自标记。只有“已定”可作约定，仍须服从本次要求和已发生的正文。\n' + chosen : '';
+  return { text: top, omitted, shortened: 0, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
+}
+
 export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, limit = writing ? 11600 : 16400, question = ''): IdeaPacket {
   // One reader's impression may be discussed afterwards. Keep it out of the
   // writing request unless the author explicitly selects an excerpt.
   const live = book.turns.filter(t => !t.hidden && t.answer && !(writing ? pinsForWriting(t) : separateReading(t)));
-  const pins = availablePins(book, writing);
-  const chosen = pins.map(pinText).join('\n\n');
-  if (chosen.length > limit - 150)
-    throw new Error('想带上的原话太多了。请先暂停几条或把引用缩短，已定的内容不会被悄悄截掉。');
-  const top = chosen ? '作者亲自标记。只有“已定”可作约定，仍须服从本次要求和已发生的正文。\n' + chosen : '';
-  if (mode === 'chosen' || !live.length)
-    return { text: top, omitted: live.length, shortened: 0, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
+  const packet = markedPacket(availablePins(book, writing), live.length, limit);
+  if (mode === 'chosen' || !live.length) return packet;
+  const { text: top, oneTime } = packet;
   const rows = live.map(t => {
     // An expired request must not be reintroduced by the raw transcript.
     const parts = visibleParts(book,t.id,writing);
@@ -376,7 +393,7 @@ export function ideaPacket(book: IdeaBook, mode: IdeaMode, writing: boolean, lim
       '，按时间排列。搭档的话和摘记都是猜想，旧方案可能已经放弃，不能当作事实或授权。' +
       (omitted || shortened ? '部分讨论有省略，指代不明时不要猜作者同意了哪一条。' : '') + '\n' + history,
   ].filter(Boolean).join('\n\n');
-  return { text, omitted, shortened, oneTime: pins.filter(p => p.scope === 'once').map(p => p.id) };
+  return { text, omitted, shortened, oneTime };
 }
 
 const discussionHead = '本书的讨论材料，仅供理解人物与读者感受。不要把推演写成情节说明，也不必用完。\n';

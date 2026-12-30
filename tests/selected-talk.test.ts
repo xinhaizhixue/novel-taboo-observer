@@ -11,6 +11,65 @@ const example=():IdeaBook=>({
   pins:[],
 });
 describe('挑当时的一来一回交给写手',()=>{
+  const withReason=()=>{
+    const book=example();
+    book.pins=[{id:'like',turn:'a',source:'reply',quote:'借他的手',kind:'love',scope:'once',person:'',
+      reason:'喜欢他临到眼前犹豫了。',paused:false}];
+    return book;
+  };
+  it('喜欢的理由可单独交给写手，范围和单次使用不变，原文及默认交法不动',()=>{
+    const b=withReason(), original=structuredClone(b);
+    const s=startChoice(b);
+    const usual=selectedTalk(b,s);
+    expect(usual.text).toContain('〔喜欢，未定 · 这一次写作〕借他的手\n作者的分寸或理由　喜欢他临到眼前犹豫了。');
+    const choice={...s,reasonsOnly:['like']};
+    const p=selectedTalk(b,choice);
+    expect(p.text).toContain('〔喜欢，未定 · 这一次写作〕只带理由　喜欢他临到眼前犹豫了。');
+    expect(p.text).not.toContain('借他的手');
+    expect(p.oneTime).toEqual(['like']);
+    expect(selectedTalk(b,{...choice,pins:[]})).toMatchObject({text:'',oneTime:[]});
+    expect(selectedTalk(b,s)).toEqual(usual);
+    expect(b).toEqual(original);
+    const pin=b.pins[0];
+    pin.scope='person';pin.person='乙';
+    expect(selectedTalk(b,choice).text).toContain('只对乙〕只带理由');
+    expect(selectedTalk(b,choice).oneTime).toEqual([]);
+    expect(()=>selectedTalk(b,choice,154)).toThrow('太多');
+  });
+  it('不让整轮、节选或紧接着说的话把原句带回。改动标记后要重新选择',()=>{
+    const b=withReason();
+    b.pins[0].scope='book';
+    b.turns[1].author+='借他的手。';
+    b.turns[2].answer!.reply='也别借他的手了。';
+    const s={...startChoice(b),exchanges:['a','c'],reasonsOnly:['like']};
+    const p=selectedTalk(b,s);
+    expect(p.text).not.toContain('借他的手');
+    expect(p.text).toContain('试的是〔未带这句〕。');
+    expect(p.text).toContain('紧接着我说　我喜欢他把那只手缩了回去。〔未带这句〕。');
+    expect(p.text).toContain('也别〔未带这句〕了。');
+    expect(()=>selectedTalk(b,{...s,extracts:[{turn:'c',quote:'借他的手'}]})).toThrow('节选');
+    expect(()=>selectedTalk({...b,revision:'2'},s)).toThrow('重新挑选');
+    expect(()=>selectedTalk(b,{...s,reasonsOnly:['unknown']})).toThrow('重新挑选');
+    b.pins[0].paused=true;
+    expect(()=>selectedTalk(b,s)).toThrow('重新挑选');
+  });
+  it('不能借此删掉已定、明确不走、还没想通或暂留的原话，也不转交空白理由',()=>{
+    const b=withReason(), s={...startChoice(b),reasonsOnly:['like']};
+    for (const k of ['keep','avoid','later','unsure'] as const) {
+      b.pins[0].kind=k;
+      expect(()=>selectedTalk(b,s)).toThrow('重新挑选');
+    }
+    b.pins[0].kind='love';b.pins[0].reason='　 ';
+    expect(()=>selectedTalk(b,s)).toThrow('重新挑选');
+  });
+  it('理由或另一条仍含这句时请作者取舍，不改写边界或理由',()=>{
+    const b=withReason(), s={...startChoice(b),reasonsOnly:['like']};
+    b.pins.push({...b.pins[0],id:'known',kind:'keep',scope:'book',quote:'试的是借他的手。',reason:''});
+    expect(()=>selectedTalk(b,{...s,pins:['like','known']})).toThrow('仍有原句');
+    expect(selectedTalk(b,s).text).not.toContain('借他的手');
+    b.pins[0].reason='喜欢借他的手。';
+    expect(()=>selectedTalk(b,s)).toThrow('仍有原句');
+  });
   it('参考来源只认挑中的轮。节选仍可核对该轮原稿，不从自动带上的话、标记或旧版本推测',()=>{
     const b=example(), path='manuscript/一.md';
     b.turns.forEach((t,i)=>{t.pages=[{path,hash:String(i).repeat(64),characters:30}];});
