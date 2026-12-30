@@ -1,9 +1,10 @@
 import { ChevronDown } from 'lucide-react';
 import { useFileNames, useNavigationNames } from '../lib/file-names';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ProjectFile } from '../shared/types';
 import type { TalkReading } from '../shared/selected-talk';
 import { chapterQuery } from '../shared/natural-sort';
+import { storyOrder } from '../shared/story-range';
 
 export function ChapterScopeButton({
   selected,
@@ -51,6 +52,7 @@ export function ChapterPicker({
   onChoose,
   reference = false,
   together,
+  revising,
 }: {
   chapters: ProjectFile[];
   selected: string[];
@@ -58,6 +60,7 @@ export function ChapterPicker({
   onChoose: (next: string[]) => void;
   reference?: boolean;
   together?: TalkReading[];
+  revising?: string;
 }) {
   const { chapterLabel } = useNavigationNames();
   const [query, search] = useState('');
@@ -65,9 +68,24 @@ export function ChapterPicker({
   const [showChosen, inspect] = useState(false);
   const excluded = new Set(blocked);
   const checked = new Set(selected);
+  const target = reference ? revising : undefined;
+  const adjacent = useMemo(() => {
+    if (!target) return [];
+    // Locate the chapter before filtering. An empty or unavailable neighbour
+    // must not silently offer a more distant chapter in its place.
+    const order = storyOrder(chapters);
+    const at = order.positions.get(target);
+    if (at === undefined) return [];
+    return ([-2, -1, 1] as const).flatMap((offset) => {
+      const file = order.chapters[at + offset];
+      const label = offset === 1 ? '下一章' : offset === -1 ? '上一章' : '往前两章';
+      return file ? [{ file, label }] : [];
+    });
+  }, [chapters, target]);
   const eligible = chapters.filter(
     (file) =>
       file.category === 'manuscript' &&
+      file.path !== target &&
       !file.unreadable &&
       !excluded.has(file.path) &&
       (!reference || file.bodyCharacters !== 0)
@@ -81,13 +99,35 @@ export function ChapterPicker({
   const matches = chapterQuery(query);
   const visible = (file: ProjectFile) => matches(file.path) || matches(chapterLabel(file.path));
   const present = reviewing ? chosen : chosen.filter(visible);
-  const rest = reviewing ? [] : eligible.filter((file) => !checked.has(file.path) && visible(file));
-  const entries = [...present, ...rest.slice(0, limit)];
+  const neighbours = query || reviewing ? [] : adjacent.map(({ file, label }) => ({
+    file, label,
+    issue: excluded.has(file.path) ? '本次不可选' : file.unreadable ? '无法读取'
+      : file.bodyCharacters === 0 ? '还没有正文' : '',
+  }));
+  const nearby = new Set(neighbours.map(({ file }) => file.path));
+  const missing = neighbours.filter(({ file, issue }) => !issue && !checked.has(file.path));
+  const rest = reviewing ? [] : eligible.filter(
+    (file) => !checked.has(file.path) && !nearby.has(file.path) && visible(file)
+  );
+  const entries = [...present.filter((file) => !nearby.has(file.path)), ...rest.slice(0, limit)];
   const compare = reference && !reviewing && !query && together?.length
     ? new Map(chapters.map(file => [file.path, file]))
     : undefined;
   const hidden = chosen.length - present.length;
   const label = reference ? '只读参考' : '允许修改';
+  const choice = (file: ProjectFile, position?: string) => (
+    <label key={file.path} title={file.path}>
+      <input
+        type="checkbox"
+        checked={checked.has(file.path)}
+        onChange={(e) => {
+          if (!e.target.checked && chosen.length === 1) inspect(false);
+          onChoose(e.target.checked ? [...selected, file.path] : selected.filter((p) => p !== file.path));
+        }}
+      />
+      {position && position + ' · '}{chapterLabel(file.path)}
+    </label>
+  );
   return (
     <div className="chapter-picker">
       <p>{reference ? '仅作对照，不修改这些章节。' : '只勾要改的章节，参考章另选。'}</p>
@@ -144,20 +184,23 @@ export function ChapterPicker({
           }}
         />
       )}
-      {entries.map((file) => (
-        <label key={file.path} title={file.path}>
-          <input
-            type="checkbox"
-            checked={checked.has(file.path)}
-            onChange={(e) => {
-              if (!e.target.checked && chosen.length === 1) inspect(false);
-              onChoose(e.target.checked ? [...selected, file.path] : selected.filter((p) => p !== file.path));
-            }}
-          />
-          {chapterLabel(file.path)}
-        </label>
-      ))}
-      {!entries.length && <p>没有其他匹配的章节。</p>}
+      {target && neighbours.length > 0 && (
+        <div className="talk-reading" role="group" aria-label="改稿时对照前后章">
+          <p>对照{chapterLabel(target)}前后的正文</p>
+          {neighbours.map(({ file, label: position, issue }) => issue
+            ? <p key={file.path}>{position} · {chapterLabel(file.path)} · {issue}</p>
+            : choice(file, position))}
+          {missing.length > 1 && (
+            <button type="button" className="text-action"
+              onClick={() => onChoose([...selected, ...missing.map(({ file }) => file.path)])}>
+              补选上面 {missing.length} 章
+            </button>
+          )}
+          <small>勾选整章只供写手参考，发送前请在“本轮材料”核对实际选入的文字。</small>
+        </div>
+      )}
+      {entries.map((file) => choice(file))}
+      {!entries.length && !neighbours.length && <p>没有其他匹配的章节。</p>}
       {rest.length > limit && (
         <button type="button" className="text-action" onClick={() => expand(limit + 40)}>
           更多章节 · 还有 {rest.length - limit} 章

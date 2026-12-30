@@ -1340,14 +1340,19 @@ export function AssistPanel(props: Props) {
                 onToggle={() => showReads(!showReferences)}
                 unavailable={problems}
               />
-              {!showReferences && writer && !!preset?.talkReadings?.length && (
-                <small>展开可选讨论时读过的章节。自动选入的正文见“本轮材料”。</small>
+              {!showReferences && writer && (!!preset?.talkReadings?.length || !!compareKey) && (
+                <small>
+                  {compareKey ? '展开可对照前后章。' : ''}
+                  {!!preset?.talkReadings?.length && '可选讨论时读过的章节。'}
+                  自动选入的正文见“本轮材料”。
+                </small>
               )}
               {showReferences && (
                 <ChapterPicker
                   chapters={project.files}
                   selected={reads}
                   together={writer ? preset?.talkReadings : undefined}
+                  revising={compareKey ? writes[0] : undefined}
                   onChoose={(next) => {
                     const oldSet = new Set(reads),
                       nextSet = new Set(next);

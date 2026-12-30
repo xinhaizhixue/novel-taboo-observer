@@ -132,6 +132,37 @@ it('名称只在当前选章时补题，保留卷名和重名后缀，也不能�
   expect(choices[5]).toContain('第四章.md');
   expect(choices[6]).toContain('第四章.txt');
 });
+it('前后章可跨卷，遇到空稿、失效或不可读的章节不越过它们补选', async () => {
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'), root = createRoot(host);
+  const rows = files('1/第9章.md', '1/第10章.md', '2/第1章.md', '2/第2章.md', '2/第3章.md');
+  const [a, b, target, c, far] = rows;
+  const onChoose = vi.fn();
+  const render = async (chapters: ProjectFile[], blocked: string[] = [], reference = true) =>
+    act(async () => root.render(
+      <FileNames.Provider value={bookFileNames(chapters)}>
+        <ChapterPicker reference={reference} chapters={chapters} revising={target.path}
+          blocked={blocked} selected={[]} onChoose={onChoose} />
+      </FileNames.Provider>
+    ));
+  const group = () => host.querySelector('[aria-label="改稿时对照前后章"]')!;
+  try {
+    await render([far, c, target, b, a]);
+    expect([...group().querySelectorAll('label')].map((node) => node.title)).toEqual([a.path, b.path, c.path]);
+    expect(host.querySelector('label[title="' + target.path + '"]')).toBeNull();
+    await act(async () => group().querySelector('button')!.click());
+    expect(onChoose).toHaveBeenCalledWith([a.path, b.path, c.path]);
+    await render([a, { ...b, bodyCharacters: 0 }, target, { ...c, unreadable: true }, far], [a.path]);
+    expect(group().textContent).toMatch(/本次不可选.*还没有正文.*无法读取/);
+    expect(group().querySelectorAll('button,input')).toHaveLength(0);
+    expect(host.querySelector('label[title="' + far.path + '"]')).toBeTruthy();
+    await render(rows, [], false);
+    expect(group()).toBeNull();
+    expect(onChoose).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 it('能在多章列表按序号和题名一起挑选，改动授权仍是准确路径', async () => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div'),

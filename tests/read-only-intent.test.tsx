@@ -108,6 +108,39 @@ async function prepare(extra = {}) {
   await type(task);
   return { props, api, render, unsent };
 }
+it('改一章时可按目录补选前两章和下一章，保留原参考，撤掉后文不改变写入范围', async () => {
+  const { props, api, render } = await prepare();
+  const paths = Array.from({ length: 42 }, (_, i) => 'manuscript/第' + (i + 1) + '章.md');
+  const [extra] = paths;
+  const [earlier, before, current, next] = paths.slice(33);
+  const project = { ...props.project, files: paths.map((file) => ({
+    path: file, category: 'manuscript', hash: 's', bodyCharacters: 51,
+  })).reverse() };
+  const buffer = { ...props.buffer, path: current };
+  const preset = { role: 'writer', nonce: 305, mode: 'compress', writePaths: [current], readPaths: [extra] };
+  await render({ project, buffer, preset });
+  await type('请剪短这一章。');
+  await act(async () => button('只读参考')!.click());
+  const cluster = () => host.querySelector('[aria-label="改稿时对照前后章"]')!;
+  const boxes = () => [...cluster().querySelectorAll<HTMLInputElement>('input')];
+  expect(boxes().map((b) => b.parentElement!.title)).toEqual([earlier, before, next]);
+  expect(boxes().every((b) => !b.checked)).toBe(true);
+  await act(async () => boxes()[0].click());
+  await act(async () => button('补选上面 2 章')!.click());
+  expect(boxes().every((b) => b.checked)).toBe(true);
+  expect(host.querySelectorAll('.reference-picker label[title="' + next + '"]')).toHaveLength(1);
+  expect(api.createContextPack).not.toHaveBeenCalled();
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({
+    readPaths: [extra, earlier, before, next], writePaths: [current],
+  }));
+  await act(async () => boxes()[2].click());
+  await act(async () => button('本轮材料')!.click());
+  expect(api.createContextPack).toHaveBeenLastCalledWith(expect.objectContaining({
+    readPaths: [extra, earlier, before], writePaths: [current],
+  }));
+  expect(api.runAgent).not.toHaveBeenCalled();
+});
 it('只给写手的前章默认不再送审，勾选后标出对照版本，换版本清空勾选', async () => {
   const { props, api, render } = await prepare();
   const ref = 'manuscript/卷一/第一章.md';
