@@ -25,39 +25,50 @@ export function localSelection(node: HTMLElement | null, text: string) {
 export type AnswerPointer = {
   book:IdeaBook;
   pick(point:ReplyPoint):void;
+  excerpt?(point:ReplyPoint):void;
 };
 export function PointToReply({ node, turn, text, pointer }: {
   node: RefObject<HTMLDivElement | null>; turn:string; text:string; pointer: AnswerPointer;
 }) {
   const [pasted,set] = useState<string>();
+  const [writing,forWriting] = useState(false);
   const [error,fail] = useState('');
-  function attach(start:number,end:number) {
+  function attach(start:number,end:number,write:boolean) {
     const point={revision:pointer.book.revision,turn,start,end};
     try {
-      pointedWords(pointer.book,point);
-      set(undefined);fail('');pointer.pick(point);
+      if (write) {
+        if (!pointer.excerpt) return;
+        pointer.excerpt(point);
+      } else {
+        pointedWords(pointer.book,point);
+        pointer.pick(point);
+      }
+      set(undefined);fail('');
     } catch(e) { fail(errorMessage(e)); }
+  }
+  function choose(write:boolean) {
+    const part=localSelection(node.current,text);
+    if (part) attach(part.start,part.end,write);
+    else { fail('');forWriting(write);set(pasted ?? ''); }
   }
   const term=pasted?.trim() ?? '';
   const first=text.indexOf(term);
   const warning=!term ? '' : first===-1 ? '请按这份回答里的原话填写。' :
     text.lastIndexOf(term)!==first ? '不止一处，请多带几个字。' : '';
   return <>
-    <button type="button" className="idea-subtle" onMouseDown={e=>e.preventDefault()} onClick={()=>{
-      const part=localSelection(node.current,text);
-      if (part) attach(part.start,part.end);
-      else { fail('');set(''); }
-    }}>就这句聊</button>
+    <button type="button" className="idea-subtle" onMouseDown={e=>e.preventDefault()} onClick={()=>choose(false)}>就这句聊</button>
+    {pointer.excerpt && <button type="button" className="idea-subtle" onMouseDown={e=>e.preventDefault()}
+      onClick={()=>choose(true)}>摘到准备动笔</button>}
     {pasted!==undefined && <div className="idea-point-paste">
-      <label>选中原话后再点“就这句聊”，也可以把原话填在这里。
+      <label>选中原话后再点“{writing?'摘到准备动笔':'就这句聊'}”，也可以把原话填在这里。
         <textarea rows={2} aria-label="填入这份回答里的原话" autoFocus value={pasted}
           onChange={e=>{set(e.target.value);fail('');}}/>
       </label>
       {warning && <small role="status">{warning}</small>}
       <div className="idea-row">
-        <button type="button" disabled={!term || !!warning} onClick={()=>attach(first,first+term.length)}>带上这句</button>
+        <button type="button" disabled={!term || !!warning} onClick={()=>attach(first,first+term.length,writing)}>{writing?'摘取这段':'带上这句'}</button>
         <button type="button" onClick={()=>{set(undefined);fail('');}}>算了</button>
-        <small>最多 {pointLimit} 字符，只在这次提问时指给搭档看。</small>
+        <small>最多 {pointLimit} 字符，{writing?'先去核对当时的问话、回答节选和这回带的标记。':'只在这次提问时指给搭档看。'}</small>
       </div>
     </div>}
     {error && <p role="alert">{error}</p>}

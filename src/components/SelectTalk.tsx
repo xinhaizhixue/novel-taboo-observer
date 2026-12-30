@@ -38,25 +38,27 @@ function Answer({row,checked,quote,set}:{
   </>;
 }
 
-export function SelectTalk({book,choice,set}:{
-  book:IdeaBook;choice:TalkChoice;set(value:TalkChoice):void;
+export function SelectTalk({book,choice,set,fromReply}:{
+  book:IdeaBook;choice:TalkChoice;set(value:TalkChoice):void;fromReply?:string;
 }) {
   const [term,find] = useState('');
   const [limit,more] = useState(5);
-  const [picked,onlyPicked] = useState(false);
+  const [picked,onlyPicked] = useState(!!fromReply);
   const data = talkChoices(book,choice);
   if (!data) return <div className="idea-row">
     <button type="button" onClick={()=>set(startChoice(book))}>按现在的讨论重新挑</button>
   </div>;
   const { active, exchanges, reasonsOnly, omittedQuotes, pinReadings } = data;
   const sourcePins = choice.sourcePins ?? [];
+  const skipFollowup = choice.skipFollowup ?? [];
   const selected = exchanges.filter(r=>choice.exchanges.includes(r.id));
   const extracts = choice.extracts ?? [];
   const matches = picked ? [...selected].reverse()
     : exchanges.filter(x=>[x.question,x.reply,x.next?.question].some(s=>s?.includes(term.trim()))).reverse();
   const excluded = active.filter(p=>!choice.pins.includes(p.id));
   return <div className="idea-handpick" role="group" aria-label="这次让写手读的原话">
-    <small>只影响这一次写作。选一轮会带当时双方的原话和你紧接着说的话。后来改过主意，可以再选后来那轮。</small>
+    {fromReply && <small role="status">已摘第{book.turns.findIndex(t=>t.id===fromReply)+1}轮回答。请核对这次的选择，还没有交到写作页。</small>}
+    <small>只影响这一次写作。选一轮会带当时双方的原话，默认也附上你紧接着说的话。后来改过主意，可以再选后来那轮。</small>
     {!!active.length && <details>
       <summary>这回带的标记 · {active.length - excluded.length} / {active.length}
         {omittedQuotes.size > 0 && ' · 有标记只带理由'}</summary>
@@ -99,12 +101,23 @@ export function SelectTalk({book,choice,set}:{
       {(picked ? matches : matches.slice(0,limit)).map(r=><div className="idea-exchange" key={r.id}>
         <label>
           <input type="checkbox" aria-label={'带上第'+r.index+'轮原话'} checked={choice.exchanges.includes(r.id)}
-            onChange={()=>set({...choice,exchanges:change(choice.exchanges,r.id),extracts:extracts.filter(x=>x.turn!==r.id)})}/>
+            onChange={()=>set({...choice,exchanges:change(choice.exchanges,r.id),extracts:extracts.filter(x=>x.turn!==r.id),
+              skipFollowup:skipFollowup.filter(id=>id!==r.id)})}/>
           <span>第{r.index}轮　{r.question.slice(0,62)}{r.question.length>62?'…':''}</span>
         </label>
         <Answer row={r} checked={choice.exchanges.includes(r.id)} quote={extracts.find(x=>x.turn===r.id)?.quote}
           set={quote=>set({...choice,extracts:[...extracts.filter(x=>x.turn!==r.id),...(quote===undefined?[]:[{turn:r.id,quote}])]})}/>
-        {r.next && <div className="idea-response">紧接着我说　<ReadableWords text={r.next.question}/></div>}
+        {r.next && <>
+          {choice.exchanges.includes(r.id) && (choice.exchanges.includes(r.next.id)
+            ? <small>已另外选了第{r.next.index}轮，这句话随那一轮带上。</small>
+            : <label className="idea-reason-only">
+              <input type="checkbox" aria-label={'随第'+r.index+'轮附上第'+r.next.index+'轮我说的话'}
+                checked={!skipFollowup.includes(r.id)}
+                onChange={()=>set({...choice,skipFollowup:change(skipFollowup,r.id)})}/>
+              <span>附上我紧接着说的话</span>
+            </label>)}
+          <div className="idea-response">紧接着我说　<ReadableWords text={r.next.question}/></div>
+        </>}
       </div>)}
       {!picked && matches.length>limit && <div className="idea-row">
         <button type="button" onClick={()=>more(limit+10)}>再往前看十轮</button>

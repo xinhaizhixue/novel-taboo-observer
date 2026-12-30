@@ -17,7 +17,7 @@ import { practiceInBook, practiceTradeoff, type PracticePair } from '../shared/t
 import { IdeaPreview, ReadableWords } from './IdeaPreview';
 import { showPoint } from './PointToReply';
 import { SelectTalk } from './SelectTalk';
-import { pickedReadings, selectedTalk, startChoice, type TalkChoice, type TalkReading } from '../shared/selected-talk';
+import { excerptChoice, pickedReadings, selectedTalk, startChoice, type TalkChoice, type TalkReading } from '../shared/selected-talk';
 import { homeIdea, setHomeIdea, visibleIdea, type RevisitIdea } from './IdeaOnReturn';
 import { CarryDiscussion, KeepWords, rememberMode } from './KeepWords';
 import { errorMessage } from '../lib/format';
@@ -92,6 +92,7 @@ export function IdeaRoom(props: Props) {
   const [intent,write] = useState(()=>savedText(key+'.write') || outline?.instructions || defaultScene);
   const [mode,selectMode] = useState<IdeaMode>(()=> study ? 'traces' : rememberMode(savedText(key+'.mode')));
   const [picked,pick] = useState<TalkChoice>();
+  const [fromReply,showExcerpt] = useState<string>();
   const choice = study ? undefined : picked;
   const [problem,fail] = useState('');
   const [warning,warn] = useState('');
@@ -327,6 +328,10 @@ export function IdeaRoom(props: Props) {
                 pointer={canPoint && !pointing ? {book,pick:point=>{
                   edit({point});
                   composer.current?.focus();
+                },excerpt:point=>{
+                  pick(excerptChoice(book,point,choice));
+                  showExcerpt(point.turn);
+                  view('write');fail('');
                 }} : undefined}
                 revisitPages={!study && props.shelf && !resume.length && !pages.length ? recoverPages : undefined}
                 lookup={!study && props.shelf ? {shelf:props.shelf, wait:load} : undefined}
@@ -505,8 +510,9 @@ export function IdeaRoom(props: Props) {
               {study ? <Choose<IdeaMode> title="带上哪些讨论" value={mode} set={selectMode} options={ways}/>
                 : <CarryDiscussion book={book} mode={mode} choosing={!!choice}
                     pick={book.turns.length ? ()=>pick(choice ?? startChoice(book)) : undefined}
-                    set={v=>{pick(undefined);selectMode(v);save(key+'.mode',v);}}/>}
-              {choice && <SelectTalk book={book} choice={choice} set={pick}/>}
+                    set={v=>{pick(undefined);showExcerpt(undefined);selectMode(v);save(key+'.mode',v);}}/>}
+              {choice && <SelectTalk book={book} choice={choice} fromReply={fromReply}
+                set={v=>{pick(v);showExcerpt(undefined);}}/>}
               {packet && <small>带上 {packet.text.length} 字{!choice && <> · 省略 {packet.omitted} 轮 · 只带你的话 {packet.shortened} 轮</>}</small>}
               {packet && !choice && (packet.shortened > 0 || (mode!=='chosen' && packet.omitted>0)) &&
                 <small>长谈优先保留你的原话和这次提到的内容。请核对“就这么写”之类的回应还指不指得清，重要的话可以先标记。</small>}

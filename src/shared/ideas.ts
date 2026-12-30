@@ -225,7 +225,7 @@ export function visibleParts(book: IdeaBook, turn: string, writing: boolean, ext
 
 /** Resolve only against the unchanged reply. Never turn a position in
  * one answer into a quote from another, even if the words are identical. */
-export function pointedWords(book: IdeaBook, which: ReplyPoint | SentPoint) {
+export function pointedWords(book: IdeaBook, which: ReplyPoint | SentPoint, omit?: ReadonlySet<string>) {
   const {turn,start,end} = which;
   const round = book.turns.findIndex(t=>t.id===turn)+1;
   const t = book.turns[round-1];
@@ -238,8 +238,8 @@ export function pointedWords(book: IdeaBook, which: ReplyPoint | SentPoint) {
     throw Error('请从回答里选一小段原话，最多 '+pointLimit+' 字符。');
   const quote = raw.slice(start,end);
   if (!quote.trim() || /[\ud800-\udfff]/u.test(quote) ||
-      withheld(book,turn,false)(raw).some(([a,b])=>a<end && b>start))
-    throw Error('请避开暂停或只给写手的原话，重新选一段。');
+      withheld(book,turn,false,omit)(raw).some(([a,b])=>a<end && b>start))
+    throw Error(omit ? '请避开暂停、单次标记或这回略去的原话，重新选一段。' : '请避开暂停或只给写手的原话，重新选一段。');
   return { quote, position:{turn,start,end,round} };
 }
 

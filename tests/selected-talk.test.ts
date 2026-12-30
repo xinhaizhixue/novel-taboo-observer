@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { currentWritingIntent, writingRequest, type IdeaBook, type IdeaTurn } from '../src/shared/ideas';
-import { pickedReadings, selectedTalk, startChoice, talkChoices } from '../src/shared/selected-talk';
+import { excerptChoice, pickedReadings, selectedTalk, startChoice, talkChoices } from '../src/shared/selected-talk';
 
 const turn=(id:string, author:string, reply:string):IdeaTurn=>
   ({id,at:'',angle:'talk',author,answer:{reply,clues:[{kind:'path',text:'别带摘记'}]}});
@@ -17,6 +17,48 @@ describe('挑当时的一来一回交给写手',()=>{
       reason:'喜欢他临到眼前犹豫了。',paused:false}];
     return book;
   };
+  it('讨论里现摘等同于逐轮选择，保留原有选择，不替换先前的节选',()=>{
+    const b=example(), point={turn:'a',revision:b.revision,start:3,end:7};
+    const chosen={...startChoice(b),exchanges:['c'],extracts:[{turn:'c',quote:'自己去'}]};
+    const initial=structuredClone(chosen);
+    const r=excerptChoice(b,point,chosen);
+    const hand={...chosen,exchanges:['a','c'],extracts:[...chosen.extracts,{turn:'a',quote:'借他的手'}]};
+    expect(selectedTalk(b,r)).toEqual(selectedTalk(b,hand));
+    expect(selectedTalk(b,r).text).toContain('紧接着我说　我喜欢他把那只手缩了回去。');
+    expect(chosen).toEqual(initial);
+    expect(()=>excerptChoice(b,{...point,start:4},r)).toThrow('已经选过');
+    expect(()=>excerptChoice(b,point,{...chosen,revision:'old'})).toThrow('变');
+    expect(()=>excerptChoice(b,{...point,revision:'old'})).toThrow('变');
+    expect(excerptChoice(b,point)).toMatchObject({extracts:[{turn:'a',quote:'借他的手'}]});
+  });
+  it('摘取不能捎回这次略过的标记，隐藏了一处的字面重合不能冒充同一位置',()=>{
+    const b=withReason(), point={turn:'a',revision:b.revision,start:3,end:5};
+    b.turns[0].answer!.reply+='借他一点。';
+    expect(()=>excerptChoice(b,point)).toThrow('避开');
+    b.pins[0].scope='book';
+    const s=startChoice(b);
+    expect(()=>excerptChoice(b,point,{...s,pins:[]})).toThrow('避开');
+    b.turns[1].answer!.reply='借他的手。借他一顶帽子。';
+    const later={...point,turn:'b',start:0,end:2};
+    expect(()=>excerptChoice(b,later,{...s,reasonsOnly:['like']})).toThrow('避开');
+    expect(excerptChoice(b,{...later,start:5,end:7},{...s,reasonsOnly:['like']})).toMatchObject({reasonsOnly:['like']});
+    b.pins[0].paused=true;
+    expect(()=>excerptChoice(b,point)).toThrow('避开');
+    b.turns[0].hidden=true;
+    expect(()=>excerptChoice(b,point)).toThrow('变');
+  });
+  it('从旧讨论往回试写，可只略过旧回答之后的发言，另选的下一轮和标记不受影响',()=>{
+    const book=withReason();
+    const base={...startChoice(book),exchanges:['a']};
+    const noNext={...base,skipFollowup:['a']};
+    expect(selectedTalk(book,base).text).toContain('紧接着我说　我喜欢他把那只手缩了回去。');
+    const packet=selectedTalk(book,noNext);
+    expect(packet.text).not.toContain('那只手缩了回去');
+    expect(packet.oneTime).toEqual(['like']);
+    expect(selectedTalk(book,{...noNext,exchanges:['a','b']}).text).toContain('我当时说　我喜欢他把那只手缩了回去。');
+    expect(selectedTalk(book,{...noNext,exchanges:['a','b']}).text).toContain('紧接着我说　我又不想叫她求他了。');
+    expect(selectedTalk(book,{...base,exchanges:['a','b']}).text).not.toContain('紧接着我说　我喜欢他把那只手缩了回去。');
+  });
   it('喜欢的理由可单独交给写手，范围和单次使用不变，原文及默认交法不动',()=>{
     const b=withReason(), original=structuredClone(b);
     const s=startChoice(b);

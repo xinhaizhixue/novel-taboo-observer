@@ -148,6 +148,7 @@ it('摘信里的话可以把章目留到写作页再挑，取消或只带理由�
     ]};
   vi.mocked(api.read).mockResolvedValue(book);
   await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  expect(document.body.textContent).not.toContain('摘到准备动笔');
   await click('准备动笔');
   await click('这次自己挑');
   await put('textarea[aria-label="这次的写作要求"]','接下去。');
@@ -2149,6 +2150,105 @@ function highlightReply(where:Element,start:number,end:number){
   range.setStart(text,start);range.setEnd(text,end);
   selection.removeAllRanges();selection.addRange(range);
 }
+it('在原回答上直接摘去动笔，先复核节选、标记、后一句和可选章目，不发问，不改草稿',async()=>{
+  const {api,props}=fixture();
+  const path='manuscript/第二章.md',hash='a'.repeat(64);
+  const book:IdeaState={...empty(),turns:[{...pointingTurn,pages:[{path,hash,characters:88}]},
+    ...Array.from({length:7},(_,i)=>({...pointingTurn,id:'t'+i,author:'要是他不肯呢？',answer:{reply:'没选的第'+i+'轮',clues:[]}}))]};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await put(room,'我还没想好');
+  await click('准备动笔');
+  await put('textarea[aria-label="这次的写作要求"]','就再写到明天吧。');
+  await click('讨论');
+  const search=document.querySelector<HTMLInputElement>('input[aria-label="找以前说过的话"]')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'有人在等');
+    search.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  highlightReply(document.querySelector('.idea-line.reply')!,4,8);
+  await click('摘到准备动笔');
+  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="第1轮回答节选"]')?.value).toBe('有人在等');
+  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="这次的写作要求"]')?.value).toBe('就再写到明天吧。');
+  expect(document.body.textContent).toContain('紧接着我说　要是他不肯呢？');
+  expect(props.onPrepare).not.toHaveBeenCalled();
+  expect(api.change).not.toHaveBeenCalled();
+  await click('讨论');
+  expect(value()).toBe('我还没想好');
+  await click('准备动笔');
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith('就再写到明天吧。',expect.objectContaining({
+    text:expect.stringMatching(/我在犹豫。\n搭档回答节选（其余略）　有人在等\n紧接着我说　要是他不肯呢？$/),
+  }),'chosen',[{round:1,pages:[{path,hash}]}]);
+});
+it('默认附上紧接着的发言，允许这一次取消。另选后一轮、移除再选前一轮都能说清',async()=>{
+  const {api,props}=fixture();
+  const book:IdeaState={...empty(),turns:[pointingTurn,{...pointingTurn,id:'next',author:'我已经知道那天的事了。'}]};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');await click('这次自己挑');
+  const follow=()=>document.querySelector<HTMLInputElement>('[aria-label="随第1轮附上第2轮我说的话"]');
+  const flip=(i:number)=>act(async()=>document.querySelector<HTMLInputElement>('[aria-label="带上第'+i+'轮原话"]')!.click());
+  expect(follow()).toBeNull();
+  await flip(1);expect(follow()?.checked).toBe(true);
+  await act(async()=>follow()!.click());
+  await flip(2);expect(follow()).toBeNull();
+  expect(document.body.textContent).toContain('已另外选了第2轮');
+  await flip(2);expect(follow()?.checked).toBe(false);
+  await flip(1);await flip(1);expect(follow()?.checked).toBe(true);
+  await act(async()=>follow()!.click());
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith(defaultScene,expect.objectContaining({
+    text:expect.not.stringContaining('我已经知道那天的事了。'),
+  }),'chosen');
+});
+it('未划选时可填写，非原话不能从这儿带走，不能覆盖刚才的手选',async()=>{
+  const {open,api}=pointingRoom();
+  await open();window.getSelection()?.removeAllRanges();
+  await click('摘到准备动笔');
+  const input='textarea[aria-label="填入这份回答里的原话"]';
+  await put(input,'我没说过');
+  expect(document.body.textContent).toContain('请按这份回答里的原话填写');
+  await put(input,'有人在等');
+  await click('摘取这段');
+  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="第1轮回答节选"]')?.value).toBe('有人在等');
+  expect(api.change).not.toHaveBeenCalled();
+  await click('讨论');
+  highlightReply(document.querySelector('.idea-line.reply')!,0,3);
+  await click('摘到准备动笔');
+  expect(document.body.textContent).toContain('已经选过');
+  await click('准备动笔');
+  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="第1轮回答节选"]')?.value).toBe('有人在等');
+});
+it('从两次回答接着摘，只选的理由不会变成原话',async()=>{
+  const {api,props}=fixture();
+  const book:IdeaState={...empty(),turns:[pointingTurn,{...pointingTurn,id:'next',author:'又来了吗？',
+    answer:{reply:'有人在等。那天很冷。',clues:[]}}],
+    pins:[{id:'p',turn:pointingTurn.id,kind:'love',source:'reply',quote:'有人在等',reason:'我想看那点犹豫。',scope:'book',paused:false,person:''}]};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');await click('这次自己挑');
+  await act(async()=>document.querySelector<HTMLInputElement>('[aria-label="第1条标记只带喜欢的理由"]')!.click());
+  const clip=async(index:number,start:number,end:number)=>{
+    const line=document.querySelectorAll('.idea-line.reply')[index];
+    highlightReply(line,start,end);
+    await act(async()=>Array.from(line.querySelectorAll('button')).find(el=>el.textContent==='摘到准备动笔')!.click());
+  };
+  await click('讨论');
+  await clip(1,0,4);
+  expect(document.body.textContent).toContain('请避开');
+  await clip(1,5,9);
+  expect(document.body.textContent).toContain('已摘第2轮回答');
+  await click('讨论');await clip(0,0,3);
+  expect(document.body.textContent).toContain('已摘第1轮回答');
+  expect(document.querySelectorAll('.idea-exchange textarea')).toHaveLength(2);
+  expect(document.querySelector<HTMLInputElement>('[aria-label="第1条标记只带喜欢的理由"]')?.checked).toBe(true);
+  await click('带到写作页');
+  for (const phrase of ['那扇门','那天很冷','我想看那点犹豫。'])
+    expect(props.onPrepare).toHaveBeenCalledWith(defaultScene,expect.objectContaining({text:expect.stringContaining(phrase)}),'chosen');
+  expect(props.onPrepare).toHaveBeenCalledWith(defaultScene,expect.objectContaining({text:expect.not.stringContaining('有人在等')}),'chosen');
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('用手指明一行，先看那句，提问仍是原来的。我不点发送就不问，暂存只留位置',async()=>{
   const {api,book,open}=pointingRoom();
   await open();
