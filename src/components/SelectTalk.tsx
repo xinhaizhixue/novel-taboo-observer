@@ -48,7 +48,8 @@ export function SelectTalk({book,choice,set}:{
   if (!data) return <div className="idea-row">
     <button type="button" onClick={()=>set(startChoice(book))}>按现在的讨论重新挑</button>
   </div>;
-  const { active, exchanges, reasonsOnly, omittedQuotes } = data;
+  const { active, exchanges, reasonsOnly, omittedQuotes, pinReadings } = data;
+  const sourcePins = choice.sourcePins ?? [];
   const selected = exchanges.filter(r=>choice.exchanges.includes(r.id));
   const extracts = choice.extracts ?? [];
   const matches = picked ? [...selected].reverse()
@@ -59,19 +60,31 @@ export function SelectTalk({book,choice,set}:{
     {!!active.length && <details>
       <summary>这回带的标记 · {active.length - excluded.length} / {active.length}
         {omittedQuotes.size > 0 && ' · 有标记只带理由'}</summary>
-      {active.map((p,i)=><div key={p.id}>
-        <label>
-          <input type="checkbox" checked={choice.pins.includes(p.id)}
-            onChange={()=>set({...choice,pins:change(choice.pins,p.id)})}/>
-          <span><small>{marks[p.kind]} · {p.scope==='person'?p.person:ranges[p.scope]}</small>
-            <ReadableWords text={p.quote}/>{p.reason && <small>{p.reason}</small>}</span>
-        </label>
-        {choice.pins.includes(p.id) && canSendReason(p) && <label className="idea-reason-only">
-          <input type="checkbox" aria-label={'第'+(i+1)+'条标记只带喜欢的理由'} checked={reasonsOnly.has(p.id)}
-            onChange={()=>set({...choice,reasonsOnly:change(choice.reasonsOnly??[],p.id)})}/>
-          <span>只带喜欢的理由，略去原话</span>
-        </label>}
-      </div>)}
+      {active.map((p,i)=>{
+        const reading = pinReadings.get(p.id);
+        const resetSource = () => sourcePins.filter(id=>id!==p.id);
+        return <div key={p.id}>
+          <label>
+            <input type="checkbox" checked={choice.pins.includes(p.id)}
+              onChange={()=>set({...choice,pins:change(choice.pins,p.id),sourcePins:resetSource()})}/>
+            <span><small>{marks[p.kind]} · {p.scope==='person'?p.person:ranges[p.scope]}</small>
+              <ReadableWords text={p.quote}/>{p.reason && <small>{p.reason}</small>}</span>
+          </label>
+          {choice.pins.includes(p.id) && canSendReason(p) && <label className="idea-reason-only">
+            <input type="checkbox" aria-label={'第'+(i+1)+'条标记只带喜欢的理由'} checked={reasonsOnly.has(p.id)}
+              onChange={()=>set({...choice,reasonsOnly:change(choice.reasonsOnly??[],p.id),sourcePins:resetSource()})}/>
+            <span>只带喜欢的理由，略去原话</span>
+          </label>}
+          {reading && (choice.exchanges.includes(p.turn)
+            ? <small>已选第{reading.round}轮对话，写作页会列出当时读过的章节。</small>
+            : <label className="idea-reason-only">
+              <input type="checkbox" aria-label={'第'+(i+1)+'条标记在写作页列出章目'} checked={sourcePins.includes(p.id)}
+                onChange={()=>set({...choice,sourcePins:change(sourcePins,p.id)})}/>
+              <span>在写作页列出第{reading.round}轮{reading.excerptsOnly?'选段所在':'读过'}的 {reading.pages.length} 章
+                <small>只列章目，要参考哪些章到写作页再勾。</small></span>
+            </label>)}
+        </div>;
+      })}
       {omittedQuotes.size > 0 && <small role="status">选中的讨论里逐字相同的原句也会略去。理由里的细节和相似说法还在，请看下方预览。另选的正文和这次写作要求不变。</small>}
       <small>没勾的这次不带，也不核销。会从原来那一轮隐去标记的原句，其他地方提过的内容请看预览。</small>
     </details>}

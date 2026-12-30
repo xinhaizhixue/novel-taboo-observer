@@ -131,11 +131,11 @@ export function ChapterPicker({
   return (
     <div className="chapter-picker">
       <p>{reference ? '仅作对照，不修改这些章节。' : '只勾要改的章节，参考章另选。'}</p>
-      {compare && together?.map(({round, pages}) => {
+      {compare && together?.map(({round, pages, excerptsOnly}) => {
         const rows = pages.map(({path, hash}) => {
           const file = compare.get(path);
           const issue = !file || file.category !== 'manuscript' ? '找不到'
-            : excluded.has(path) ? '本次不可选'
+            : path === target || excluded.has(path) ? '本次不可选'
             : file.unreadable || !file.bodyCharacters ? '没有可读正文'
             : !hash || !file.hash ? '版本待核对'
             : file.hash !== hash ? '已改' : '';
@@ -145,7 +145,8 @@ export function ChapterPicker({
         const title = '第' + round + '轮';
         return (
           <details className="talk-reading" key={round}>
-            <summary>{title}读过的 {pages.length} 章</summary>
+            <summary>{title}{excerptsOnly?'选段所在的':'读过的'} {pages.length} 章</summary>
+            {excerptsOnly && <p>当时只读了选段。勾选后可参考整章，也包括选段之后的内容。</p>}
             <p>只补选与那次同版的章节。已改的可在下方另选新稿。发送前请看本轮材料。</p>
             {rows.map(({path, issue}) => issue
               ? <p key={path}>{chapterLabel(path)} · {issue}{checked.has(path) && ' · 已另选'}</p>
@@ -155,7 +156,7 @@ export function ChapterPicker({
                     onChange={e => onChoose(e.target.checked ? [...selected, path] : selected.filter(p => p !== path))} />
                   {chapterLabel(path)}
                 </label>)}
-            {!!missing.length && <button type="button" className="text-action"
+            {!excerptsOnly && !!missing.length && <button type="button" className="text-action"
               onClick={() => onChoose([...selected, ...missing])}>补选{title}同版的 {missing.length} 章</button>}
           </details>
         );

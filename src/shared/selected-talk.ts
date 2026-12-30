@@ -1,18 +1,36 @@
-import { availablePins, canSendReason, ideaPacket, markedPacket, pinsForWriting, visibleParts, type IdeaBook, type IdeaPacket } from './ideas.js';
-import type { IdeaReference } from './idea-pages.js';
+import { availablePins, canSendReason, ideaPacket, markedPacket, pinsForWriting, sourceOf, visibleParts, type IdeaBook, type IdeaPacket, type IdeaTurn } from './ideas.js';
+import { manuscriptPath, pageCount, type IdeaReference } from './idea-pages.js';
+import { lineReferenceProblem } from './idea-lines.js';
 
 /** UI only. Never part of the prompt, the unsent text, or a read grant. */
-export type TalkReading = {round:number; pages:IdeaReference[]};
+export type TalkReading = {round:number; pages:IdeaReference[]; excerptsOnly?:true};
+
+/** The list belongs to the entire turn. It says nothing about which
+ * chapter a remark refers to, even if the remark is a verbatim quote. */
+function readingForTurn(turn: IdeaTurn, round: number): TalkReading | undefined {
+  if (!turn.answer || turn.hidden || turn.problem || (turn.receipt && turn.receipt.state !== 'completed')) return;
+  if (turn.excerpts) {
+    if (turn.pages?.length || lineReferenceProblem(turn.excerpts)) return;
+    const versions = new Map(turn.excerpts.map(({path,hash})=>[path,hash]));
+    return {round,pages:Array.from(versions,([path,hash])=>({path,hash})),excerptsOnly:true};
+  }
+  const pages = turn.pages;
+  if (!pages?.length || pages.length > pageCount ||
+      new Set(pages.map(p=>p.path)).size !== pages.length ||
+      pages.some(p=>!manuscriptPath(p.path) || !/^[a-f0-9]{64}$/.test(p.hash))) return;
+  return {round,pages:pages.map(({path,hash})=>({path,hash}))};
+}
 
 export function pickedReadings(book: IdeaBook, choice: TalkChoice): TalkReading[] {
   const rows = talkChoices(book, choice);
   if (!rows) return [];
   const picked = new Set(choice.exchanges);
-  return rows.exchanges.flatMap(({id,index}) => {
-    const pages = book.turns[index-1].pages;
-    return picked.has(id) && pages?.length
-      ? [{round:index, pages:pages.map(({path,hash})=>({path,hash}))}]
-      : [];
+  for (const pin of rows.selected) {
+    if (choice.sourcePins?.includes(pin.id) && rows.pinReadings.has(pin.id)) picked.add(pin.turn);
+  }
+  return book.turns.flatMap((turn,i) => {
+    const reading = picked.has(turn.id) && readingForTurn(turn,i+1);
+    return reading ? [reading] : [];
   });
 }
 
@@ -22,6 +40,8 @@ export interface TalkChoice {
   pins: string[];
   /** A per-mark switch. Deselecting the mark also excludes its reason. */
   reasonsOnly?: string[];
+  /** List chapters for these selected marks, without selecting any prose. */
+  sourcePins?: string[];
   exchanges: string[];
   extracts?: {turn:string;quote:string}[];
 }
@@ -37,6 +57,15 @@ export function talkChoices(book: IdeaBook, choice: TalkChoice) {
   const reasonsOnly = new Set(choice.reasonsOnly);
   for (const id of reasonsOnly) if (!active.some(p=>p.id===id && canSendReason(p))) return;
   const selected = active.filter(p=>included.has(p.id));
+  const pinReadings = new Map<string,TalkReading>();
+  const positions = new Map(book.turns.map((t,i)=>[t.id,i]));
+  for (const p of selected) {
+    const index = positions.get(p.turn);
+    if (index === undefined || reasonsOnly.has(p.id)) continue;
+    const t = book.turns[index];
+    const reading = readingForTurn(t,index+1);
+    if (reading && sourceOf(t,p)) pinReadings.set(p.id,reading);
+  }
   const omittedQuotes = new Set(selected.filter(p=>reasonsOnly.has(p.id)).map(p=>p.quote));
   // Don't remove the records. The original words must still be masked in
   // their source turn. A one-use quote travels ONLY in its checked mark.
@@ -56,7 +85,7 @@ export function talkChoices(book: IdeaBook, choice: TalkChoice) {
   });
   const exchanges = rows.flatMap((row,i)=>row ? [{...row, next:rows[i+1]}] : []);
   if (choice.exchanges.some(id=>!exchanges.some(r=>r.id===id))) return;
-  return { active, projected, exchanges, selected, omittedQuotes, reasonsOnly };
+  return { active, projected, exchanges, selected, omittedQuotes, reasonsOnly, pinReadings };
 }
 
 export function selectedTalk(book: IdeaBook, choice: TalkChoice, limit=11600): IdeaPacket {

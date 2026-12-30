@@ -829,6 +829,23 @@ it('千章列表只展开匹配的一页，显示已勾的章，排除写入目�
   await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   expect(onChoose).toHaveBeenCalledWith([files.at(-1)!.path, files[852].path]);
 });
+it('读过片段的章节逐一确认，说明这次参考整章，没有一键全选，也不勾到改稿对象',async()=>{
+  const files=Array.from({length:2},(_,i)=>({...project().files[0],
+    path:'manuscript/第'+(i+1)+'章.md',hash:String(i).repeat(64),bodyCharacters:21}));
+  const together=[{round:9,excerptsOnly:true,pages:files.map(({path,hash})=>({path,hash}))}];
+  const onChoose=vi.fn();
+  await act(async()=>root.render(createElement(ChapterPicker,{
+    chapters:files,reference:true,revising:files[1].path,selected:[],together,onChoose,
+  })));
+  const receipt=host.querySelector('details.talk-reading')!;
+  expect(receipt.textContent).toContain('当时只读了选段');
+  expect(receipt.textContent).toContain('整章');
+  expect(receipt.querySelector('button')).toBeNull();
+  expect(receipt.querySelectorAll('input')).toHaveLength(1);
+  expect(onChoose).not.toHaveBeenCalled();
+  await act(async()=>receipt.querySelector<HTMLInputElement>('input')!.click());
+  expect(onChoose).toHaveBeenCalledWith([files[0].path]);
+});
 it('只读清单按轮核对旧稿。须主动补选，保留在先选择，不复用改稿、目标、缺章或空章',async()=>{
   const files=Array.from({length:8},(_,i)=>({...project().files[0],
     path:'manuscript/第'+(i+1)+'章.md',hash:String(i).repeat(64),bodyCharacters:i===5?0:21}));

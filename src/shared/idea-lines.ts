@@ -21,22 +21,28 @@ export function sameLine(a: LineRef, b: LineRef) {
   return a.path === b.path && a.hash === b.hash && a.start === b.start && a.end === b.end;
 }
 
-// Only the visible words at these offsets may be compared. The last passage
-// marks a hard cutoff, even when another passage is in the same chapter.
-export async function readLines(refs: LineRef[], read?: IdeaFileReader): Promise<StoryLine[]> {
-  const focus = refs.at(-1);
-  if (!read || !focus || refs.length < 2 || refs.length > earlierLimit + 1)
-    throw Error('请选一至五处前文和眼下这一处。');
+export function lineReferenceProblem(refs: readonly LineRef[]) {
+  if (refs.length < 2 || refs.length > earlierLimit + 1)
+    return '请选一至五处前文和眼下这一处。';
   for (const [i,r] of refs.entries()) {
     const prev = refs[i-1];
     if (!manuscriptPath(r.path) || !/^[a-f0-9]{64}$/.test(r.hash) ||
         !Number.isSafeInteger(r.start) || !Number.isSafeInteger(r.end) || r.start < 0 ||
         r.end <= r.start || r.end - r.start > currentLimit)
-      throw Error('请重新选择正文里的原句。');
+      return '请重新选择正文里的原句。';
     if (prev && (lineOrder(prev,r) >= 0 ||
         (prev.path === r.path && (prev.end > r.start || prev.hash !== r.hash))))
-      throw Error('引句重叠、顺序或版本有变化，请重新查前文。');
+      return '引句重叠、顺序或版本有变化，请重新查前文。';
   }
+}
+
+// Only the visible words at these offsets may be compared. The last passage
+// marks a hard cutoff, even when another passage is in the same chapter.
+export async function readLines(refs: LineRef[], read?: IdeaFileReader): Promise<StoryLine[]> {
+  const focus = refs.at(-1);
+  if (!read || !focus) throw Error('请选一至五处前文和眼下这一处。');
+  const problem = lineReferenceProblem(refs);
+  if (problem) throw Error(problem);
   const lines: StoryLine[] = [];
   let last: { path: string; text: string; edge: (i:number)=>boolean } | undefined;
   for (const ref of refs) {

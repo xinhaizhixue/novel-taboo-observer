@@ -70,6 +70,59 @@ describe('挑当时的一来一回交给写手',()=>{
     b.pins[0].reason='喜欢借他的手。';
     expect(()=>selectedTalk(b,s)).toThrow('仍有原句');
   });
+  it('只带标记时可另点出处。章目仅供本地再挑，不能把来信、原稿或页码混进写作内容',()=>{
+    const b=withReason(), path='manuscript/第二章.md', hash='a'.repeat(64);
+    b.turns[0].pages=[{path,hash,characters:301}];
+    b.turns[0].receipt={id:'r',state:'completed',startedAt:'x',promptVersion:'reader-letter-1'};
+    const base=startChoice(b), opt={...base,sourcePins:['like']};
+    const before=structuredClone(b);
+    expect(pickedReadings(b,base)).toEqual([]);
+    expect(pickedReadings(b,opt)).toEqual([{round:1,pages:[{path,hash}]}]);
+    expect(selectedTalk(b,opt)).toEqual(selectedTalk(b,base));
+    expect(selectedTalk(b,opt).text).not.toMatch(/试的是|第二章|manuscript/);
+    expect(b).toEqual(before);
+    for (const choice of [{pins:[]},{sourcePins:['unknown']},{revision:'changed'},{reasonsOnly:['like']}])
+      expect(pickedReadings(b,{...opt,...choice})).toEqual([]);
+    b.turns[0].hidden=true;
+    expect(pickedReadings(b,opt)).toEqual([]);
+    b.turns[0].hidden=false;
+    b.pins[0].paused=true;
+    expect(pickedReadings(b,opt)).toEqual([]);
+  });
+  it('两处原句来自同一章只列一次，不携带选区。不同版本不合并，来源异常不补猜',()=>{
+    const b=withReason(), path='manuscript/第二章.md', hash='a'.repeat(64);
+    b.turns[0].excerpts=[{path,hash,start:0,end:10},{path,hash,start:23,end:46}];
+    b.pins.push({...b.pins[0],id:'other',quote:'试的是'});
+    const s={...startChoice(b),sourcePins:['like','other']};
+    expect(pickedReadings(b,s)).toEqual([{round:1,pages:[{path,hash}],excerptsOnly:true}]);
+    b.turns[0].excerpts[0].hash='b'.repeat(64);
+    expect(pickedReadings(b,s)).toEqual([]);
+    delete b.turns[0].excerpts;
+    b.turns[0].pages=[{path:'canon/资料.md',hash,characters:88}];
+    expect(pickedReadings(b,s)).toEqual([]);
+    b.turns[0].pages=[{path,hash,characters:88}];
+    expect(pickedReadings(b,{...s,exchanges:['a']})).toEqual([{round:1,pages:[{path,hash}]}]);
+    b.turns[0].problem='没有收到回答';
+    expect(pickedReadings(b,s)).toEqual([]);
+  });
+  it('同轮标记与问答合在一行，按原顺序列。失败、尚未结束或对不上原话的标记不补来历',()=>{
+    const b=withReason(), path='manuscript/旧稿.md',hash='b'.repeat(64);
+    b.turns.forEach(t=>{t.pages=[{path,hash,characters:72}];});
+    const choice={...startChoice(b),exchanges:['c','a'],sourcePins:['like']};
+    expect(pickedReadings(b,choice).map(v=>v.round)).toEqual([1,3]);
+    const pinOnly={...choice,exchanges:[]};
+    for(const state of ['failed','running'] as const){
+      b.turns[0].receipt={id:'r',startedAt:'t',state};
+      expect(pickedReadings(b,choice).map(v=>v.round)).toEqual([3]);
+    }
+    delete b.turns[0].receipt;
+    b.pins[0].quote='从来没有过这句话';
+    expect(pickedReadings(b,pinOnly)).toEqual([]);
+    expect(pickedReadings(b,choice)).toHaveLength(2);
+    b.turns[0].pages!.push({path,hash,characters:72});
+    b.turns[2].pages![0].hash='缺旧稿版本';
+    expect(pickedReadings(b,choice)).toEqual([]);
+  });
   it('参考来源只认挑中的轮。节选仍可核对该轮原稿，不从自动带上的话、标记或旧版本推测',()=>{
     const b=example(), path='manuscript/一.md';
     b.turns.forEach((t,i)=>{t.pages=[{path,hash:String(i).repeat(64),characters:30}];});

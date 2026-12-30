@@ -138,6 +138,44 @@ function fixture(){
   return {api,props:{api,scope:{study:'x'},name:'测试',model:'model',effort:'high' as const,onPrepare:vi.fn(async()=>true),onClose:vi.fn()}};
 }
 const homeScope={projectRoot:'/local/a',projectId:'a',workId:'one',localCopyId:'this'};
+it('摘信里的话可以把章目留到写作页再挑，取消或只带理由先撤下章目',async()=>{
+  const {api,props}=fixture();
+  const quote='我也想听她说这句话。',path='manuscript/第十一章.md',hash='a'.repeat(64);
+  const book:IdeaState={...empty(),turns:[{id:'a',at:'',author:'只读这一章',angle:'learn',
+    receipt:{id:'reader',state:'completed',startedAt:'x',promptVersion:'reader-letter-1'},
+    pages:[{path,hash,characters:308}],answer:{reply:'这一句不要。'+quote,clues:[]}}],pins:[
+      {id:'p',turn:'a',kind:'love',source:'reply',quote,reason:'等了好久。',scope:'book',paused:false,person:''},
+    ]};
+  vi.mocked(api.read).mockResolvedValue(book);
+  await act(async()=>root.render(<IdeaRoom {...props} scope={homeScope}/>));
+  await click('准备动笔');
+  await click('这次自己挑');
+  await put('textarea[aria-label="这次的写作要求"]','接下去。');
+  const source=()=>document.querySelector<HTMLInputElement>('[aria-label="第1条标记在写作页列出章目"]');
+  const why=()=>document.querySelector<HTMLInputElement>('[aria-label="第1条标记只带喜欢的理由"]')!;
+  const mark=()=>document.querySelector<HTMLInputElement>('.idea-handpick details label input')!;
+  expect(source()?.checked).toBe(false);
+  const before=document.querySelector('.idea-preview')?.textContent;
+  await act(async()=>source()!.click());
+  expect(source()?.checked).toBe(true);
+  expect(document.querySelector('.idea-preview')?.textContent).toBe(before);
+  await act(async()=>why().click());
+  expect(source()).toBeNull();
+  await act(async()=>why().click());
+  expect(source()?.checked).toBe(false);
+  await act(async()=>source()!.click());
+  await act(async()=>mark().click());
+  expect(source()).toBeNull();
+  await act(async()=>mark().click());
+  expect(source()?.checked).toBe(false);
+  await act(async()=>source()!.click());
+  await click('带到写作页');
+  expect(props.onPrepare).toHaveBeenCalledWith('接下去。',expect.objectContaining({
+    text:expect.stringContaining(quote),oneTime:[],
+  }),'chosen',[{round:1,pages:[{path,hash}]}]);
+  expect(before).not.toContain('这一句不要');
+  expect(api.change).not.toHaveBeenCalled();
+});
 it('只捎喜欢的理由，选原轮也能看清要发的字。排除会一起撤下，重选保留本次的选择',async()=>{
   const {api,props}=fixture();
   const quote='换她站在门外按铃。',reason='等她也来求我一次。';
