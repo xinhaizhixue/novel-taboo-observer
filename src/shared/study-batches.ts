@@ -10,6 +10,7 @@ import {
   usesAssistantDraft,
   crossedRevision,
   seriesEligible,
+  wholeReading,
   studyReading,
 } from './writing-study.js';
 
@@ -157,7 +158,7 @@ function writingCalls(row: StudyItem, m: Method) {
   if (m === 'splitEdit') return splitEditLimit;
   if (m === 'A' || m === 'noLookup') return 1;
   if (m === 'freeEdit' || m === 'generalSelf') return 2;
-  if (m === 'assistantEdited' || m === 'openSelf' || m === 'wholeSelf') return 3;
+  if (m === 'assistantEdited' || m === 'openSelf' || wholeReading(m)) return 3;
   if (isOpeningExperiment(m)) return 4;
   if (m === 'sketchEdit' || m === 'arcEdit' || (m === 'E' && reuseDraft(b))) return 3;
   const lookup = b.series ? b.series.chapter > 1 : studyReading(b).ask;

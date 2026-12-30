@@ -842,6 +842,51 @@ const report = (issues: unknown[] = [], keep = '改句。') =>
   JSON.stringify({ reading: '阅读体验', keep, why: '原因', issues });
 
 const serialSelf = ['【连载】分线', opening, '【试写】Y 续章', '【要求】写第二章。', '【资料】背景甲'].join('\n');
+it('本书偏好可留到自修才看，其他材料、定稿和下章用法不变', async () => {
+  const { serialRun } = await import('../src/shared/study-batches');
+  const preference = '想听出她俩的年纪。';
+  const source = serialSelf.replace(opening, opening + '\n【资料】背景乙\n【本书偏好】' + preference);
+  const reply = (n: number) => ['旧句。', '改句。', report(), '再来。', '沿用这章', report([], '再来。')][n - 1];
+  const early = await fixture(reply, source);
+  const late = await fixture(reply, source);
+  const silent = await fixture(reply, source.replace('\n【本书偏好】' + preference, ''));
+  for (const d of [early, late, silent]) {
+    const method = d === late ? 'laterPreference' : 'wholeSelf';
+    const before = (await d.service.state()).book!;
+    expect(serialRun(before, method, 'mock', 'medium').choices.map(x => x.maximum)).toEqual([3, 6]);
+    await d.service.start({ id: d.id, method, observer: true, model: 'mock', effort: 'medium', numbers: ['X','Y'] });
+    await d.service.idle();
+    const [x, y] = (await d.service.state()).book!.items.map(i => i.attempts[0]);
+    expect(x.state, x.problem).toBe('completed');
+    expect(y.state, y.problem).toBe('completed');
+    expect(y.priorChapters).toEqual([{ number: 'X', method, attempt: x.id, hash: x.finalHash }]);
+    expect(x.steps[2].reviewedHash).toBe(x.steps[1].hash);
+    expect(x.steps[0].task.promptVersion).toBe(d === late ? 'serial-late-preference-1' : 'serial-whole-1');
+    expect(d.calls).toHaveLength(6);
+    for (const c of d.calls.slice(3)) expect(c.prompt).toContain('改句。');
+  }
+  expect(early.calls[0].prompt).toContain(preference);
+  expect(late.calls[0].prompt).not.toContain(preference);
+  expect(late.calls[0].prompt).toContain('背景乙');
+  expect(late.calls[0].prompt).toEqual(silent.calls[0].prompt);
+  expect(late.calls.slice(1).map(c => c.prompt)).toEqual(early.calls.slice(1).map(c => c.prompt));
+  expect(late.calls.map(c => c.prompt.includes(preference))).toEqual([false, true, true, false, false, false]);
+});
+
+it('迟给偏好时重试仍用既有初稿，仅重发缺失的自修请求和试读', async () => {
+  const source = serialSelf.replace(opening, opening + '\n【本书偏好】请读出年纪。');
+  const { launch, calls } = await fixture(n => ['旧句。', '沿用这章，另附说明', '改句。', report()][n-1], source);
+  const x = await launch('laterPreference');
+  expect(x.state).toBe('failed');
+  const y = await launch('laterPreference', true);
+  expect(y.state, y.problem).toBe('completed');
+  expect(y.steps[0].inherited).toBe(x.steps[0].task.id);
+  expect(calls).toHaveLength(4);
+  expect(calls[0].prompt).not.toContain('请读出年纪');
+  expect(calls[1].prompt).toContain('请读出年纪');
+  expect(calls[1].prompt).toEqual(calls[2].prompt);
+});
+
 it('沿用说明不能误作小说定稿，重试仍是同一初稿', async () => {
   const { launch, calls } = await fixture(n => ['旧句。', '沿用这章。\n我认为应该保留。', '沿用这章。', report([], '旧句。')][n-1], serialSelf);
   const a = await launch('wholeSelf');
@@ -922,10 +967,10 @@ it('整读保留八万字符以前的原文，超过明示上限时不裁切', a
   expect(()=>wholeMaterials(b)).toThrow('22 万');
 });
 
-it('独立题、共同前史和分段不能混入整读', async () => {
+it.each(['wholeSelf','laterPreference'] as const)('独立题、共同前史和分段不能混入整读 %s', async method => {
   for (const input of [opening, serialSelf.replace('分线','共同前史 1'), serialSelf]) {
     const { service, calls, id } = await fixture(()=>'',input);
-    await expect(service.start({ id, method:'wholeSelf', observer:true, model:'mock', effort:'medium',
+    await expect(service.start({ id, method, observer:true, model:'mock', effort:'medium',
       numbers:['X'], splitDelivery: input === serialSelf })).rejects.toThrow();
     expect(calls).toHaveLength(0);
   }

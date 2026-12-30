@@ -42,10 +42,10 @@ function click(label: string) {
   expect(button).toBeDefined();
   return act(async () => button!.click());
 }
-it('写手沿用整章时只有一份标作存稿，能定位独立读者留给作者的意见', async () => {
+it.each(['wholeSelf','laterPreference'] as const)('写手沿用整章时只有一份标作存稿，能定位独立读者留给作者的意见 %s', async method => {
   const task = { id:'draft', role:'writer' as const, startedAt:'x', state:'completed' as const };
   const attempt: StudyAttempt = {
-    id:'whole', method:'wholeSelf', model:'mock', effort:'high', state:'completed',
+    id:'whole', method, model:'mock', effort:'high', state:'completed',
     briefHash:'source', started:'x', stage:'定稿试读', finalHash:'stamp',
     steps:[
       { stage:'初稿', task, text:'同一页。', hash:'stamp' },

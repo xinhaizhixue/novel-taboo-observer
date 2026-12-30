@@ -10,6 +10,7 @@ import { CheckQuestion, ReadCitations } from '../TrialReadingNote';
 import { Disclosure } from '../Disclosure';
 import {
   unassignedReading,
+  wholeReading,
   methodLabels, parseBriefs, studyFrame, type StudyApi, type StudyAttempt, type StudyItem, type StudyStep, type WritingBrief,
 } from '../../shared/writing-study';
 import { hanCharacters, manuscriptCharacters, manuscriptSize, nonSpaceCharacters } from '../../shared/manuscript';
@@ -302,7 +303,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
   // A lookup can precede the first text, and a later decision can retain
   // either draft. Follow the saved version until the reader opens a page.
   const [opened, setOpened] = useState<number>();
-  const saved = attempt.method === 'wholeSelf'
+  const saved = wholeReading(attempt.method)
     ? attempt.steps.findIndex(s => s.stage === '自行定稿' && s.hash && s.hash === attempt.finalHash)
     : attempt.steps.findIndex(s => s.text && s.hash && s.hash === attempt.finalHash);
   const which = opened ?? Math.max(0, saved);
@@ -397,7 +398,7 @@ export function AttemptView({ attempt, brief }: { attempt: StudyAttempt; brief: 
             >
               {step.stage}
               {step.hash && step.hash === attempt.finalHash
-                ? attempt.method === 'wholeSelf' && i !== saved ? ' · 与定稿相同' : ' · 存稿'
+                ? wholeReading(attempt.method) && i !== saved ? ' · 与定稿相同' : ' · 存稿'
                 : ''}
             </button>
           ))}

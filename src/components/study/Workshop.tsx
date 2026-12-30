@@ -1,6 +1,6 @@
 import { Select } from '../Select';
 import { duration } from '../../lib/format';
-import { crossedRevision, isOpeningExperiment, maySplitDelivery } from '../../shared/writing-study';
+import { crossedRevision, isOpeningExperiment, maySplitDelivery, wholeReading } from '../../shared/writing-study';
 import { Disclosure } from '../Disclosure';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { baselineManifest, methodLabels, studyReading, seriesEligible, reuseDraft, openReading, type Method, type StudyApi, type StudyStatus } from '../../shared/writing-study';
@@ -109,7 +109,8 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
   const visible = [
     ...new Set([
       ...available.filter(m => (m !== 'mapDraft' || book?.items[0].conversation) &&
-        (!['twoFutures', 'splitEdit', 'wholeSelf'].includes(m) || book?.items.some(x=>seriesEligible(x.brief,m))) &&
+        (m !== 'laterPreference' || book?.items.some(x=>x.brief.preference)) &&
+        (!(wholeReading(m) || ['twoFutures', 'splitEdit'].includes(m)) || book?.items.some(x=>seriesEligible(x.brief,m))) &&
         (m !== 'revisit' || book?.items[0].brief.series)),
       ...(book?.items.flatMap((row) => row.attempts.map((attempt) => attempt.method)) ?? []),
     ]),
@@ -359,8 +360,11 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                   ) : (
                     <>
                       <p>
-                        {chosen === 'wholeSelf'
-                          ? '只用于分线连载。每章初写、自修和独立试读都附本组全部前文。只存两稿，试读只看定稿，意见留给你。每章最多 3 次请求。整套原材料超过 22 万字符会停下，不会略去早期章节。'
+                        {wholeReading(chosen)
+                          ? (chosen === 'laterPreference'
+                              ? '初稿不附当章单列的本书偏好，自修和试读时才附。要求、资料和前文中的话仍从头可见。'
+                              : '') +
+                            '只用于分线连载。每章初写、自修和独立试读都附本组全部前文。只存两稿，试读只看定稿，意见留给你。每章最多 3 次请求。整套原材料超过 22 万字符会停下，不会略去早期章节。'
                           : chosen === 'splitEdit'
                           ? '独立续章。分两次写成一份初稿，再通读整章、按需试改与复核，每篇最多 ' + splitEditLimit + ' 次请求。前段留存，不能重抽。只选有 1 至 9 篇前文、连同资料不超过 2.4 万字符且没有待改原稿的接写题。'
                           : chosen === 'traceLookup'
@@ -404,7 +408,7 @@ export function Workshop({ api, workspace }: { api: StudyApi; workspace: ReactNo
                         随写提醒在本机执行，模型调用可能消耗额度。
                         {(chosen === 'traceLookup' || (!!item.brief.series && ['D','E'].includes(chosen))) &&
                           ' 追查变化时，补读会先从授权前文中浏览最多一千五百字符，再选最多六千字符原文。'}
-                        {!crossedRevision(chosen) && !isOpeningExperiment(chosen) && !['A', 'noLookup', 'freeEdit', 'sketchEdit', 'revisit', 'mapDraft','traceLookup', 'splitEdit', 'wholeSelf'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
+                        {!crossedRevision(chosen) && !isOpeningExperiment(chosen) && !wholeReading(chosen) && !['A', 'noLookup', 'freeEdit', 'sketchEdit', 'revisit', 'mapDraft','traceLookup', 'splitEdit'].includes(chosen) && (chosen!=='E'|| !reuseDraft(item.brief)) && book.items.some(x=>studyReading(x.brief).ask || (x.brief.series?.chapter??0)>1) &&
                           ' 续写满十篇前文或资料超过 2.4 万字符时，授权查阅本题全部前文，另用一次请求补读，超长资料只附节选。'}
                       </p>
                       {canSplit && <div className="study-row">

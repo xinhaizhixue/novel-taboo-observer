@@ -6,8 +6,6 @@ import { format } from './general.js';
 import { permittedWindow, publishProse, trialProse, wholeMaterials } from './manuscript.js';
 import { studyTurn } from './turn.js';
 
-const version = 'serial-whole-1';
-
 // The independent reader cannot select a draft, send one back or appear in
 // the next writer's context. Only the author's second delivery advances.
 export async function wholeSelf(ctx: StudyContext) {
@@ -16,12 +14,18 @@ export async function wholeSelf(ctx: StudyContext) {
   const { history, series, references } = brief;
   if (
     !series ||
-    !seriesEligible(brief, 'wholeSelf') ||
+    !seriesEligible(brief, attempt.method) ||
     attempt.splitDelivery ||
     history.length !== series.chapter - 1 ||
     attempt.priorChapters?.length !== history.length
   ) throw Error('无法核实分线连载的全部前文。');
+  // Validate the larger packet before starting either pass. Only the separate
+  // preference field can be deferred. History and the request stay verbatim.
+  const later = attempt.method === 'laterPreference';
+  const version = later ? 'serial-late-preference-1' : 'serial-whole-1';
   const materials = wholeMaterials(brief);
+  const firstBrief = later && brief.preference ? { ...brief, preference: undefined } : brief;
+  const firstMaterials = firstBrief === brief ? materials : wholeMaterials(firstBrief);
   const chapter = studyChapter(brief);
   // A failed reading can be retried, but a successful delivery cannot be
   // regenerated. Check its copy here as well as the raw receipt in studyTurn.
@@ -32,19 +36,19 @@ export async function wholeSelf(ctx: StudyContext) {
     }
   }
 
-  const original = await studyCopy(base, brief);
+  const original = await studyCopy(base, firstBrief);
   const first = await studyTurn(
     ctx,
     {
       role: 'writer',
       stage: '初稿',
       version,
-      prompt: [materials, format].join('\n\n'),
+      prompt: [firstMaterials, format].join('\n\n'),
     },
     trialProse('')
   );
-  const draft = await publishProse(original.project, brief, original.target, first.value, first.step, signal);
-  const prose = permittedWindow(brief, draft).quote;
+  const draft = await publishProse(original.project, firstBrief, original.target, first.value, first.step, signal);
+  const prose = permittedWindow(firstBrief, draft).quote;
   await update('已保存初稿，通读本组前文和这一章');
 
   const second = await studyTurn(

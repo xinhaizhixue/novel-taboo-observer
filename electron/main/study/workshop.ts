@@ -4,6 +4,7 @@ import {
   maySplitDelivery,
   studyMethods,
   selfRevision,
+  wholeReading,
   crossedRevision,
   usesAssistantDraft,
   reuseDraft,
@@ -76,6 +77,7 @@ export const availableMethods: Method[] = [
   'twoFutures',
   'splitEdit',
   'wholeSelf',
+  'laterPreference',
   'noSkills',
   'sceneOnly',
   'afterward',
@@ -102,7 +104,7 @@ async function perform(context: StudyContext) {
   if (context.attempt.method === 'revisit') return revisitDraft(context);
   if (isOpeningExperiment(context.attempt.method)) return openingExperiment(context);
   if (context.attempt.method === 'splitEdit') return writeThenEdit(context);
-  if (context.attempt.method === 'wholeSelf') return wholeSelf(context);
+  if (wholeReading(context.attempt.method)) return wholeSelf(context);
   if (context.attempt.method === 'E')
     return reuseDraft(context.item.brief) ? editDraft(context) : writeThenEdit(context);
   if (['A', 'B', 'twoFutures'].includes(context.attempt.method)) return generalWriting(context);
@@ -374,7 +376,8 @@ export class WritingWorkshop implements StudyApi {
         });
         if (!attempt.steps.some((step) => step.hash && step.text)) throw new Error('没有可核实的稿件。');
         if (
-          (selfRevision(method) || crossedRevision(method) || ['B', 'E', 'splitEdit', 'revisit', 'twoFutures', 'wholeSelf'].includes(method) || isOpeningExperiment(method)) &&
+          (selfRevision(method) || crossedRevision(method) || wholeReading(method) ||
+            ['B', 'E', 'splitEdit', 'revisit', 'twoFutures'].includes(method) || isOpeningExperiment(method)) &&
           (!attempt.finalHash ||
             !attempt.steps.some((x) => x.reviewedHash === attempt.finalHash && x.task.state === 'completed'))
         )
