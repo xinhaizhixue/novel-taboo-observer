@@ -1063,6 +1063,63 @@ it('连选超过容量，在读入前就能调整为尽量多带末尾或开头�
   expect(api.change).not.toHaveBeenCalled();
 });
 
+it('长稿来信先在本机选好再发，放回时仍不发讨论，缩短后仍有原问题',async()=>{
+  const {api,props}=fixture();
+  const chapters=Array.from({length:16},(_,i)=>'manuscript/第'+(i+1)+'章.md');
+  const lengths=new Map(chapters.map(p=>[p,10500]));
+  const read=vi.fn(async(path:string)=>({path,hash:'b'.repeat(64),content:'呀'.repeat(10500)}));
+  const writer=()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==='发给搭档')!;
+  const render=()=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters,read,lengths}}/>));
+  await render();
+  await put(room,'我还没决定。');
+  await click('连选几章');
+  expect(read).not.toHaveBeenCalled();
+  await click('选入 16 章，只听感受');
+  expect(read).toHaveBeenCalledTimes(16);
+  expect(document.body.textContent).toContain('超过 16 万字符');
+  expect(writer().disabled).toBe(true);
+  expect(value()).toBe('我还没决定。');
+  expect(api.change).not.toHaveBeenCalled();
+  await act(async()=>root.render(null));
+  await render();
+  await click('核对版本并放回选读');
+  expect(writer().disabled).toBe(true);
+  await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="移除选读 第1章"]')!.click());
+  expect(writer().disabled).toBe(false);
+  await click('再连选几章');
+  await click('加上 1 章，只听感受');
+  await click('按目录顺序排');
+  expect(writer().disabled).toBe(true);
+  expect(api.change).not.toHaveBeenCalled();
+  vi.mocked(api.change).mockResolvedValueOnce({...empty(),turns:[{id:'a',angle:'learn',author:'只读选中的正文',at:'x',
+    answer:{reply:'记得。',clues:[]}}]});
+  await click('只读这 16 章，听听感受');
+  const [page,...rest]=chapters.map(path=>({path,hash:'b'.repeat(64)}));
+  expect(api.change).toHaveBeenCalledWith(homeScope,'',{type:'listen',page,rest,model:'model',effort:'high'});
+  expect(value()).toBe('我还没决定。');
+  expect(document.body.textContent).not.toContain('核对选中的');
+  expect(writer().disabled).toBe(false);
+});
+
+it('长稿来信不越过未保存稿，不凭短的旧索引偷偷舍弃超限章节',async()=>{
+  const {api,props}=fixture();
+  const chapters=Array.from({length:17},(_,i)=>'manuscript/第'+(i+1)+'章.md');
+  const lengths=new Map(chapters.map(p=>[p,11000]));
+  const read=vi.fn(async(path:string)=>({path,hash:'b'.repeat(64),content:'云'.repeat(12000)}));
+  const render=(unsaved?:string)=>act(async()=>root.render(<IdeaRoom {...props} scope={homeScope} shelf={{chapters,read,lengths,unsaved}}/>));
+  await render(chapters[3]);
+  await click('连选几章');
+  expect(document.body.textContent).not.toContain('只听感受');
+  await render();
+  await click('选入 17 章，只听感受');
+  expect(document.body.textContent).toContain('20 万');
+  expect(document.body.textContent).not.toContain('仅这轮选读');
+  expect(api.change).not.toHaveBeenCalled();
+  for(const path of chapters)lengths.set(path,12000);
+  await render();
+  expect(document.body.textContent).not.toContain('只听感受');
+});
+
 it('估算只改范围，已选不重算，不能越过过长的一章或在读取出错后加上半份',async()=>{
   const {api,props}=fixture();
   const chapters=[1,2,3,4,5,6].map(i=>'manuscript/第'+i+'章.md');

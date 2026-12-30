@@ -213,7 +213,7 @@ export class IdeaStore {
           const refs = a.type === 'listen' ? [a.page, ...(a.rest ?? [])] : a.type === 'ask' ? a.pages :
             reread ? book.turns.at(-1)?.pages : undefined;
           if (reread && !refs?.length) throw Error('上轮没有选读正文，请回到讨论选好章节。');
-          const pages = await resolvePages(refs ?? [], read);
+          const pages = await resolvePages(refs ?? [], read, a.type==='listen' ? 'listen' : 'talk');
           const lines = a.type === 'crossread' ? await readLines(a.excerpts,read) : undefined;
           const route = a.type === 'ask' ? a.direction : undefined;
           if (route) {

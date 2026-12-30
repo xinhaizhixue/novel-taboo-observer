@@ -246,6 +246,32 @@ it('一轮过大时整组不发，不悄悄去掉早先选的章节',async()=>{
   expect(calls).toHaveLength(0);
   expect((await store.read(one)).turns).toHaveLength(0);
 });
+it('只有来信能在一次请求里连读超过十六万的已选正文，仍核对末章并隔离题外话',async()=>{
+  const {store,calls}=await fixture(async()=>JSON.stringify({quote:'最后的那声。',letter:'我还想见她。',readOn:'next',follow:'sample',fatigue:'some'}));
+  const files=Array.from({length:17},(_,i)=>{
+    const body=i===16?'哎'.repeat(7994)+'最后的那声。':'晴'.repeat(12000);
+    const content='# 书名不要带走\n\n'+body+'<!--手记-->';
+    return {path:'manuscript/第'+(i+1)+'章.md',content,hash:hashText(content)};
+  });
+  const pages=files.map(({path,hash})=>({path,hash}));
+  const read=async(path:string)=>files.find(t=>t.path===path)!;
+  const [page,...rest]=pages;
+  const listen={type:'listen',page,rest,model:'local',effort:'high'};
+  await expect(store.change(one,'',{...ask,pages},read)).rejects.toThrow('16 万');
+  await expect(store.change(one,'',listen,async path=>
+    path===files.at(-1)!.path?{...await read(path),hash:'e'.repeat(64)}:read(path))).rejects.toThrow('已变化');
+  const last={path:'manuscript/尾声.md',hash:hashText('停')};
+  await expect(store.change(one,'',{...listen,rest:[...rest,last]},async path=>
+    path===last.path?{...last,content:'停'}:read(path))).rejects.toThrow('20 万');
+  expect(calls).toHaveLength(0);
+  const sent=await store.change(one,'',listen,read);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].prompt).not.toMatch(/书名不要带走|手记|manuscript/);
+  expect(calls[0].prompt.endsWith('最后的那声。')).toBe(true);
+  expect(sent.turns[0].pages?.reduce((n,p)=>n+p.characters,0)).toBe(200000);
+  expect(sent.turns[0].answer?.reply).toContain('选读第 17 章 · 最后的那声。');
+  expect(ideaPacket(sent,'traces',true).text).toBe('');
+});
 it('越界、过长、重复、被调换或换版本的章节不能发送，试写集没有正文读取权限',async()=>{
   const {store,calls}=await fixture();
   const path='manuscript/第八章.md',hash=hashText('旧。');

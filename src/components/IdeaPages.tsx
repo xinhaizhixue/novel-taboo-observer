@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Select } from './Select';
-import { checkPages, fitIdeaRange, ideaPage, manuscriptPath, pageCount, pageRoom, type IdeaFileReader, type IdeaPage } from '../shared/idea-pages';
+import { checkPages, fitIdeaRange, ideaPage, manuscriptPath, pageCount, pageRoom, type IdeaFileReader, type IdeaPage, type PageUse } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
 import { compareNaturalPath } from '../shared/natural-sort';
 import { errorMessage } from '../lib/format';
@@ -47,6 +47,7 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
   const reason = !span.length ? '请重新核对起止章节。' :
     !extra.length ? '这些章节已经选入。' :
     shelf.unsaved && span.includes(shelf.unsaved) ? chapterLabel(shelf.unsaved)+'还没保存，请先保存或换个范围。' : fit.problem;
+  const longer = !!reason && reason===fit.problem && !fitIdeaRange(extra,pages,shelf.lengths,'listen').problem;
   function adjust(start: string, end: string) {
     warn('');
     setRange({start,end});
@@ -57,7 +58,7 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
     warn('');
     select(next);
   }
-  async function include(chapters: string[], expected?: ReadonlyMap<string,string>) {
+  async function include(chapters: string[], expected?: ReadonlyMap<string,string>, use: PageUse = 'talk') {
     if (!chapters.length || loading) return;
     if (chapters.some(p=>shelf.unsaved === p || !shelf.chapters.includes(p))) {
       warn('这章还没保存或已移走，请重新选择。');
@@ -73,7 +74,7 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
         if (file.path !== path || (expected && file.hash !== expected.get(path)))
           throw Error('章节已变化，请重新找章再选。');
         next.push(ideaPage(file));
-        checkPages(next);
+        checkPages(next,use);
       }
       update(next);
     } catch (e) { warn(errorMessage(e)); }
@@ -128,8 +129,13 @@ export function IdeaPages({ shelf, pages, select, wait, question }: {
           {pages.length?'加上':'选入'} {extra.length} 章</button>
       </div>
       {!!overlap && <small>已选的 {overlap} 章留在原位，只在末尾加上新选的章节。</small>}
-      <small>只选目录中可读的已保存正文，空章跳过。先在本机预览，发问才交给搭档。共限 16 万字符，每章最多 1.2 万。</small>
-      {reason && <div role="status">{reason}</div>}
+      <small>只选目录中可读的已保存正文，空章跳过。先在本机预览，发送时才交给搭档。讨论限 16 万字符，每章最多 1.2 万。</small>
+      {reason && <div role="status">{longer ? '超过本轮 16 万字符。缩短范围后可以带着问题聊，也可以只听读者感受。' : reason}</div>}
+      {longer && <div className="idea-row">
+        <button type="button" disabled={loading} onClick={()=>void include(extra,undefined,'listen')}>
+          {pages.length?'加上':'选入'} {extra.length} 章，只听感受</button>
+        <small>只请读者来信，能选到 20 万字符。选好还要核对再发。用量和等待时间可能增加。</small>
+      </div>}
       {reason===fit.problem && (fit.first || fit.last) && <div className="idea-row">
         <small>按已保存的正文估算。只调整起止，已选章节不动。</small>
         {fit.last && <button type="button" disabled={loading} onClick={()=>adjust(range.start,fit.last!)}>

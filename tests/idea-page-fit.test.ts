@@ -33,3 +33,20 @@ it('预估和可见正文用同一计量，估得下也要核对最后发出的�
   expect(manuscriptLengths(sample.content).readingLength).toBe(selected.text.length);
   await expect(resolvePages([selected],async()=>({...sample,hash:'b'.repeat(64)}))).rejects.toThrow(/已变化/);
 });
+
+it('长稿来信仍限二十万，按选入版扣前文，不能改变普通讨论、章数或单页限制',()=>{
+  const prior=paths.slice(0,16).map((_,i)=>page(i,12000));
+  const sizes=new Map(paths.map(p=>[p,1]));
+  sizes.set(paths[16],8000);
+  const extra=paths.slice(16,17);
+  expect(fitIdeaRange(extra,prior,sizes,'listen').problem).toBe('');
+  expect(fitIdeaRange(extra,prior,sizes).problem).toContain('16 万');
+  expect(fitIdeaRange(paths.slice(16,18),prior,sizes,'listen').problem).toContain('20 万');
+  expect(fitIdeaRange(paths,[],sizes,'listen').problem).toContain('60 章');
+  sizes.set(paths[16],12001);
+  expect(fitIdeaRange(extra,[],sizes,'listen').problem).toContain('单章');
+  const full=[...prior,page(16,8000)];
+  expect(()=>checkPages(full,'listen')).not.toThrow();
+  expect(()=>checkPages(full)).toThrow('16 万');
+  expect(()=>checkPages([...full,page(17,1)],'listen')).toThrow('20 万');
+});

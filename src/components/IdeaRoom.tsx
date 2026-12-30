@@ -4,7 +4,7 @@ import { Modal } from './Modal';
 import { IdeaPages, type DiscussionShelf } from './IdeaPages';
 import { ReadLines } from './ReadLines';
 import { locationOf, type LineRef } from '../shared/idea-lines';
-import { resolvePages, type IdeaPage } from '../shared/idea-pages';
+import { discussionRoom, resolvePages, type IdeaPage } from '../shared/idea-pages';
 import { chapterLabel } from '../shared/work-scope';
 import type { DiscussionLocation } from '../lib/writing-resume';
 import { pendingKey, openQuestion, storeQuestion, type QuestionDraft } from '../lib/idea-draft';
@@ -111,6 +111,7 @@ export function IdeaRoom(props: Props) {
     return ()=>{currentShelf.current=undefined;visibleQuestion.current=undefined;};
   });
   const stale = pages.some(p=>p.path===props.shelf?.unsaved || !props.shelf?.chapters.includes(p.path));
+  const letterOnly = pages.reduce((n,p)=>n+p.text.length,0)>discussionRoom;
   const [pending,wait] = useState(false);
   const [stopping,stop] = useState(false);
   const [filter,search] = useState('');
@@ -148,7 +149,7 @@ export function IdeaRoom(props: Props) {
         if (!currentShelf.current || !available() || visibleQuestion.current!==question)
           throw Error('讨论或作品已切换，请重新核对。');
         return currentShelf.current.read(path);
-      });
+      },'listen');
       if (!available() || visibleQuestion.current!==question) throw Error('选读已变化，请重新核对。');
       selectPages(checked);
     } catch(e) {
@@ -402,6 +403,7 @@ export function IdeaRoom(props: Props) {
           {!study && !resume.length && props.shelf && (!!props.shelf.chapters.length || !!pages.length) &&
             <IdeaPages shelf={props.shelf} pages={pages} select={selectPages} wait={load} question={input}/>}
           {stale && <div role="alert">选中的章节未保存或已移走。请先移除它。</div>}
+          {letterOnly && <div role="status">超过 16 万字符，只能听读者感受。想带着问题聊，请先移除一些章节。</div>}
           {!study && props.shelf && pages.length>0 && !stale && <div className="idea-row">
             <button onClick={()=>{
               const [page,...rest]=pages.map(({path,hash})=>({path,hash}));
@@ -440,7 +442,7 @@ export function IdeaRoom(props: Props) {
             <Choose<Approach> title="这次怎么聊" options={approaches} value={angle} set={angle=>edit({angle})}/>
             {!fromEditor && props.passage && <button disabled={input.length+props.passage.length+12>6000}
               onClick={()=>draft((input?input+'\n\n':'')+'我想聊的原文\n'+props.passage)}>附上章尾 · 最多 2800 字符</button>}
-            <button className="primary" disabled={!!resume.length || checkRoute || broken || stale || !!pointProblem || (fromPages && !canStartFresh) || !!outgoing?.problem || !input.trim() || input.length>6000} onClick={()=>void submit({
+            <button className="primary" disabled={letterOnly || !!resume.length || checkRoute || broken || stale || !!pointProblem || (fromPages && !canStartFresh) || !!outgoing?.problem || !input.trim() || input.length>6000} onClick={()=>void submit({
               type:'ask',author:input,angle,model,effort,
               ...(question.point && {point:question.point}),
               ...(fromPages && {fromPages}),
@@ -464,7 +466,8 @@ export function IdeaRoom(props: Props) {
               : fromPages?'本轮不带旧讨论，只带你的问题、选读正文和可用的“已定”“这条不走”标记。下次正常接着聊。':'想听一个没看过旧设想的回答？'}</small>
             {fromPages && !canStartFresh && <small role="status">请先选好正文，不带其他走法或试笔。也可以恢复旧讨论。</small>}
           </div>}
-          <small>一次发送用一次 Codex 请求。可在下方核对随问题带上的讨论和标记。{direction ? '另附这条走法。' : ''}{pages.length ? '另附这次选读的正文。' : ''}不会自行查书或修改正文。</small>
+          {letterOnly ? <small>来信不带下面的讨论或标记。发出正文后，输入框里的问题仍会保留。</small> :
+            <small>一次发送用一次 Codex 请求。可在下方核对随问题带上的讨论和标记。{direction ? '另附这条走法。' : ''}{pages.length ? '另附这次选读的正文。' : ''}不会自行查书或修改正文。</small>}
           {outgoing?.problem && <small role="alert">{outgoing.problem}</small>}
           <IdeaPreview title="核对这次带的讨论和标记"
             hint={'Codex CLI · '+(model || '默认模型')+' · '+(effort==='high'?'深入':'适中')+'。本轮输入、另选的走法和正文请在各自位置核对。'}

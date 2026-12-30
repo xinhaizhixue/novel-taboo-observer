@@ -10,13 +10,17 @@ export type IdeaFileReader = (path: string) => Promise<Pick<FileReadResult, 'pat
 export const pageCount = 60;
 export const pageRoom = 12000;
 export const discussionRoom = 160000;
+// A reader sees only the selected prose. Other requests may need the
+// conversation, choices and pins too. The main process chooses the limit.
+export type PageUse = 'talk' | 'listen';
+const capacity = (use: PageUse) => use==='listen' ? 200000 : discussionRoom;
 
 /** Plan a continuous range using the local index only. Already chosen pages
  * keep their own versions and occupy their existing place and space. */
 export function fitIdeaRange(extra: readonly string[], chosen: readonly IdeaPage[],
-  lengths?: ReadonlyMap<string, number>) {
+  lengths?: ReadonlyMap<string, number>, use: PageUse = 'talk') {
   const count = pageCount - chosen.length;
-  const room = discussionRoom - chosen.reduce((n,p)=>n+p.text.length,0);
+  const room = capacity(use) - chosen.reduce((n,p)=>n+p.text.length,0);
   let problem = extra.length > count ? '这次最多选 60 章，请缩短范围。' : '';
   const sizes: number[] = [];
   for (const path of extra) {
@@ -28,7 +32,8 @@ export function fitIdeaRange(extra: readonly string[], chosen: readonly IdeaPage
   }
   const overlong = sizes.findIndex(n=>n>pageRoom);
   if (overlong!==-1) problem = chapterLabel(extra[overlong])+'超过单章 1.2 万字符，请换个范围。';
-  else if (!problem && sizes.reduce((n,v)=>n+v,0)>room) problem = '超过本轮 16 万字符，请缩短范围。';
+  else if (!problem && sizes.reduce((n,v)=>n+v,0)>room)
+    problem = '超过本轮 '+capacity(use)/10000+' 万字符，请缩短范围。';
   if (!problem) return {problem};
   function edge(start: number, direction: 1 | -1) {
     let left = room;
@@ -56,13 +61,13 @@ export function ideaPage(file: Awaited<ReturnType<IdeaFileReader>>): IdeaPage {
   return { path: file.path, hash: file.hash, text };
 }
 
-export function checkPages(pages: IdeaPage[]) {
+export function checkPages(pages: IdeaPage[], use: PageUse = 'talk') {
   if (new Set(pages.map(p => p.path)).size !== pages.length) throw Error('这章已选，请先移除再换版本。');
-  if (pages.length > pageCount || pages.reduce((sum, p) => sum + p.text.length, 0) > discussionRoom)
-    throw Error('这一轮选读超出了 60 章或 16 万字符。请缩短范围。');
+  if (pages.length > pageCount || pages.reduce((sum, p) => sum + p.text.length, 0) > capacity(use))
+    throw Error('这一轮选读超出了 60 章或 '+capacity(use)/10000+' 万字符。请缩短范围。');
 }
 
-export async function resolvePages(refs: IdeaReference[], read?: IdeaFileReader) {
+export async function resolvePages(refs: IdeaReference[], read?: IdeaFileReader, use: PageUse = 'talk') {
   if (!refs.length) return [];
   if (!read || refs.length > pageCount || refs.some(p => !manuscriptPath(p.path))) throw Error('请从当前作品中选正文。');
   const pages: IdeaPage[] = [];
@@ -71,7 +76,7 @@ export async function resolvePages(refs: IdeaReference[], read?: IdeaFileReader)
     if (file.path !== ref.path || file.hash !== ref.hash)
       throw Error(chapterLabel(ref.path) + '已变化，请移除再选，核对新版后重新发送。');
     pages.push(ideaPage(file));
-    checkPages(pages);
+    checkPages(pages,use);
   }
   return pages;
 }
